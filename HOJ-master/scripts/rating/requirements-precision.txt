@@ -1,0 +1,2 @@
+# Optional accelerated CF task calibration and full-population Elo replay.
+numpy>=2.0,<3
