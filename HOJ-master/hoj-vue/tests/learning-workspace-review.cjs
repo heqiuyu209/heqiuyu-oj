@@ -209,12 +209,70 @@ async function review({ ev, cdp, route, shot, requests }) {
     assert((await text()).includes('专注时间到了'), 'The timer should show its completion message');
     await timerAction();
     assert.equal(await time(), '05:00', 'The next round should be a five-minute break');
-    await click('.pomodoro-actions button:last-child');
+    await click('.pomodoro-reset');
     assert.equal(await time(), '05:00');
+
+    const openDurations = async () => {
+      await click('.pomodoro-duration-trigger');
+      await until(() => ev('!!document.querySelector(".pomodoro-duration")?.offsetParent'), 'Duration settings did not appear');
+    };
+    const writeDurations = (focus, rest) => ev(`(() => {
+      for (const [label, value] of ${JSON.stringify([['专注分钟数', focus], ['休息分钟数', rest]])}) {
+        const input = document.querySelector('.pomodoro-duration input[aria-label="' + label + '"]');
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    const submitDurations = () => ev('document.querySelector(".pomodoro-duration button[type=submit]").click()');
+    const storedTimer = () => ev('localStorage.getItem("cdutetc:" + ' + element('.learning-pomodoro') + '.__vue__.storageKey)');
+
+    await openDurations();
+    await writeDurations('1440', '1');
+    await submitDurations();
+    assert.equal(await time(), '01:00', 'One minute is a valid duration');
+    await click('.pomodoro-modes button:first-child');
+    assert.equal(await time(), '24:00:00', '1440 minutes should fit in the timer display');
+    await timerAction();
+    await ev('window.studyClock += 120000');
+    await mode('简洁双栏');
+    await mode('学习模式');
+    await pick('timer');
+    assert.equal(await time(), '23:58:00', 'The custom 24-hour round should recover its deadline');
+    await click('.pomodoro-reset');
+
+    await openDurations();
+    await ev(`Array.from(document.querySelectorAll('.pomodoro-presets button'))
+      .find(button => button.textContent.trim() === '50 / 10 分钟').click()`);
+    assert.equal(await time(), '50:00', 'The preset should provide fifty minutes of focus');
+    assert.equal(await ev(element('.pomodoro-modes button:last-child') + '.textContent.trim()'), '休息 10 分钟');
+    await timerAction();
+    await openDurations();
+    const beforeInvalid = await storedTimer();
+    for (const [focus, rest, label] of [
+      ['', '42', '专注分钟数'], ['0', '42', '专注分钟数'], ['37.5', '42', '专注分钟数'],
+      ['37', '1441', '休息分钟数'], ['37', '-1', '休息分钟数'], ['37', '1e2', '休息分钟数'],
+    ]) {
+      await writeDurations(focus, rest);
+      await submitDurations();
+      const invalidInput = '.pomodoro-duration input[aria-label="' + label + '"][aria-invalid=true]';
+      assert(await ev('!!document.querySelector(' + JSON.stringify(invalidInput) + ')?.offsetParent'),
+        'An invalid duration should identify the field and keep settings open');
+      assert.equal(await storedTimer(), beforeInvalid, 'An invalid duration changed the saved timer');
+    }
+    await writeDurations('37', '42');
+    await submitDurations();
+    assert.deepEqual(JSON.parse(await storedTimer()).minutes, { focus: 37, rest: 42 });
+    assert.equal(await time(), '50:00', 'Changing durations should preserve the current focus round');
+    assert.equal(await ev(element('.pomodoro-primary') + '.textContent.trim()'), '暂停');
+    await ev('window.studyClock += 50 * 60000 + 1000');
+    await until(async () => await time() === '00:00', 'The edited timer did not finish its original focus round');
+    await timerAction();
+    assert.equal(await time(), '42:00', 'The next round did not pick up the custom break duration');
+    await click('.pomodoro-reset');
   } finally {
     await ev('Date.now=window.originalStudyClock');
   }
-  checks.push('The focus timer pauses, restores its deadline after remount and offers a break when it expires.');
+  checks.push('The timer validates both durations before saving, supports 1–1440 minutes, restores long rounds, and applies custom times from the next round.');
   await pick('recommend');
   await until(async () => (await text()).includes(candidateTitle), 'The workspace did not show personalized exercises');
   assert((await text()).includes('基础算法仍有练习空间'));
@@ -251,7 +309,7 @@ async function review({ ev, cdp, route, shot, requests }) {
   await pick('todo');
   assert.deepEqual(await todoTitles(), ['先检查两个边界样例'], 'Practice problems should share the account task list');
   await pick('timer');
-  assert.equal(await time(), '05:00', 'Problem navigation reset the timer mode');
+  assert.equal(await time(), '42:00', 'Problem navigation reset the timer mode or duration');
   await route('/problem/P1000');
   await pick('notes');
   assert.equal(await ev(notes + '.getValue()'), '补充原题复盘');
