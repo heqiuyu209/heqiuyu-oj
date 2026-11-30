@@ -23,7 +23,7 @@ python HOJ-master/scripts/rating/codeforces_mixed_tasks.py `
    - 从本地缓存读取包含 `oldRating=0` 首次参赛者的全部 `contest.ratingChanges`（`precision-40`、`replication-16`、`div3-22`），在固定 `scale=1000`、Div.2/Div.3 等权下对比 `initial_rating`、`base_rate`、`newcomer_multiplier` 与 `newcomer_contests`。
    - 无论初分设为 1200 还是 1400，启用新人加速（在 `base_rate * newcomer_multiplier <= 1` 约束下，例如 `base_rate=0.5, newcomer_multiplier=2, newcomer_contests=5` 或 `base_rate=0.75, newcomer_multiplier=1.3333, newcomer_contests=3`）均在验证集同时改善全员平衡 Log Loss 与回访新人 Log Loss。
    - 验证选定 `initial_rating=1200, base_rate=0.5, newcomer_multiplier=2, newcomer_contests=5`；相比 `init=1400, base_rate=0.75, mult=1`，主测试（12/12 场改善）和独立复核（8/8 场改善）全员平衡 Log Loss 分别降低 **0.0298** / **0.0353**，回访新人 Log Loss 分别降低 **0.0253** / **0.0368**。报告保存在 `artifacts/codeforces/newcomer-div23/`。
-   - 5 项新增单元测试（共 63 项 Python 回归）通过；学校尺度迁移与生产配置上线仍待补充校内比赛数据后执行。
+   - Python 回归覆盖 63 项（17 项按环境条件跳过）；Codeforces 离线结果不等同校内验证，校内参数仍须通过本站时间留出回测后才能采用。
 
 ## 当前主训练源：Codeforces（2026-11-24）
 
@@ -145,7 +145,7 @@ python .\HOJ-master\scripts\rating\train_codeforces.py `
 
 CF 产物在 `artifacts/codeforces/batch-5/`：`summary.json`、`problem-model.json`、`problem-ratings.csv`、`problem-evaluation.json`、`contest-probability-calibration.json` 与 `review.md`。41 项 Python 回归通过，包括使用真实 oldRating、首次参赛排除、最终测试通过检查、截断题目难度标记、用户留出不泄漏标签，以及最新比赛标签不影响验证选择。学校 OJ 或 CF 网站积分均未写回，现有 Java 积分更新公式未修改。
 
-## 多场继续训练与一次导出（2026-11-24）
+## 多场继续训练与一次导出（截至 2026-11-30）
 
 比赛接口需要网站登录会话，单独的链接通常只返回页面外壳或 401。`export_contest_browser.js` 可由用户在已登录的 cdutetcoj.xyz 比赛页面开发者工具 Console 执行：复制整个文件内容，按提示填写原正式时长（分钟），自动读取比赛详情、全部提交分页与完整非打星榜单，下载一个 `hoj-rating-contest-<ID>.json`。
 
@@ -176,12 +176,24 @@ python .\HOJ-master\scripts\rating\train_series.py `
 
 题目正式训练使用默认 Elo 历史锚定，避免用在未来比赛选出的参数反算过去能力；完整数据最终拟合为 `fit-only`，不报告题目留出准确率。同一题跨比赛的全站身份尚未验证，因此各比赛 `cpid` 保持独立，不猜测合并。
 
-产物包括 `series-summary.json`、`replayed-rating-history.csv`、`model/problem-model.json`，数据足够时另有 `calibration/contest-calibration.json`。2026-11-24 已用 1258 的真实导入执行连续入口：1 场、24 人、75 条作答、8 道模型；新增比赛尚未提供，模型没有新增训练证据。32 项 Python 回归与网页导出本地模拟通过。
+截至 2026-11-30，已导入并验证 1250、1251、1258、1263 四场校内比赛：44 名不同选手、262 条有效作答、31 道有样本题；其中 130 条作答有先前比赛可用于 Elo 重放，132 条仍采用 1400 初始分先验。
 
-随后实际收到网页导出的 1251 JSON 并验证成功：27 人、288 条提交，其中原榜单群体 287 条、53 个通过对、91 个有效作答。原正式截止为导出时用户输入的 2026-11-13 21:30（北京时间）。与 1258 合并后为 2 场、35 个用户、166 条样本、16 道有样本题，16 人参加两场，56 条后一场样本使用更早比赛重放积分。
+最新的 1263 数据包在本地导入验证通过：原正式比赛时间为 2026-11-29 19:05–21:30（北京时间），24 名参赛者、229 条提交、60 个通过对、89 条有效作答，覆盖 10 道题。连续训练命令如下：
 
-已有后续比赛时另输出 `fixed-parameter-backtest.json`：保持默认参数，评估首场结束后的比赛，结果不用于选参数。1251 → 1258 的初步真实回测有 276 个成对比较：Log Loss=0.59557、Brier=0.20281；统一能力基线 Log Loss=0.69315、Brier=0.25。配对相互依赖，当前只覆盖一场后续比赛，不能据此确认长期效果。少于三场仍不进行比赛参数校准；题目全量拟合仍不报告留出指标。
+```powershell
+python .\HOJ-master\scripts\rating\train_series.py `
+  --inputs .\HOJ-master\scripts\rating\data\contest-1250\official `
+           .\HOJ-master\scripts\rating\data\contest-1251\official `
+           .\HOJ-master\scripts\rating\data\contest-1258\official `
+           .\HOJ-master\scripts\rating\data\contest-1263\official `
+  --out .\HOJ-master\scripts\rating\artifacts\series-4
+```
 
+固定默认比赛参数（1400 / 400 / 0.5 / 1 / 5）在 1251、1258、1263 三场后续比赛上的场均 Log Loss 为 **0.63405**，统一能力基线为 **0.69315**。这只是三场的初步回测，成对比较并非独立样本。
+
+按时间切分后，只用 1251 选择的候选参数为 1400 / 500 / 0.25 / 1 / 5；在未参与选择的 1258、1263 留出比赛上，候选参数场均 Log Loss 为 **0.63632**，默认参数为 **0.59769**。因此候选参数未采用，Java 默认配置保持不变。单独看 1263，默认参数 Log Loss 为 **0.59229**、Brier 为 **0.19444**；候选参数分别为 **0.62949** 和 **0.21006**。
+
+题目模型对 262 条作答进行全量拟合，未留出题目测试样本，`problem_evaluation` 为 `NOT_EVALUATED`；31 道题仍不能据此宣称已验证准确。1263 的 10 道题均为 `PROVISIONAL_ASSUMED_ABILITY`，没有题目被判为可发布。本轮产物标记 `publishable=false`，仅作为实验结果与后台观察材料，不代表正式评分验证通过。
 本目录提供可运行的轻量模型：题目使用固定选手能力的 IRT / Rasch（1PL）模型；比赛沿用项目现有 CF 风格多人 Elo，通过时间回测选择参数。训练、回测、模拟数据和 Python 测试只依赖 Python 3.10+ 标准库；MySQL 只读导出另外需要 PyMySQL。
 
 本版本默认评定个人编程题的完整 AC 难度与个人比赛积分。客观题猜测、OI 部分分、混合卷小题和团队赛需要各自的观测模型，当前数据库导出只选择已结算的个人 ACM 编程题。比赛校准可读取现有已结算站内比赛排名，包括混合赛；若目标赛制差异明显，应分别导出和回测。
