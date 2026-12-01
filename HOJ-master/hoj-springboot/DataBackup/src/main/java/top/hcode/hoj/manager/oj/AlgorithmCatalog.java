@@ -22,17 +22,40 @@ public class AlgorithmCatalog {
         private int sortOrder;
         private List<String> aliases = new ArrayList<>();
     }
+    @Data private static class TagNames {
+        private String name, group;
+        private List<String> aliases;
+    }
     @Autowired private JdbcTemplate jdbc;
     private final List<Topic> topics;
     private final Map<String, Topic> aliases = new HashMap<>();
 
     public AlgorithmCatalog() {
-        try (InputStream input = new ClassPathResource("algorithm-topics.json").getInputStream()) {
-            topics = Collections.unmodifiableList(new ObjectMapper().readValue(input, new TypeReference<List<Topic>>() {}));
+        try (InputStream input = new ClassPathResource("algorithm-topics.json").getInputStream();
+             InputStream tagNames = new ClassPathResource("problem-tag-aliases.json").getInputStream()) {
+            ObjectMapper mapper = new ObjectMapper();
+            topics = Collections.unmodifiableList(mapper.readValue(input, new TypeReference<List<Topic>>() {}));
+            for (Topic topic : topics) {
+                for (String alias : topic.getAliases()) addAlias(alias, topic);
+                addAlias(topic.getName(), topic);
+            }
+            addTagNames(mapper.readValue(tagNames, new TypeReference<List<TagNames>>() {}));
         } catch (IOException e) { throw new IllegalStateException("无法加载算法知识点目录", e); }
-        for (Topic topic : topics) {
-            for (String alias : topic.getAliases()) addAlias(alias, topic);
-            addAlias(topic.getName(), topic);
+    }
+
+    private void addTagNames(List<TagNames> entries) {
+        for (TagNames names : entries) {
+            Topic topic = topicForTag(names.getName());
+            if (topic == null) {
+                Set<Topic> matches = names.getAliases().stream().map(this::topicForTag)
+                        .filter(Objects::nonNull).collect(Collectors.toSet());
+                if (matches.size() != 1) continue;
+                topic = matches.iterator().next();
+            }
+            aliases.putIfAbsent(names.getName().trim().toLowerCase(Locale.ROOT), topic);
+            for (String alias : names.getAliases()) {
+                aliases.putIfAbsent(alias.trim().toLowerCase(Locale.ROOT), topic);
+            }
         }
     }
     private void addAlias(String alias, Topic topic) {

@@ -50,7 +50,8 @@ def main():
 
     def mysql(query):
         return run('docker', 'exec', '-i', name, 'sh', '-c',
-                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names --raw --database=hoj', input=query)
+                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --default-character-set=utf8mb4 '
+                   '--batch --skip-column-names --raw --database=hoj', input=query)
 
     def snapshot():
         columns = mysql("SELECT TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,COLUMN_TYPE,IS_NULLABLE,COALESCE(COLUMN_DEFAULT,'<NULL>'),EXTRA,COALESCE(COLLATION_NAME,'') FROM information_schema.columns WHERE TABLE_SCHEMA='hoj' ORDER BY TABLE_NAME,ORDINAL_POSITION;")
@@ -139,6 +140,12 @@ def main():
         if not report['nacosTables']:
             raise RuntimeError('Nacos database is not initialized')
         mysql("INSERT INTO tag(name) VALUES('fresh-init-custom-" + nonce + "');INSERT INTO training_category(name) VALUES('fresh-init-custom-" + nonce + "');")
+        mysql("INSERT INTO problem(problem_id,title,author) VALUES('tag-migration-fixture','Tag migration fixture','root');"
+              "SET @problem=LAST_INSERT_ID();"
+              "INSERT INTO tag(name,oj) VALUES('binary search','CF');"
+              "SET @alias=LAST_INSERT_ID();"
+              "INSERT INTO problem_tag(pid,tid) SELECT @problem,problem_tag_id FROM algorithm_topic WHERE code='basics.binary-search';"
+              "INSERT INTO problem_tag(pid,tid) VALUES(@problem,@alias);")
         before = snapshot()
         (out / 'schema-before.txt').write_text(before, encoding='utf-8')
         print('Fresh schema is present; checking repeatable migrations twice.', flush=True)
@@ -156,6 +163,12 @@ def main():
             for table in ('tag', 'training_category'):
                 if mysql("SELECT COUNT(*) FROM " + table + " WHERE name='fresh-init-custom-" + nonce + "';") != '1':
                     raise RuntimeError('Custom vocabulary was not preserved')
+            links = mysql("SELECT a.code FROM problem p JOIN problem_tag pt ON pt.pid=p.id "
+                          "JOIN algorithm_topic a ON a.problem_tag_id=pt.tid WHERE p.problem_id='tag-migration-fixture';")
+            redirects = mysql("SELECT COUNT(*) FROM problem_tag_redirect r JOIN algorithm_topic a ON a.problem_tag_id=r.tag_id "
+                              "WHERE a.code='basics.binary-search';")
+            if links != 'basics.binary-search' or redirects != '1':
+                raise RuntimeError(f'Expected one normalized link and one redirect, got links={links!r}, redirects={redirects}')
             print('Completed repeatable migration round ' + str(round + 1), flush=True)
         report['oneOffMigrationsNotReplayed'] = ONE_OFF
         report['customTagsPreserved'] = True

@@ -10,14 +10,15 @@ import org.springframework.util.CollectionUtils;
 import top.hcode.hoj.crawler.language.LanguageContext;
 import top.hcode.hoj.crawler.problem.*;
 import top.hcode.hoj.dao.judge.RemoteJudgeAccountEntityService;
+import top.hcode.hoj.manager.oj.ProblemTagCatalog;
 import top.hcode.hoj.pojo.entity.judge.RemoteJudgeAccount;
 import top.hcode.hoj.pojo.entity.problem.*;
 import top.hcode.hoj.dao.problem.*;
 
-import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * @Author: Himit_ZH
@@ -35,7 +36,7 @@ public class RemoteProblemManager {
     private ProblemTagEntityService problemTagEntityService;
 
     @Autowired
-    private TagEntityService tagEntityService;
+    private ProblemTagCatalog problemTagCatalog;
 
     @Autowired
     private LanguageEntityService languageEntityService;
@@ -129,50 +130,9 @@ public class RemoteProblemManager {
         }
         boolean addProblemLanguageResult = problemLanguageEntityService.saveOrUpdateBatch(problemLanguageList);
 
-        boolean addProblemTagResult = true;
-        List<Tag> addTagList = remoteProblemInfo.getTagList();
-
-        List<Tag> needAddTagList = new LinkedList<>();
-
-        HashMap<String, Tag> tagFlag = new HashMap<>();
-
-        if (addTagList != null && addTagList.size() > 0) {
-            QueryWrapper<Tag> tagQueryWrapper = new QueryWrapper<>();
-            tagQueryWrapper.eq("oj", OJName);
-            List<Tag> tagList = tagEntityService.list(tagQueryWrapper);
-            // 已存在的tag不进行添加
-            for (Tag hasTag : tagList) {
-                tagFlag.put(hasTag.getName().toUpperCase(), hasTag);
-            }
-            for (Tag tmp : addTagList) {
-                Tag tag = tagFlag.get(tmp.getName().toUpperCase());
-                if (tag == null) {
-                    tmp.setOj(OJName);
-                    needAddTagList.add(tmp);
-                } else {
-                    needAddTagList.add(tag);
-                }
-            }
-            tagEntityService.saveOrUpdateBatch(needAddTagList);
-
-            List<ProblemTag> problemTagList = new LinkedList<>();
-            for (Tag tmp : needAddTagList) {
-                problemTagList.add(new ProblemTag().setTid(tmp.getId()).setPid(problem.getId()));
-            }
-            addProblemTagResult = problemTagEntityService.saveOrUpdateBatch(problemTagList);
-        } else {
-            QueryWrapper<Tag> tagQueryWrapper = new QueryWrapper<>();
-            tagQueryWrapper.eq("name", OJName);
-            Tag OJNameTag = tagEntityService.getOne(tagQueryWrapper, false);
-            if (OJNameTag == null) {
-                OJNameTag = new Tag();
-                OJNameTag.setOj(OJName);
-                OJNameTag.setName(OJName);
-                tagEntityService.saveOrUpdate(OJNameTag);
-            }
-            addProblemTagResult = problemTagEntityService.saveOrUpdate(new ProblemTag().setTid(OJNameTag.getId())
-                    .setPid(problem.getId()));
-        }
+        List<ProblemTag> problemTagList = problemTagCatalog.resolveProblemTags(remoteProblemInfo.getTagList(), OJName).stream()
+                .map(tid -> new ProblemTag().setTid(tid).setPid(problem.getId())).collect(Collectors.toList());
+        boolean addProblemTagResult = problemTagList.isEmpty() || problemTagEntityService.saveOrUpdateBatch(problemTagList);
 
         if (addProblemResult && addProblemTagResult && addProblemLanguageResult) {
             return problem;

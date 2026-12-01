@@ -4,14 +4,16 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.dao.problem.TagClassificationEntityService;
 import top.hcode.hoj.dao.problem.TagEntityService;
+import top.hcode.hoj.manager.oj.AlgorithmCatalog;
+import top.hcode.hoj.manager.oj.ProblemTagCatalog;
 import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.entity.problem.TagClassification;
 import top.hcode.hoj.shiro.AccountProfile;
-import top.hcode.hoj.manager.oj.AlgorithmCatalog;
 
 import java.util.List;
 
@@ -30,30 +32,41 @@ public class AdminTagManager {
     @Autowired
     private TagClassificationEntityService tagClassificationEntityService;
     @Autowired private AlgorithmCatalog algorithmCatalog;
+    @Autowired private ProblemTagCatalog problemTagCatalog;
 
     public Tag addTag(Tag tag) throws StatusFailException {
-        QueryWrapper<Tag> tagQueryWrapper = new QueryWrapper<>();
-        tagQueryWrapper.eq(tag.getGid() != null, "gid", tag.getGid())
-                .eq("name", tag.getName())
-                .eq("oj", tag.getOj());
-        Tag existTag = tagEntityService.getOne(tagQueryWrapper, false);
-
-        if (existTag != null) {
+        normalizePublicTag(tag);
+        try {
+            if (!tagEntityService.save(tag)) {
+                throw new StatusFailException("添加失败");
+            }
+        } catch (DuplicateKeyException e) {
             throw new StatusFailException("该标签名称已存在！请勿重复添加！");
-        }
-
-        boolean isOk = tagEntityService.save(tag);
-        if (!isOk) {
-            throw new StatusFailException("添加失败");
         }
         return tag;
     }
 
     public void updateTag(Tag tag) throws StatusFailException {
         algorithmCatalog.requireCustomTag(tag.getId());
-        boolean isOk = tagEntityService.updateById(tag);
-        if (!isOk) {
-            throw new StatusFailException("更新失败");
+        if (tag.getName() != null) {
+            normalizePublicTag(tag);
+        }
+        try {
+            if (!tagEntityService.updateById(tag)) {
+                throw new StatusFailException("更新失败");
+            }
+        } catch (DuplicateKeyException e) {
+            throw new StatusFailException("该标签名称已存在！请勿重复添加！");
+        }
+    }
+
+    private void normalizePublicTag(Tag tag) throws StatusFailException {
+        if (tag.getGid() == null) {
+            try {
+                problemTagCatalog.normalizePublicTag(tag);
+            } catch (IllegalArgumentException e) {
+                throw new StatusFailException(e.getMessage());
+            }
         }
     }
 

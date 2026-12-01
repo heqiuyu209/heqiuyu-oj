@@ -28,7 +28,7 @@
                 </foreach>
             </where>
             GROUP BY pid
-            HAVING COUNT(pid) = #{tagListSize}
+            HAVING COUNT(DISTINCT tid) = #{tagListSize}
             ) pt
             ON p.id = pt.pid
         </if>

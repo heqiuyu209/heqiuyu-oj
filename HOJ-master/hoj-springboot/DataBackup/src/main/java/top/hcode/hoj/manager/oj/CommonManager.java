@@ -30,6 +30,9 @@ public class CommonManager {
     private TagEntityService tagEntityService;
 
     @Autowired
+    private ProblemTagCatalog problemTagCatalog;
+
+    @Autowired
     private TagClassificationEntityService tagClassificationEntityService;
 
     @Autowired
@@ -87,6 +90,7 @@ public class CommonManager {
             tagQueryWrapper.eq("oj", oj);
             tagList = tagEntityService.list(tagQueryWrapper);
         }
+        problemTagCatalog.addSearchMetadata(tagList);
         return tagList;
     }
 
@@ -111,6 +115,7 @@ public class CommonManager {
             tagQueryWrapper.eq("oj", oj);
             tagList = tagEntityService.list(tagQueryWrapper);
         }
+        problemTagCatalog.addSearchMetadata(tagList);
         if (CollectionUtils.isEmpty(classificationList)) {
             ProblemTagVO problemTagVo = new ProblemTagVO();
             problemTagVo.setTagList(tagList);

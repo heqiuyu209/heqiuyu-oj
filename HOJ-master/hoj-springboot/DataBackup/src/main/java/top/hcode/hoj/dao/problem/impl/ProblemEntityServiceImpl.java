@@ -25,6 +25,7 @@ import org.springframework.util.StringUtils;
 import top.hcode.hoj.dao.judge.JudgeEntityService;
 import top.hcode.hoj.dao.problem.*;
 import top.hcode.hoj.exception.ProblemIDRepeatException;
+import top.hcode.hoj.manager.oj.ProblemTagCatalog;
 import top.hcode.hoj.mapper.ProblemMapper;
 import top.hcode.hoj.pojo.bo.Pair_;
 import top.hcode.hoj.pojo.dto.ProblemDTO;
@@ -64,7 +65,7 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
     private ProblemLanguageEntityService problemLanguageEntityService;
 
     @Autowired
-    private TagEntityService tagEntityService;
+    private ProblemTagCatalog problemTagCatalog;
 
     @Autowired
     private ProblemTagEntityService problemTagEntityService;
@@ -91,7 +92,7 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
         Page<ProblemVO> page = new Page<>(currentPage, limit);
         Integer tagListSize = null;
         if (tid != null) {
-            tid = tid.stream().distinct().collect(Collectors.toList());
+            tid = problemTagCatalog.resolveFilterIds(tid);
             tagListSize = tid.size();
         }
 
@@ -155,16 +156,11 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
         List<CodeTemplate> oldProblemTemplate = (List<CodeTemplate>) codeTemplateEntityService.listByMap(map);
         List<ProblemTag> oldProblemTags = (List<ProblemTag>) problemTagEntityService.listByMap(map);
 
-        Map<Long, Integer> mapOldPT = new HashMap<>();
         Map<Long, Integer> mapOldPL = new HashMap<>();
         Map<Integer, Integer> mapOldPCT = new HashMap<>();
         List<Long> needDeleteProblemCases = new LinkedList<>();
         HashMap<Long, ProblemCase> oldProblemMap = new HashMap<>();
 
-        // 登记一下原有的tag的id
-        oldProblemTags.stream().forEach(problemTag -> {
-            mapOldPT.put(problemTag.getTid(), 0);
-        });
         // 登记一下原有的language的id
         oldProblemLanguages.stream().forEach(problemLanguage -> {
             mapOldPL.put(problemLanguage.getLid(), 0);
@@ -184,30 +180,12 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
         /**
          * 处理tag表与problem_tag表的删除与更新
          */
-        List<ProblemTag> problemTagList = new LinkedList<>(); // 存储新的problem_tag表数据
-        for (Tag tag : problemDto.getTags()) {
-            if (tag.getId() == null) { // 没有主键表示为新添加的标签
-                tag.setOj(ojName);
-                boolean addTagResult = tagEntityService.save(tag);
-                if (addTagResult) {
-                    problemTagList.add(new ProblemTag()
-                            .setPid(pid).setTid(tag.getId()));
-                }
-                // 已存在tag 但是新添加的
-            } else if (mapOldPT.getOrDefault(tag.getId(), null) == null) {
-                problemTagList.add(new ProblemTag()
-                        .setPid(pid).setTid(tag.getId()));
-            } else { // 已有主键的需要记录一下，若原先在problem_tag有的，现在不见了，表明需要删除
-                mapOldPT.put(tag.getId(), 1); // 更新记录，说明该tag未删除
-            }
-        }
-        // 放入需要删除的tagId列表
-        List<Long> needDeleteTids = new LinkedList<>();
-        for (Long key : mapOldPT.keySet()) {
-            if (mapOldPT.get(key) == 0) { // 记录表中没有更新原来的存在Tid，则表明该tag已不被该problem使用
-                needDeleteTids.add(key);
-            }
-        }
+        Set<Long> oldTagIds = oldProblemTags.stream().map(ProblemTag::getTid).collect(Collectors.toSet());
+        Set<Long> newTagIds = problemDto.getTags() == null ? oldTagIds
+                : problemTagCatalog.resolveProblemTags(problemDto.getTags(), ojName);
+        List<ProblemTag> problemTagList = newTagIds.stream().filter(tid -> !oldTagIds.contains(tid))
+                .map(tid -> new ProblemTag().setPid(pid).setTid(tid)).collect(Collectors.toList());
+        List<Long> needDeleteTids = oldTagIds.stream().filter(tid -> !newTagIds.contains(tid)).collect(Collectors.toList());
         boolean deleteTagsFromProblemResult = true;
         if (needDeleteTids.size() > 0) {
             QueryWrapper<ProblemTag> tagWrapper = new QueryWrapper<>();
@@ -519,22 +497,8 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
         }
 
         // 为新的题目添加对应的tag，可能tag是原表已有，也可能是新的，所以需要判断。
-        List<ProblemTag> problemTagList = new LinkedList<>();
-        if (problemDto.getTags() != null) {
-            for (Tag tag : problemDto.getTags()) {
-                if (tag.getId() == null) { //id为空 表示为原tag表中不存在的 插入后可以获取到对应的tagId
-                    Tag existedTag = tagEntityService.getOne(new QueryWrapper<Tag>().eq("name", tag.getName())
-                            .eq("oj", "ME"), false);
-                    if (existedTag == null) {
-                        tag.setOj("ME");
-                        tagEntityService.save(tag);
-                    } else {
-                        tag = existedTag;
-                    }
-                }
-                problemTagList.add(new ProblemTag().setTid(tag.getId()).setPid(pid));
-            }
-        }
+        List<ProblemTag> problemTagList = problemTagCatalog.resolveProblemTags(problemDto.getTags(), "ME").stream()
+                .map(tid -> new ProblemTag().setTid(tid).setPid(pid)).collect(Collectors.toList());
         boolean addTagsToProblemResult = true;
         if (problemTagList.size() > 0) {
             addTagsToProblemResult = problemTagEntityService.saveOrUpdateBatch(problemTagList);

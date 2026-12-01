@@ -1,5 +1,11 @@
 > 这是 HOJ 数据库初始化文件、增量结构与服务配置文件。
 
+公共题库标签归并。已有库先备份标签、题目关联、标签分类和算法目录相关表，再暂停导题及编辑题目，执行可重复运行的 `algorithm-topics.sql` 并更新业务后端和前端。脚本复用预置标签的 ID，将公共标签的等义写法及同名重复项归并到同一 ID，迁移题目关联并保存旧 ID 的重定向。无算法标签的远程题由题库筛选显示来源。团队自定义标签按团队使用。新库从 `hoj.sql` 初始化时包含这套词表。
+
+等义词表维护在 DataBackup 的 `src/main/resources/problem-tag-aliases.json`。新增别名后运行 `scripts/generate-algorithm-topics.py` 同步 SQL，再重跑增量脚本。相关算法仍使用各自的标签，例如最短路和 Dijkstra。
+
+2026-12-01 本地 MySQL 迁移核对了 45 条算法标签关联和 13 个旧标签 ID 的重定向。独立 MySQL 通过首次初始化、两轮增量重放和并发导入测试。Chrome 验证了分类标题、别名搜索、跨题库筛选和旧筛选链接。
+
 2026-11-26 Codeforces 成绩同步：已有库在 `external-learning.sql` 之后执行可重复的 `codeforces-sync.sql`，再更新业务后端和前端。新库由 Compose 自动加载 `07-codeforces-sync.sql`。同步从已完成的公开记录扫描补入关联题目、训练、比赛和答卷，通过源站提交编号去重。
 
 2026-11-05 CF账号分页一致性升级：已有库先执行 `external-cf-pagination.sql`，再更新业务后端。脚本仅向 `external_sync_job` 添加可空 `cf_head_hash CHAR(64)`，可重复执行，不清空游标、账号、提交或其他平台数据；新库的 `hoj.sql` / `external-learning.sql` 已包含此列。不要对旧库重跑完整初始化或删除数据卷。

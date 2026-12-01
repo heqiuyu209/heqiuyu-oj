@@ -48,6 +48,10 @@ class LearningProfileManagerTest {
         assertEquals(94,catalog.topics().size()); assertEquals(8,catalog.groups().size());
         assertEquals("dp",catalog.topicForTag("  DP  ").getGroupCode());
         assertEquals("graph",catalog.topicForTag("graphs").getGroupCode());
+        assertEquals(catalog.topicForTag("data structures"), catalog.topicForTag("数据结构"));
+        assertEquals(catalog.topicForTag("hashing"), catalog.topicForTag("哈希"));
+        assertEquals(catalog.topicForTag("dfs and similar"), catalog.topicForTag("深度优先搜索及相关算法"));
+        assertEquals("basics.binary-search", catalog.topicForTag("二分查找").getCode());
         assertNull(catalog.topicForTag("未来自定义方向")); assertNull(catalog.topicForTag("probably dynamic programming"));
         assertEquals(94,((List<?>)catalog.view().get("topics")).size());
         assertEquals(94,catalog.topics().stream().map(AlgorithmCatalog.Topic::getCode).distinct().count());

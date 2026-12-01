@@ -94,7 +94,7 @@
                 size="medium"
                 class="filter-item"
               >
-                {{ tag.name }}
+                {{ algorithmTagLabel(tag.name, $i18n.locale) }}
               </el-tag>
             </el-row>
           </template>
@@ -172,7 +172,7 @@
                 v-for="tag in row.tags"
                 :key="tag.id"
                 @click="addTag(tag)"
-                >{{ tag.name }}</span
+                >{{ algorithmTagLabel(tag.name, $i18n.locale) }}</span
               >
             </template>
           </vxe-table-column>
@@ -241,7 +241,7 @@
       </el-card>
       <el-card :padding="10" style="margin-top:20px">
         <div slot="header" style="text-align: center;">
-          <span class="taglist-title">{{ OJName + ' ' + $t('m.Tags') }}</span>
+          <span class="taglist-title">{{ $t('m.Tags') }}</span>
           <div style="margin: 10px 0;">
             <el-input
               size="medium"
@@ -263,8 +263,6 @@
               ?24:12">
               <el-collapse v-model="activeTagClassificationIdList" style="margin-top:10px">
                   <el-collapse-item :title="getTagClassificationName(tagsAndClassification.classification)"
-                    v-if="tagsAndClassification.classification != null 
-                        || tagsAndClassification.tagList.length > 0 " 
                     :name="tagsAndClassification.classification == null?-1:tagsAndClassification.classification.id">
                     <el-button
                       v-for="tag in tagsAndClassification.tagList"
@@ -277,7 +275,7 @@
                         'color:#FFF;background-color:' +
                           (tag.color ? tag.color : '#409eff')
                       "
-                      >{{ tag.name }}
+                      >{{ algorithmTagLabel(tag.name, $i18n.locale) }}
                     </el-button>
                   </el-collapse-item>
               </el-collapse>
@@ -309,6 +307,7 @@ import {
 } from '@/common/constants';
 import utils from '@/common/utils';
 import myMessage from '@/common/message';
+import { algorithmTagLabel, matchesAlgorithmTag } from '@/i18n/algorithmTags';
 import 'element-ui/lib/theme-chalk/display.css';
 import Pagination from '@/components/oj/common/Pagination';
 export default {
@@ -381,7 +380,7 @@ export default {
       { status: -2, count: 100 },
       { status: 4, count: 100 },
     ];
-    this.getTagList(this.query.oj);
+    this.getTagList();
     this.loadings.table = true;
     this.tagVisibilityTimer = setTimeout(() => {
       // 将指定列设置为隐藏状态
@@ -395,6 +394,7 @@ export default {
     clearTimeout(this.tagVisibilityTimer);
   },
   methods: {
+    algorithmTagLabel,
     init() {
       this.routeName = this.$route.name;
       let query = this.$route.query;
@@ -403,7 +403,8 @@ export default {
       this.query.oj = query.oj || 'Mine';
       this.query.keyword = query.keyword || '';
       try {
-        this.query.tagId = JSON.parse(query.tagId);
+        const tagIds = JSON.parse(query.tagId);
+        this.query.tagId = Array.isArray(tagIds) ? tagIds : [];
       } catch (error) {
         this.query.tagId = [];
       }
@@ -524,37 +525,32 @@ export default {
         }
       );
     },
-    getTagList(oj) {
-      if (oj == 'Mine') {
-        oj = 'ME';
-      }
+    getTagList() {
       this.loadings.tag = true;
-      api.getProblemTagsAndClassification(oj).then(
+      api.getProblemTagsAndClassification('All').then(
         (res) => {
-          this.tagsAndClassificationList = res.data.data;
-          this.searchTagClassificationList = res.data.data;
-          this.filterTagList = [];
-          let tidLen = this.query.tagId.length;
-          let tagLen = this.tagsAndClassificationList.length;
-          for (let x = 0; x < tidLen; x++) {
-            for (let y = 0; y < tagLen; y++) {
-              let tmpTagAndClassification = this.tagsAndClassificationList[y].tagList;
-              let tmpLen = tmpTagAndClassification.length;
-              for(let z = 0; z <tmpLen; z++){
-                if (this.query.tagId[x] == tmpTagAndClassification[z].id) {
-                  this.filterTagList.push(tmpTagAndClassification[z]);
-                  break;
-                }
-              }
-            }
-          }
+          this.tagsAndClassificationList = res.data.data.filter(group => group.tagList.length);
+          this.filterSearchTag();
+          this.syncSelectedTags();
           this.buildFilterTagList = true;
           this.loadings.tag = false;
         },
-        (res) => {
+        () => {
           this.loadings.tag = false;
         }
       );
+    },
+    syncSelectedTags() {
+      const selectedIds = new Set(this.query.tagId.map(String));
+      this.filterTagList = [];
+      for (const { tagList } of this.tagsAndClassificationList) {
+        for (const tag of tagList) {
+          const ids = [tag.id, ...(tag.legacyIds || [])];
+          if (ids.some(id => selectedIds.has(String(id)))) {
+            this.filterTagList.push(tag);
+          }
+        }
+      }
     },
     filterSearchTag() {
       if (this.searchTag) {
@@ -563,7 +559,8 @@ export default {
         for(let tagsAndClassification of this.tagsAndClassificationList){
           let tmpTagList = [];
           for(let tag of tagsAndClassification.tagList){
-            if(tag.name.toLowerCase().indexOf(this.searchTag.toLowerCase()) >= 0){
+            const names = [tag.name, ...(tag.aliases || [])];
+            if (names.some(name => matchesAlgorithmTag(name, this.searchTag))) {
               tmpTagList.push(tag);
             }
           }
@@ -618,11 +615,7 @@ export default {
     },
     filterByOJ(oj) {
       this.query.oj = oj;
-      if (oj != 'All') {
-        this.filterTagList = [];
-      }
       this.query.currentPage = 1;
-      this.getTagList(this.query.oj);
       this.pushRouter();
     },
     filterByKeyword() {
@@ -663,42 +656,14 @@ export default {
         return this.getLevelColor(difficulty);
       }
     },
-    getTagClassificationName(classification){
-      if(classification !=null){
-        let name = '';
-        let oj = this.query.oj;
-        if(oj == 'All'){
-          switch(classification.oj){
-            case "ME":
-              name = '['+this.$i18n.t('m.My_OJ')+'] '
-              break;
-            case "AC":
-              name = '[AtCoder] ';
-              break;
-            case "CF":
-              name = '[Codeforces] ';
-              break;
-            default:
-              name = '['+classification.oj+'] '
-          }
-        }
-        return name + classification.name;
-      }else{
-        return this.$i18n.t('m.Unclassified');
-      }
-    }
+    getTagClassificationName(classification) {
+      return classification
+        ? algorithmTagLabel(classification.name, this.$i18n.locale)
+        : this.$i18n.t('m.Unclassified');
+    },
   },
   computed: {
     ...mapGetters(['isAuthenticated']),
-    OJName() {
-      if (this.query.oj == 'Mine' || !this.$route.query.oj) {
-        return this.$i18n.t('m.My_OJ');
-      } else if (this.query.oj == 'All') {
-        return this.$i18n.t('m.All');
-      } else {
-        return this.query.oj;
-      }
-    },
     secondClassificationTemp(){
       let index = 0;
       let count = 2;		//两个一组
@@ -719,6 +684,7 @@ export default {
     $route(newVal, oldVal) {
       if (newVal !== oldVal) {
         this.init();
+        this.syncSelectedTags();
         this.getData();
       }
     },

@@ -953,7 +953,6 @@ export default {
       testCaseUploaded: false,
       allLanguage: [], //所有编程语言
       allSpjLanguage: [], // 所有可以用特殊判题的语言
-      allTags: [],
       allTagsTmp: [],
       inputVisible: false,
       tagInput: "",
@@ -1000,10 +999,7 @@ export default {
     api
       .admin_getAllProblemTagList("ALL")
       .then((res) => {
-        this.allTags = res.data.data;
-        for (let tag of res.data.data) {
-          this.allTagsTmp.push({ value: tag.name, oj: tag.oj });
-        }
+        this.allTagsTmp = res.data.data.map(tag => ({ value: tag.name, aliases: tag.aliases || [] }));
       })
       .catch(() => {});
     api.getLanguages(this.embedded ? null : this.$route.params.problemId, false).then((res) => {
@@ -1264,17 +1260,12 @@ export default {
       });
     },
     querySearch(queryString, cb) {
-      var ojName = "ME";
-      if (this.problem.isRemote) {
-        ojName = this.problem.problemId.split("-")[0];
-      }
-      var restaurants = this.allTagsTmp.filter((item) => item.oj == ojName);
-      var results = queryString
-        ? restaurants.filter(
-            (item) =>
-              item.value.toLowerCase().indexOf(queryString.toLowerCase()) >= 0
-          )
-        : restaurants;
+      const query = queryString.trim().toLowerCase();
+      const results = query
+        ? this.allTagsTmp.filter(item =>
+          [item.value, ...item.aliases].some(name => name.toLowerCase().includes(query))
+        )
+        : this.allTagsTmp;
       cb(results);
     },
     changeContent(newVal) {
@@ -1733,24 +1724,7 @@ export default {
         this.problem.author = this.userInfo.username;
       }
 
-      var ojName = "ME";
-      if (this.problem.isRemote) {
-        ojName = this.problem.problemId.split("-")[0];
-      }
-
-      let problemTagList = [];
-      if (this.problemTags.length > 0) {
-        problemTagList = Object.assign([], this.problemTags);
-        for (let i = 0; i < problemTagList.length; i++) {
-          //避免后台插入违反唯一性
-          for (let tag2 of this.allTags) {
-            if (problemTagList[i].name == tag2.name && tag2.oj == ojName) {
-              problemTagList[i] = tag2;
-              break;
-            }
-          }
-        }
-      }
+      const problemTagList = this.problemTags;
       this.problemCodeTemplate = [];
       let problemLanguageList = Object.assign([], this.problemLanguages); // 深克隆 防止影响
       for (let i = 0; i < problemLanguageList.length; i++) {
