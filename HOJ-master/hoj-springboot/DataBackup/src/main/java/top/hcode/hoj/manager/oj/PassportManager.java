@@ -11,6 +11,8 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import top.hcode.hoj.common.exception.StatusAccessDeniedException;
 import top.hcode.hoj.common.exception.StatusFailException;
@@ -51,6 +53,8 @@ import java.util.stream.Collectors;
  */
 @Component
 public class PassportManager {
+
+    private static final int REGISTER_CODE_TTL_SECONDS = 5 * 60;
 
     @Resource
     private RedisUtils redisUtils;
@@ -188,13 +192,16 @@ public class PassportManager {
         }
 
         String numbers = RandomUtil.randomNumbers(6); // 随机生成6位数字的组合
-        redisUtils.set(Constants.Email.REGISTER_KEY_PREFIX.getValue() + email, numbers, 10 * 60);//默认验证码有效10分钟
+        String issuedCode = numbers + ":" + IdUtil.simpleUUID();
+        if (!redisUtils.set(Constants.Email.REGISTER_KEY_PREFIX.getValue() + email, issuedCode, REGISTER_CODE_TTL_SECONDS)) {
+            throw new StatusFailException("验证码暂时无法发送，请稍后重试");
+        }
         emailManager.sendRegisterCode(email, numbers);
         redisUtils.set(lockKey, 0, 60);
 
         RegisterCodeVO registerCodeVo = new RegisterCodeVO();
         registerCodeVo.setEmail(email);
-        registerCodeVo.setExpire(5 * 60);
+        registerCodeVo.setExpire(REGISTER_CODE_TTL_SECONDS);
 
         return registerCodeVo;
     }
@@ -207,12 +214,18 @@ public class PassportManager {
             throw new StatusAccessDeniedException("对不起！本站暂未开启注册功能！");
         }
 
-        String codeKey = Constants.Email.REGISTER_KEY_PREFIX.getValue() + registerDto.getEmail();
-        if (!redisUtils.hasKey(codeKey)) {
+        String email = StrUtil.trim(registerDto.getEmail());
+        if (StrUtil.isBlank(email)) {
+            throw new StatusFailException("邮箱不能为空");
+        }
+        String codeKey = Constants.Email.REGISTER_KEY_PREFIX.getValue() + email;
+        Object storedCode = redisUtils.get(codeKey);
+        if (!(storedCode instanceof String)) {
             throw new StatusFailException("验证码不存在或已过期");
         }
 
-        if (!redisUtils.get(codeKey).equals(registerDto.getCode())) { //验证码判断
+        String issuedCode = (String) storedCode;
+        if (!StrUtil.subBefore(issuedCode, ":", false).equals(registerDto.getCode())) {
             throw new StatusFailException("验证码不正确");
         }
 
@@ -237,7 +250,7 @@ public class PassportManager {
         registerDto.setUuid(uuid);
         registerDto.setPassword(SecureUtil.md5(registerDto.getPassword().trim())); // 将密码MD5加密写入数据库
         registerDto.setUsername(registerDto.getUsername().trim());
-        registerDto.setEmail(registerDto.getEmail().trim());
+        registerDto.setEmail(email);
 
         //往user_info表插入数据
         boolean addUser = userInfoEntityService.addUser(registerDto);
@@ -249,8 +262,13 @@ public class PassportManager {
         boolean addUserRecord = userRecordEntityService.save(new UserRecord().setUid(uuid));
 
         if (addUser && addUserRole && addUserRecord) {
-            redisUtils.del(registerDto.getEmail());
-            noticeManager.syncNoticeToNewRegisterUser(uuid);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    redisUtils.compareAndDelete(codeKey, issuedCode);
+                    noticeManager.syncNoticeToNewRegisterUser(uuid);
+                }
+            });
         } else {
             throw new StatusFailException("注册失败，请稍后重新尝试！");
         }

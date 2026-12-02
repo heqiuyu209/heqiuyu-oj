@@ -47,19 +47,23 @@ public final class RedisUtils {
 
     // 释放锁
     public boolean releaseLock(String lockName, String requestId) {
+        return compareAndDelete(lockName, requestId);
+    }
+
+    public boolean compareAndDelete(String key, String expectedValue) {
         try {
             // 使用Lua脚本保证删除操作的原子性
             String script = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
             Long result = redisTemplate.execute(
                     new DefaultRedisScript<>(script, Long.class),
-                    Collections.singletonList(lockName),
-                    requestId
+                    Collections.singletonList(key),
+                    expectedValue
             );
 
             return result != null && result > 0;
         } catch (Exception e) {
-            log.error("释放锁过程出错-->", e);
+            log.error("Redis 校验并删除失败", e);
             return false;
         }
     }
