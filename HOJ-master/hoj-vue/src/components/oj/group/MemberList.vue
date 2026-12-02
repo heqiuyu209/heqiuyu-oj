@@ -193,16 +193,16 @@ export default {
           }
         );
     },
-    updateGroupMember(data) {
+    updateGroupMember({ gid, uid, auth }) {
       api
-        .updateGroupMember(data)
+        .updateGroupMember({ gid, uid, auth })
         .then((res) => {
           mMessage.success(this.$i18n.t('m.Update_Successfully'));
           this.$emit('currentChange', 1);
           this.$store.dispatch('getGroup');
           this.currentChange(1);
         })
-        .catch(() => {});
+        .catch(() => this.currentChange(this.currentPage));
     },
     viewReason(value) {
       this.$alert(value, this.$t('m.Apply_Reason'), {

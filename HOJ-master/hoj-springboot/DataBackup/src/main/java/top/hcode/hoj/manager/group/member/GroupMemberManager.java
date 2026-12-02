@@ -1,10 +1,14 @@
 package top.hcode.hoj.manager.group.member;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.common.exception.StatusForbiddenException;
@@ -144,63 +148,70 @@ public class GroupMemberManager {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateMember(GroupMember groupMemberDto) throws StatusFailException, StatusForbiddenException, StatusNotFoundException {
-        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-
-        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
-
         Long gid = groupMemberDto.getGid();
-
-        Group group = groupEntityService.getById(gid);
-
-        if (group == null || group.getStatus() == 1 && !isRoot) {
+        String uid = groupMemberDto.getUid();
+        Integer requestedAuth = groupMemberDto.getAuth();
+        if (gid == null || gid <= 0 || !StringUtils.hasText(uid)
+                || requestedAuth == null || requestedAuth < 1 || requestedAuth > 5) {
+            throw new StatusFailException("请选择团队成员和有效的权限！");
+        }
+        AccountProfile viewer = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        if (viewer == null) {
+            throw new StatusForbiddenException("请先登录！");
+        }
+        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
+        Group group = groupEntityService.getOne(new QueryWrapper<Group>().select("id", "uid", "status", "name")
+                .eq("id", gid).last("FOR UPDATE"));
+        if (group == null || (Integer.valueOf(1).equals(group.getStatus()) && !isRoot)) {
             throw new StatusNotFoundException("更新成员失败，该团队不存在或已被封禁！");
         }
-
-        if (group.getUid().equals(groupMemberDto.getUid())) {
+        if (uid.equals(group.getUid())) {
             throw new StatusNotFoundException("对不起，不允许操作团队的Owner权限！");
         }
 
-        boolean isAgreedNewMember = false;
-
-        QueryWrapper<GroupMember> groupMemberQueryWrapper = new QueryWrapper<>();
-        groupMemberQueryWrapper.eq("gid", gid)
-                .eq("uid", userRolesVo.getUid())
-                .in("auth", 4, 5);
-
-        GroupMember currentGroupMember = groupMemberEntityService.getOne(groupMemberQueryWrapper);
-
-        if (!isRoot && currentGroupMember == null) {
+        GroupMember actor = isRoot ? null : lockMember(gid, viewer.getUid());
+        if (!isRoot && (actor == null || actor.getAuth() == null || actor.getAuth() < 4)) {
             throw new StatusForbiddenException("对不起，您无权限操作！");
         }
-
-        QueryWrapper<GroupMember> changeGroupMemberQueryWrapper = new QueryWrapper<>();
-        changeGroupMemberQueryWrapper.eq("gid", gid).eq("uid", groupMemberDto.getUid());
-
-        GroupMember changeGroupMember = groupMemberEntityService.getOne(changeGroupMemberQueryWrapper);
-
-        if (changeGroupMember == null) {
+        GroupMember member = lockMember(gid, uid);
+        if (member == null) {
             throw new StatusNotFoundException("该用户不在团队中！");
         }
-
-        if (changeGroupMember.getAuth() != null && changeGroupMember.getAuth() >= 3
-            && (groupMemberDto.getAuth() == null || groupMemberDto.getAuth() < 3)){
+        Integer previousAuth = member.getAuth();
+        if (previousAuth == null) {
+            throw new StatusFailException("成员权限异常，请重新读取成员列表！");
+        }
+        if (previousAuth >= 3 && requestedAuth < 3) {
             throw new StatusForbiddenException("对不起，您无法将已是团队成员的权限降为处理中或拒绝");
         }
-
-        if (!isRoot && (changeGroupMember.getAuth() >= currentGroupMember.getAuth()
-                || groupMemberDto.getAuth() >= currentGroupMember.getAuth())) {
+        if (!isRoot && (previousAuth >= actor.getAuth() || requestedAuth >= actor.getAuth())) {
             throw new StatusForbiddenException("对不起，您无权限操作！");
         }
-
-        boolean isOk = groupMemberEntityService.updateById(groupMemberDto);
-        if (!isOk) {
-            throw new StatusFailException("更新失败，请重新尝试！");
-        } else {
-            if (changeGroupMember.getAuth() <= 2) { // 之前是申请中，则之后通过审批就要发消息
-                groupMemberEntityService.addWelcomeNoticeToGroupNewMember(gid, group.getName(), groupMemberDto.getUid());
-            }
+        if (previousAuth.equals(requestedAuth)) {
+            return;
         }
+
+        UpdateWrapper<GroupMember> update = new UpdateWrapper<GroupMember>()
+                .eq("id", member.getId()).eq("gid", gid).eq("uid", uid).eq("auth", previousAuth)
+                .set("auth", requestedAuth);
+        if (!groupMemberEntityService.update(update)) {
+            throw new StatusFailException("成员权限已变化，请重新读取成员列表！");
+        }
+        if (previousAuth < 3 && requestedAuth >= 3) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    groupMemberEntityService.addWelcomeNoticeToGroupNewMember(gid, group.getName(), uid);
+                }
+            });
+        }
+    }
+
+    private GroupMember lockMember(Long gid, String uid) {
+        return groupMemberEntityService.getOne(new QueryWrapper<GroupMember>().select("id", "auth")
+                .eq("gid", gid).eq("uid", uid).last("FOR UPDATE"));
     }
 
     public void deleteMember(String uid, Long gid) throws StatusFailException, StatusNotFoundException, StatusForbiddenException {
