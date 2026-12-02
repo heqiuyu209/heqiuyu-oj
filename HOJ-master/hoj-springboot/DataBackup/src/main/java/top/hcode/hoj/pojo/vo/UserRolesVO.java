@@ -1,5 +1,6 @@
 package top.hcode.hoj.pojo.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
@@ -28,6 +29,9 @@ public class UserRolesVO implements Serializable {
 
     @ApiModelProperty(value = "密码")
     private String password;
+
+    @JsonIgnore
+    private Long credentialVersion;
 
     @ApiModelProperty(value = "昵称")
     private String nickname;

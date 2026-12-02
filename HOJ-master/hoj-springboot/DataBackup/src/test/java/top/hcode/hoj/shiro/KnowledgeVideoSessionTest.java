@@ -11,6 +11,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.dao.user.UserInfoEntityService;
+import top.hcode.hoj.pojo.entity.user.UserInfo;
 import top.hcode.hoj.utils.JwtUtils;
 
 import javax.servlet.http.Cookie;
@@ -27,6 +29,7 @@ import static org.mockito.Mockito.*;
 class KnowledgeVideoSessionTest {
     private KnowledgeVideoSession sessions;
     private JwtUtils jwt;
+    private UserInfo account;
     private ValueOperations<String,String> values;
     private Map<String,String> cache;
     private AtomicLong clock;
@@ -42,7 +45,12 @@ class KnowledgeVideoSessionTest {
         when(values.get(anyString())).thenAnswer(call -> cache.get(call.getArgument(0)));
         doAnswer(call -> { cache.put(call.getArgument(0), call.getArgument(1)); return null; }).when(values).set(anyString(), anyString(), eq(120L), eq(TimeUnit.SECONDS));
         Claims claims = new DefaultClaims(); claims.setSubject("alice"); claims.setExpiration(new Date(9999999999999L));
+        claims.put("credentialVersion", 7L);
         when(jwt.getClaimByToken(token)).thenReturn(claims); when(jwt.hasToken("alice")).thenReturn(true);
+        UserInfoEntityService accounts = mock(UserInfoEntityService.class);
+        account = new UserInfo().setUuid("alice").setStatus(0).setCredentialVersion(7L);
+        when(accounts.getOne(any(), eq(false))).thenReturn(account);
+        ReflectionTestUtils.setField(sessions, "userInfoEntityService", accounts);
         ReflectionTestUtils.setField(sessions, "jwt", jwt); ReflectionTestUtils.setField(sessions, "redis", redis); ReflectionTestUtils.setField(sessions, "json", new ObjectMapper());
         path = "/api/knowledge/documents/" + id + "/video";
     }
@@ -89,6 +97,13 @@ class KnowledgeVideoSessionTest {
         duplicate.setCookies(new Cookie(KnowledgeVideoSession.COOKIE, handle), new Cookie(KnowledgeVideoSession.COOKIE, handle)); assertNull(sessions.credential(duplicate));
         assertNull(sessions.credential(media("GET", path, "bad"))); cache.clear(); assertNull(sessions.credential(media("GET", path, handle)));
         when(values.get(anyString())).thenThrow(new IllegalStateException("private redis detail")); assertNull(sessions.credential(media("GET", path, handle)));
+    }
+
+    @Test void issuedVideoCookieIsRejectedAfterCredentialVersionChanges() {
+        MockHttpServletRequest request = media("GET", path, grant(path));
+        account.setCredentialVersion(8L);
+
+        assertEquals(401, assertThrows(ObjectiveException.class, () -> sessions.requireCurrent(request, "alice")).getStatus());
     }
 
     @Test void grantingRequiresHeaderAndReturnsOnlyPathWhileHttpsCookieIsSecureAndClearable() {

@@ -115,6 +115,9 @@ public class AdminUserManager {
                 .set("title_name", titleName)
                 .set("title_color", titleColor)
                 .set("status", status);
+        if (setNewPwd) {
+            userInfoUpdateWrapper.setSql("credential_version = credential_version + 1");
+        }
         boolean updateUserInfo = userInfoEntityService.update(userInfoUpdateWrapper);
 
         QueryWrapper<UserRole> userRoleQueryWrapper = new QueryWrapper<>();

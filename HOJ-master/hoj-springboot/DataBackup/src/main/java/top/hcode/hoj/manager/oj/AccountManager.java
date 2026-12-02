@@ -265,14 +265,16 @@ public class AccountManager {
             return resp;
         }
         QueryWrapper<UserInfo> userInfoQueryWrapper = new QueryWrapper<>();
-        userInfoQueryWrapper.select("uuid", "password")
+        userInfoQueryWrapper.select("uuid", "password", "credential_version")
                 .eq("uuid", userRolesVo.getUid());
         UserInfo userInfo = userInfoEntityService.getOne(userInfoQueryWrapper, false);
         // 与当前登录用户的密码进行比较判断
         if (userInfo.getPassword().equals(SecureUtil.md5(oldPassword))) { // 如果相同，则进行修改密码操作
             UpdateWrapper<UserInfo> updateWrapper = new UpdateWrapper<>();
             updateWrapper.set("password", SecureUtil.md5(newPassword))// 数据库用户密码全部用md5加密
-                    .eq("uuid", userRolesVo.getUid());
+                    .setSql("credential_version = credential_version + 1")
+                    .eq("uuid", userRolesVo.getUid())
+                    .eq("credential_version", userInfo.getCredentialVersion());
             boolean isOk = userInfoEntityService.update(updateWrapper);
             if (isOk) {
                 resp.setCode(200);

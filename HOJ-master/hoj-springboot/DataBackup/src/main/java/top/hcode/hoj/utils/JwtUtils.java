@@ -18,6 +18,7 @@ import java.util.Date;
 @Component
 @ConfigurationProperties(prefix = "hoj.jwt")
 public class JwtUtils {
+    private static final String CREDENTIAL_VERSION = "credentialVersion";
 
     private String secret;
 
@@ -33,7 +34,7 @@ public class JwtUtils {
     /**
      * 生成jwt token
      */
-    public String generateToken(String userId) {
+    public String generateToken(String userId, long credentialVersion) {
         Date nowDate = new Date();
         //过期时间
         Date expireDate = new Date(nowDate.getTime() + expire * 1000);
@@ -41,6 +42,7 @@ public class JwtUtils {
         String token = Jwts.builder()
                 .setHeaderParam("type", "JWT")
                 .setSubject(userId)
+                .claim(CREDENTIAL_VERSION, credentialVersion)
                 .setIssuedAt(nowDate)
                 .setExpiration(expireDate)
                 .signWith(SignatureAlgorithm.HS512, secret)
@@ -48,6 +50,11 @@ public class JwtUtils {
         redisUtils.set(ShiroConstant.SHIRO_TOKEN_KEY + userId, token, expire);
         redisUtils.set(ShiroConstant.SHIRO_TOKEN_REFRESH + userId, "1", checkRefreshExpire);
         return token;
+    }
+
+    public static Long credentialVersion(Claims claims) {
+        Object version = claims == null ? null : claims.get(CREDENTIAL_VERSION);
+        return version instanceof Integer || version instanceof Long ? ((Number) version).longValue() : null;
     }
 
     public Claims getClaimByToken(String token) {

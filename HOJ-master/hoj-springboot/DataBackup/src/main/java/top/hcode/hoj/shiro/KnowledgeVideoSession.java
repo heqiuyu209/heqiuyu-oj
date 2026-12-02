@@ -1,5 +1,7 @@
 package top.hcode.hoj.shiro;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
@@ -7,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.dao.user.UserInfoEntityService;
+import top.hcode.hoj.pojo.entity.user.UserInfo;
 import top.hcode.hoj.utils.JwtUtils;
 import top.hcode.hoj.utils.ShiroUtils;
 
@@ -28,6 +32,7 @@ public class KnowledgeVideoSession {
     @Autowired private StringRedisTemplate redis;
     @Autowired private JwtUtils jwt;
     @Autowired private ObjectMapper json;
+    @Autowired private UserInfoEntityService userInfoEntityService;
 
     protected long now() { return System.currentTimeMillis(); }
 
@@ -75,8 +80,14 @@ public class KnowledgeVideoSession {
         String token = credential(request);
         if (token == null || token.trim().isEmpty() || token.length() > 4096) throw new ObjectiveException(401, "播放授权已失效，请重新打开视频");
         Claims claims = jwt.getClaimByToken(token);
-        if (claims == null || claims.getExpiration() == null || jwt.isTokenExpired(claims.getExpiration())
+        Long credentialVersion = JwtUtils.credentialVersion(claims);
+        if (credentialVersion == null || claims.getExpiration() == null || jwt.isTokenExpired(claims.getExpiration())
                 || !uid.equals(claims.getSubject()) || !jwt.hasToken(uid)) throw new ObjectiveException(401, "播放授权已失效，请重新打开视频");
+        UserInfo user = userInfoEntityService.getOne(new QueryWrapper<UserInfo>()
+                .select("credential_version").eq("uuid", uid).eq("status", 0), false);
+        if (user == null || !credentialVersion.equals(user.getCredentialVersion())) {
+            throw new ObjectiveException(401, "播放授权已失效，请重新打开视频");
+        }
     }
 
     public void requireAuthenticated(HttpServletRequest request) {

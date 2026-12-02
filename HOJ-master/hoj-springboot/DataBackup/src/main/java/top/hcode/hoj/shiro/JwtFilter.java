@@ -117,56 +117,43 @@ public class JwtFilter extends AuthenticatingFilter {
         String token = videoSessions.credential(request);
         if (StrUtil.isBlank(token)) {
             return true;
-        } else {
-            // 判断是否已过期
-            Claims claim = jwtUtils.getClaimByToken(token);
-            if (claim == null || jwtUtils.isTokenExpired(claim.getExpiration())) {
-                return this.onLoginFailure(null,
-                        new AuthenticationException("登录状态已失效，请重新登录！"), servletRequest, servletResponse);
-            }
-            String userId = claim.getSubject();
-
-            // 如果校验请求携带的token 与 redis缓存对应的token
-            // 那就会造成一个地方登录，另一个地方老的token就直接失效。
-            // 对于OJ来说，允许多地方登录在线。
-            boolean hasToken = jwtUtils.hasToken(userId);
-            if (!hasToken) {
-                return this.onLoginFailure(null,
-                        new AuthenticationException("登录状态已失效，请重新登录！"), servletRequest, servletResponse);
-            }
-            if (!redisUtils.hasKey(ShiroConstant.SHIRO_TOKEN_REFRESH + userId)) {
-                //过了需更新token时间，但是还未过期，则进行token刷新
-                HttpServletResponse httpResponse = (HttpServletResponse) servletResponse;
-                HttpServletRequest httpRequest = (HttpServletRequest) servletRequest;
-                this.refreshToken(httpRequest, httpResponse, userId);
-            }
         }
-        // 执行自动登录
-        return executeLogin(servletRequest, servletResponse);
+
+        Claims claim = jwtUtils.getClaimByToken(token);
+        Long credentialVersion = JwtUtils.credentialVersion(claim);
+        if (credentialVersion == null || claim.getExpiration() == null || jwtUtils.isTokenExpired(claim.getExpiration())
+                || !jwtUtils.hasToken(claim.getSubject())) {
+            return this.onLoginFailure(null, new AuthenticationException("登录状态已失效，请重新登录！"),
+                    servletRequest, servletResponse);
+        }
+
+        boolean authenticated = executeLogin(servletRequest, servletResponse);
+        if (authenticated && !redisUtils.hasKey(ShiroConstant.SHIRO_TOKEN_REFRESH + claim.getSubject())) {
+            refreshToken(request, (HttpServletResponse) servletResponse, claim.getSubject(), credentialVersion);
+        }
+        return authenticated;
     }
 
-    /**
-     * 刷新Token，并更新token到前端
-     *
-     * @param request
-     * @param userId
-     * @param response
-     * @return
-     */
-    private void refreshToken(HttpServletRequest request, HttpServletResponse response, String userId) throws IOException {
+    private void refreshToken(HttpServletRequest request, HttpServletResponse response, String userId, long credentialVersion) {
         String requestId = UUID.randomUUID().toString();
-        boolean locked = redisUtils.getLock(ShiroConstant.SHIRO_TOKEN_LOCK + userId, 20, requestId);// 获取锁20s
-        if (locked) {
-            String newToken = jwtUtils.generateToken(userId);
-            response.setHeader("Access-Control-Allow-Credentials", "true");
-            response.setHeader("Authorization", newToken); //放到信息头部
-            response.setHeader("Access-Control-Expose-Headers", "Refresh-Token,Authorization,Url-Type"); //让前端可用访问
-            response.setHeader("Url-Type", request.getHeader("Url-Type")); // 为了前端能区别请求来源
-            response.setHeader("Refresh-Token", "true"); //告知前端需要刷新token
+        String lockKey = ShiroConstant.SHIRO_TOKEN_LOCK + userId;
+        if (!redisUtils.getLock(lockKey, 20, requestId)) {
+            return;
         }
-        redisUtils.releaseLock(ShiroConstant.SHIRO_TOKEN_LOCK + userId, requestId);
+        try {
+            if (!jwtUtils.hasToken(userId) || redisUtils.hasKey(ShiroConstant.SHIRO_TOKEN_REFRESH + userId)) {
+                return;
+            }
+            String newToken = jwtUtils.generateToken(userId, credentialVersion);
+            response.setHeader("Access-Control-Allow-Credentials", "true");
+            response.setHeader("Authorization", newToken);
+            response.setHeader("Access-Control-Expose-Headers", "Refresh-Token,Authorization,Url-Type");
+            response.setHeader("Url-Type", request.getHeader("Url-Type"));
+            response.setHeader("Refresh-Token", "true");
+        } finally {
+            redisUtils.releaseLock(lockKey, requestId);
+        }
     }
-
 
     @Override
     protected boolean onLoginFailure(AuthenticationToken token, AuthenticationException e, ServletRequest request, ServletResponse response) {

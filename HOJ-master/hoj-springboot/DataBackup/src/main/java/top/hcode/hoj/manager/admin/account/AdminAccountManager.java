@@ -94,7 +94,7 @@ public class AdminAccountManager {
 
 
         if (rolesList.contains("admin") || rolesList.contains("root") || rolesList.contains("problem_admin")) { // 超级管理员或管理员、题目管理员
-            String jwt = jwtUtils.generateToken(userRolesVo.getUid());
+            String jwt = jwtUtils.generateToken(userRolesVo.getUid(), userRolesVo.getCredentialVersion());
 
             response.setHeader("Authorization", jwt); //放到信息头部
             response.setHeader("Access-Control-Expose-Headers", "Authorization");

@@ -125,7 +125,7 @@ public class PassportManager {
             throw new StatusFailException("该账户已被封禁，请联系管理员进行处理！");
         }
 
-        String jwt = jwtUtils.generateToken(userRolesVo.getUid());
+        String jwt = jwtUtils.generateToken(userRolesVo.getUid(), userRolesVo.getCredentialVersion());
         response.setHeader("Authorization", jwt); //放到信息头部
         response.setHeader("Access-Control-Expose-Headers", "Authorization");
 
@@ -320,7 +320,8 @@ public class PassportManager {
         }
 
         UpdateWrapper<UserInfo> userInfoUpdateWrapper = new UpdateWrapper<>();
-        userInfoUpdateWrapper.eq("username", username).set("password", SecureUtil.md5(password));
+        userInfoUpdateWrapper.eq("username", username).set("password", SecureUtil.md5(password))
+                .setSql("credential_version = credential_version + 1");
         boolean isOk = userInfoEntityService.update(userInfoUpdateWrapper);
         if (!isOk) {
             throw new StatusFailException("重置密码失败");

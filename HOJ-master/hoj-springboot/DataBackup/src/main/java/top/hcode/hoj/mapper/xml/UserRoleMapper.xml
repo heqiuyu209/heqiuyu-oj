@@ -5,6 +5,7 @@
         <id column="uuid" property="uid"></id>
         <result column="username" property="username"></result>
         <result column="password" property="password"></result>
+        <result column="credential_version" property="credentialVersion"></result>
         <result column="nickname" property="nickname"></result>
         <result column="school" property="school"></result>
         <result column="course" property="course"></result>
