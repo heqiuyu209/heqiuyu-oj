@@ -134,8 +134,10 @@ public class TrainingManager {
 
         TrainingVO trainingVo = BeanUtil.copyProperties(training, TrainingVO.class);
         TrainingCategory trainingCategory = trainingCategoryEntityService.getTrainingCategoryByTrainingId(training.getId());
-        trainingVo.setCategoryName(trainingCategory.getName());
-        trainingVo.setCategoryColor(trainingCategory.getColor());
+        if (trainingCategory != null) {
+            trainingVo.setCategoryName(trainingCategory.getName());
+            trainingVo.setCategoryColor(trainingCategory.getColor());
+        }
         List<Long> trainingProblemIdList = trainingProblemEntityService.getTrainingProblemIdList(training.getId());
         trainingVo.setProblemCount(trainingProblemIdList.size());
 

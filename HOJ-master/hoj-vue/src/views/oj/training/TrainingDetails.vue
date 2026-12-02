@@ -93,19 +93,14 @@
                       <span>{{ $t('m.Training_Category') }}</span>
                     </span>
                     <span>
-                      <span
-                        ><el-tag
-                          size="medium"
-                          class="category-item"
-                          :style="
-                            'color: #fff;background-color: ' +
-                              training.categoryName +
-                              ';background-color: ' +
-                              training.categoryColor
-                          "
-                          >{{ training.categoryName }}</el-tag
-                        ></span
+                      <el-tag
+                        size="medium"
+                        class="category-item"
+                        :type="training.categoryColor ? '' : 'info'"
+                        :style="training.categoryColor ? { color: '#fff', backgroundColor: training.categoryColor } : null"
                       >
+                        {{ training.categoryName || $t('m.Unclassified') }}
+                      </el-tag>
                     </span>
                   </div>
 

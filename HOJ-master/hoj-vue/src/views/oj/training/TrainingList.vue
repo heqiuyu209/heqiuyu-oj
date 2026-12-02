@@ -36,7 +36,7 @@
             <el-tag size="small" :type="(TRAINING_TYPE[training.auth] || {}).color" effect="plain">{{ $t('m.Training_' + training.auth) }}</el-tag>
           </div>
           <h2><button class="collection-title" :title="training.title" @click="toTraining(training.id)">{{ training.title }}</button></h2>
-          <div class="collection-meta"><span v-if="training.categoryName" class="collection-tag">{{ training.categoryName }}</span><span>{{ training.problemCount }} 道题</span><span v-if="training.rank != null">{{ $t('m.Number') }} {{ training.rank }}</span></div>
+          <div class="collection-meta"><span class="collection-tag">{{ training.categoryName || $t('m.Unclassified') }}</span><span>{{ training.problemCount }} 道题</span><span v-if="training.rank != null">{{ $t('m.Number') }} {{ training.rank }}</span></div>
           <div v-if="isAuthenticated" class="training-progress">
             <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>
             <el-progress :percentage="getPassingRate(training.acCount, training.problemCount)" :show-text="false" :stroke-width="5" />
