@@ -55,7 +55,7 @@
 
 <script>
 import { appearanceRuntime, readPreference, savePreference } from '@/common/appearance';
-import { draftKey } from '@/common/learning';
+import { problemWorkspaceKey } from '@/common/learning';
 
 const WIDTH = 480;
 const HEIGHT = 600;
@@ -186,7 +186,7 @@ export default {
   computed: {
     storageKey() {
       const { isAuthenticated, userInfo } = this.$store.getters;
-      return 'sketch:' + draftKey(isAuthenticated && userInfo ? userInfo.uid : null, this.$route.params);
+      return 'sketch:' + problemWorkspaceKey(isAuthenticated && userInfo ? userInfo.uid : null, this.$route);
     },
     dark() { return appearanceRuntime.dark; },
     canUndo() { return this.items.length > 0 || this.cleared !== null; },

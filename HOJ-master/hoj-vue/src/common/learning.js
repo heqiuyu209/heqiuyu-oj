@@ -25,3 +25,9 @@ export function safeSourceUrl(value) {
 export function draftKey(user, params = {}, language = '') {
   return 'draft:' + [user || 'guest', params.groupID || '-', params.contestID || '-', params.trainingID || '-', params.problemID || '-', language].map(encodeURIComponent).join(':');
 }
+
+export function problemWorkspaceKey(user, route) {
+  const key = draftKey(user, route.params);
+  const run = route.query && route.query.vp;
+  return /^[1-9][0-9]{0,17}$/.test(String(run)) ? key + ':vp:' + run : key;
+}

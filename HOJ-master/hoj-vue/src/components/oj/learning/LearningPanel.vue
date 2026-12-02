@@ -12,7 +12,7 @@
         </div>
       </el-tab-pane>
       <el-tab-pane label="待办" name="todo" class="learning-action-pane" lazy>
-        <LearningTodoList :storage-key="todoKey" :legacy-plan-key="notesKey" />
+        <LearningTodoList :storage-key="todoKey" :legacy-plan-key="legacyPlanKey" />
       </el-tab-pane>
       <el-tab-pane label="番茄钟" name="timer" class="learning-action-pane" lazy>
         <LearningPomodoro :storage-key="timerKey" />
@@ -26,7 +26,7 @@
 </template>
 
 <script>
-import { draftKey } from '@/common/learning';
+import { draftKey, problemWorkspaceKey } from '@/common/learning';
 import { readPreference, savePreference } from '@/common/appearance';
 import ProblemScratchpad from '@/components/oj/problem/ProblemScratchpad';
 import LearningNoteEditor from './LearningNoteEditor';
@@ -48,6 +48,9 @@ export default {
       return this.saved ? '保存在当前浏览器。' : '当前浏览器无法保存，请复制备份。';
     },
     notesKey() {
+      return 'notes:' + problemWorkspaceKey(this.viewerUid, this.$route);
+    },
+    legacyPlanKey() {
       return 'notes:' + draftKey(this.viewerUid, this.$route.params);
     },
     todoKey() {

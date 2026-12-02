@@ -1,10 +1,12 @@
-import { draftKey } from '@/common/learning';
+import { problemWorkspaceKey } from '@/common/learning';
 import { readPreference, savePreference } from '@/common/appearance';
 
 export default {
   data: () => ({ legacyDraft: null }),
   computed: {
-    draftIdentity() { return draftKey(this.$store.getters.userInfo.uid, this.$route.params); },
+    draftIdentity() {
+      return problemWorkspaceKey(this.$store.getters.userInfo.uid, this.$route);
+    },
   },
   mounted() { window.addEventListener('beforeunload', this.saveCurrentDraft); window.addEventListener('resize', this.resizeWatchHeight); },
   beforeDestroy() { clearTimeout(this.draftTimer); window.removeEventListener('beforeunload', this.saveCurrentDraft); window.removeEventListener('resize', this.resizeWatchHeight); clearInterval(this.refreshStatus); this.problemRequest = (this.problemRequest || 0) + 1; },
