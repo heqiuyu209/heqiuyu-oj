@@ -2,6 +2,8 @@ package top.hcode.hoj.manager.oj;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.ai.AiAccessGuard;
@@ -49,6 +51,40 @@ class LearningRecommendationManagerTest {
     @SuppressWarnings("unchecked") void reference(String code, int rating) { List<Map<String, Object>> sources = (List<Map<String, Object>>) profile.get("sources"); ((Map<String, Object>) sources.stream().filter(s -> code.equals(s.get("source"))).findFirst().get().get("overall")).put("representativeRating", rating); }
     AiDTO.RecommendationExplanation request(Map<String, Object> plan, AiDTO.RecommendationFilter filter) { AiDTO.RecommendationExplanation r = new AiDTO.RecommendationExplanation(); r.setFilters(filter); r.setFingerprint((String) plan.get("fingerprint")); r.setCandidateIds(items(plan).stream().map(c -> (String) c.get("id")).collect(Collectors.toList())); return r; }
     void fail(Runnable call, int status) { assertEquals(status, assertThrows(ObjectiveException.class, call::run).getStatus()); }
+
+    @Test void paginatedCatalogueRankingMatchesAnIndependentFullCandidateList() {
+        DriverManagerDataSource source = new DriverManagerDataSource("jdbc:h2:mem:large-catalogue;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        JdbcTemplate jdbc = new JdbcTemplate(source);
+        jdbc.execute("CREATE TABLE remote_catalog_problem(problem_key VARCHAR(120) PRIMARY KEY,contest_id BIGINT,"
+                + " problem_index VARCHAR(16),title VARCHAR(255),rating INT,tags_json TEXT,available BOOLEAN)");
+        jdbc.update("INSERT INTO remote_catalog_problem SELECT CONCAT('cf:contest:',X,':A'),X,'A','Problem',"
+                        + " CASE WHEN X>=30392 THEN 800 ELSE 2000 END, CASE WHEN X>=30398 THEN ? ELSE ? END,TRUE"
+                        + " FROM SYSTEM_RANGE(10000,30400)", "[\"graphs\"]", "[\"dp\"]");
+
+        for (int i = 10000; i <= 30400; i++) {
+            String key = "cf:contest:" + i + ":A";
+            candidate(key, key, i >= 30392 ? 800 : 2000, "REMOTE", i >= 30398 ? "graph" : "dp");
+        }
+        attempted.add("cf:contest:30393:A");
+        aliases.put("cf:contest:30395:A", "cf:contest:30396:A");
+        AiDTO.RecommendationFilter filter = filter();
+        filter.setSource("CODEFORCES");
+        Map<String, Object> reference = manager.plan("alice", filter);
+
+        LearningCandidateStore actual = new LearningCandidateStore();
+        ReflectionTestUtils.setField(actual, "jdbc", jdbc);
+        ReflectionTestUtils.setField(actual, "json", new ObjectMapper());
+        ReflectionTestUtils.setField(actual, "catalog", catalog);
+        List<LearningCandidateStore.Candidate> pages = actual.pool("alice", "CODEFORCES");
+        assertEquals(pool.size(), pages.stream().map(entry -> entry.key).distinct().count());
+        when(store.pool("alice", "CODEFORCES")).thenReturn(pages);
+        Map<String, Object> paginated = manager.plan("alice", filter);
+
+        assertEquals(basis(reference), basis(paginated));
+        assertEquals(800, basis(paginated).get("minRating"));
+        assertEquals(items(reference).stream().map(item -> item.get("id")).collect(Collectors.toList()),
+                items(paginated).stream().map(item -> item.get("id")).collect(Collectors.toList()));
+    }
 
     @Test @SuppressWarnings("unchecked") void sourceRefreshStateChangesRecommendationBasisAndInvalidatesOldExplanation() {
         Map<String, Object> cf = ((List<Map<String, Object>>) profile.get("sources")).stream().filter(source -> "CODEFORCES".equals(source.get("source"))).findFirst().get();

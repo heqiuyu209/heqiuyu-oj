@@ -8,10 +8,13 @@ import top.hcode.hoj.manager.oj.external.*;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.Consumer;
 
 /** Public metadata only. No answer, explanation, code or credential is loaded into a candidate. */
 @Component
 public class LearningCandidateStore {
+    private static final int CANDIDATE_BATCH_SIZE = 400;
+
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private AlgorithmCatalog catalog;
@@ -84,22 +87,38 @@ public class LearningCandidateStore {
     private List<Candidate> load(String uid, String source, Collection<String> selected) {
         List<Candidate> result = new ArrayList<>();
         if ("HOJ".equals(source)) {
-            Map<Long, Candidate> programs = new LinkedHashMap<>();
             List<Object> programArgs = new ArrayList<>(Collections.singletonList(uid));
             String programSelection = selection("p.id", localIds(selected, "PROGRAMMING"), programArgs);
-            for (Map<String, Object> row : jdbc.queryForList("SELECT p.id,p.problem_id,p.title,p.rating,p.is_remote FROM problem p JOIN user_info u ON u.uuid=? WHERE p.auth=1 AND (p.is_group=0 OR p.is_group IS NULL) AND p.gid IS NULL AND (p.author IS NULL OR p.author<>u.username)" + programSelection + " ORDER BY p.id LIMIT 5000", programArgs.toArray())) {
-                long id = number(row.get("id")); Candidate c = new Candidate(); c.id = "PROGRAMMING:" + id;
-                c.key = ProblemIdentity.local(id, (String) row.get("problem_id"), flag(row.get("is_remote"))); c.kind = "PROGRAMMING";
-                c.source = source; c.title = (String) row.get("title"); c.displayId = (String) row.get("problem_id"); c.rating = rating(row.get("rating")); c.url = "/problem/" + path(c.displayId); programs.put(id, c);
-            }
-            List<Long> ids = new ArrayList<>(programs.keySet());
-            for (int start = 0; start < ids.size(); start += 400) {
-                List<Long> batch = ids.subList(start, Math.min(ids.size(), start + 400));
-                for (Map<String, Object> row : jdbc.queryForList("SELECT pt.pid,t.name FROM problem_tag pt JOIN tag t ON t.id=pt.tid WHERE t.gid IS NULL AND pt.pid IN (" + String.join(",", Collections.nCopies(batch.size(), "?")) + ")", batch.toArray())) {
-                    AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name")); if (topic != null) programs.get(number(row.get("pid"))).groups.add(topic.getGroupCode());
+            String programsQuery = "SELECT p.id,p.problem_id,p.title,p.rating,p.is_remote FROM problem p JOIN user_info u ON u.uuid=?"
+                    + " WHERE p.auth=1 AND (p.is_group=0 OR p.is_group IS NULL) AND p.gid IS NULL AND (p.author IS NULL OR p.author<>u.username)"
+                    + programSelection;
+            scanByKey(programsQuery, "p.id", "id", programArgs, rows -> {
+                Map<Long, Candidate> programs = new LinkedHashMap<>();
+                for (Map<String, Object> row : rows) {
+                    long id = number(row.get("id"));
+                    Candidate candidate = new Candidate();
+                    candidate.id = "PROGRAMMING:" + id;
+                    candidate.key = ProblemIdentity.local(id, (String) row.get("problem_id"), flag(row.get("is_remote")));
+                    candidate.kind = "PROGRAMMING";
+                    candidate.source = source;
+                    candidate.title = (String) row.get("title");
+                    candidate.displayId = (String) row.get("problem_id");
+                    candidate.rating = rating(row.get("rating"));
+                    candidate.url = "/problem/" + path(candidate.displayId);
+                    programs.put(id, candidate);
                 }
-            }
-            result.addAll(programs.values());
+                String placeholders = String.join(",", Collections.nCopies(programs.size(), "?"));
+                for (Map<String, Object> row : jdbc.queryForList(
+                        "SELECT pt.pid,t.name FROM problem_tag pt JOIN tag t ON t.id=pt.tid WHERE t.gid IS NULL AND pt.pid IN (" + placeholders + ")",
+                        programs.keySet().toArray())) {
+                    AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name"));
+                    if (topic != null) {
+                        programs.get(number(row.get("pid"))).groups.add(topic.getGroupCode());
+                    }
+                }
+                result.addAll(programs.values());
+            });
+
             Map<Long, String> tags = new HashMap<>();
             problemTagCatalog.publicTagNamesById().forEach((id, name) -> {
                 AlgorithmCatalog.Topic topic = catalog.topicForTag(name);
@@ -109,38 +128,108 @@ public class LearningCandidateStore {
             });
             List<Object> objectiveArgs = new ArrayList<>(Collections.singletonList(uid));
             String objectiveSelection = selection("id", localIds(selected, "OBJECTIVE"), objectiveArgs);
-            for (Map<String, Object> row : jdbc.queryForList("SELECT id,title,JSON_EXTRACT(content_json,'$.tagIds') AS tag_ids,JSON_EXTRACT(content_json,'$.rating') AS task_rating FROM objective_question WHERE published=1 AND practice_enabled=1 AND created_by<>?" + objectiveSelection + " ORDER BY id LIMIT 5000", objectiveArgs.toArray())) {
-                Candidate c = new Candidate(); c.questionId = number(row.get("id")); c.id = "OBJECTIVE:" + c.questionId; c.key = "objective:" + c.questionId;
-                c.kind = "OBJECTIVE"; c.source = source; c.title = (String) row.get("title"); c.displayId = "Q" + c.questionId; c.url = "/objective"; c.rating = objectiveRating(row.get("task_rating"));
-                try { JsonNode values = row.get("tag_ids") == null ? json.createArrayNode() : json.readTree(text(row.get("tag_ids"))); if (values.isArray()) for (JsonNode id : values) if (tags.containsKey(id.asLong())) c.groups.add(tags.get(id.asLong())); }
-                catch (Exception e) { throw new IllegalStateException("客观题分类数据无效", e); }
-                result.add(c);
-            }
+            String objectivesQuery = "SELECT id,title,JSON_EXTRACT(content_json,'$.tagIds') AS tag_ids,"
+                    + "JSON_EXTRACT(content_json,'$.rating') AS task_rating FROM objective_question"
+                    + " WHERE published=1 AND practice_enabled=1 AND created_by<>?" + objectiveSelection;
+            scanByKey(objectivesQuery, "id", "id", objectiveArgs, rows -> {
+                for (Map<String, Object> row : rows) {
+                    Candidate candidate = new Candidate();
+                    candidate.questionId = number(row.get("id"));
+                    candidate.id = "OBJECTIVE:" + candidate.questionId;
+                    candidate.key = "objective:" + candidate.questionId;
+                    candidate.kind = "OBJECTIVE";
+                    candidate.source = source;
+                    candidate.title = (String) row.get("title");
+                    candidate.displayId = "Q" + candidate.questionId;
+                    candidate.url = "/objective";
+                    candidate.rating = objectiveRating(row.get("task_rating"));
+                    try {
+                        JsonNode values = row.get("tag_ids") == null ? json.createArrayNode() : json.readTree(text(row.get("tag_ids")));
+                        if (values.isArray()) {
+                            for (JsonNode id : values) {
+                                String group = tags.get(id.asLong());
+                                if (group != null) {
+                                    candidate.groups.add(group);
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        throw new IllegalStateException("客观题分类数据无效", e);
+                    }
+                    result.add(candidate);
+                }
+            });
             return result;
         }
-        String query = "CODEFORCES".equals(source) ? "SELECT problem_key,contest_id,problem_index,title,rating,tags_json FROM remote_catalog_problem WHERE available=1 ORDER BY problem_key LIMIT 20000"
-                : "ATCODER".equals(source) ? "SELECT problem_key,title,estimated_difficulty AS rating,contest_id,task_id FROM external_atcoder_problem WHERE available=1 ORDER BY problem_key LIMIT 20000"
-                : "SELECT p.problem_key,p.title,COALESCE(p.source_rating,n.source_rating) AS rating FROM remote_nowcoder_problem p LEFT JOIN remote_nowcoder_problem n ON n.problem_key=CONCAT('nowcoder:acm:',p.native_problem_id) AND n.available=1 AND p.question_id REGEXP '^[1-9][0-9]{0,15}$' AND p.native_problem_id>0 WHERE p.available=1 ORDER BY p.problem_key LIMIT 20000";
+
+        String query = "CODEFORCES".equals(source) ? "SELECT problem_key,contest_id,problem_index,title,rating,tags_json FROM remote_catalog_problem WHERE available=1"
+                : "ATCODER".equals(source) ? "SELECT problem_key,title,estimated_difficulty AS rating,contest_id,task_id FROM external_atcoder_problem WHERE available=1"
+                : "SELECT p.problem_key,p.title,COALESCE(p.source_rating,n.source_rating) AS rating FROM remote_nowcoder_problem p"
+                    + " LEFT JOIN remote_nowcoder_problem n ON n.problem_key=CONCAT('nowcoder:acm:',p.native_problem_id)"
+                    + " AND n.available=1 AND p.question_id REGEXP '^[1-9][0-9]{0,15}$' AND p.native_problem_id>0 WHERE p.available=1";
+        String keyColumn = "NOWCODER".equals(source) ? "p.problem_key" : "problem_key";
         List<Object> sourceArgs = new ArrayList<>();
-        query = query.replace(" ORDER BY", selection("NOWCODER".equals(source) ? "p.problem_key" : "problem_key", selected, sourceArgs) + " ORDER BY");
-        for (Map<String, Object> row : jdbc.queryForList(query, sourceArgs.toArray())) {
-            Candidate c = new Candidate(); c.id = (String) row.get("problem_key"); c.key = c.id; c.kind = "REMOTE"; c.source = source;
-            c.title = (String) row.get("title"); c.rating = rating(row.get("rating"));
-            if ("CODEFORCES".equals(source)) {
-                long contest = number(row.get("contest_id")); String index = (String) row.get("problem_index");
-                if (contest <= 0 || index == null || !index.matches("[A-Za-z0-9]{1,16}") || !c.key.equals("cf:contest:" + contest + ":" + index.toUpperCase(Locale.ROOT))) throw new IllegalStateException("CF 来源目录编号不一致");
-                c.url = "https://codeforces.com/problemset/problem/" + contest + "/" + index; c.displayId = "CF-" + contest + index; c.groups.addAll(groups(row.get("tags_json")));
+        query += selection(keyColumn, selected, sourceArgs);
+        scanByKey(query, keyColumn, "problem_key", sourceArgs, rows -> {
+            for (Map<String, Object> row : rows) {
+                Candidate candidate = new Candidate();
+                candidate.id = (String) row.get("problem_key");
+                candidate.key = candidate.id;
+                candidate.kind = "REMOTE";
+                candidate.source = source;
+                candidate.title = (String) row.get("title");
+                candidate.rating = rating(row.get("rating"));
+                if ("CODEFORCES".equals(source)) {
+                    long contest = number(row.get("contest_id"));
+                    String index = (String) row.get("problem_index");
+                    if (contest <= 0 || index == null || !index.matches("[A-Za-z0-9]{1,16}")
+                            || !candidate.key.equals("cf:contest:" + contest + ":" + index.toUpperCase(Locale.ROOT))) {
+                        throw new IllegalStateException("CF 来源目录编号不一致");
+                    }
+                    candidate.url = "https://codeforces.com/problemset/problem/" + contest + "/" + index;
+                    candidate.displayId = "CF-" + contest + index;
+                    candidate.groups.addAll(groups(row.get("tags_json")));
+                } else if ("ATCODER".equals(source)) {
+                    candidate.url = AtCoderStatementClient.sourceUrl((String) row.get("contest_id"), (String) row.get("task_id"));
+                    candidate.displayId = "AC-" + row.get("task_id");
+                } else {
+                    candidate.url = NowCoderStatementClient.sourceUrl(candidate.key);
+                    candidate.displayId = NowCoderStatementClient.ref(candidate.key).problem;
+                }
+                result.add(candidate);
             }
-            else if ("ATCODER".equals(source)) { c.url = AtCoderStatementClient.sourceUrl((String) row.get("contest_id"), (String) row.get("task_id")); c.displayId = "AC-" + row.get("task_id"); }
-            else { c.url = NowCoderStatementClient.sourceUrl(c.key); c.displayId = NowCoderStatementClient.ref(c.key).problem; }
-            result.add(c);
-        }
+        });
         if ("ATCODER".equals(source) || "NOWCODER".equals(source)) {
-            List<String> keys = new ArrayList<>(); result.forEach(candidate -> keys.add(candidate.key));
+            List<String> keys = new ArrayList<>();
+            result.forEach(candidate -> keys.add(candidate.key));
             Map<String, Set<String>> groups = new PublicSourceClassification(jdbc, catalog).groups(keys);
             result.forEach(candidate -> candidate.groups.addAll(groups.getOrDefault(candidate.key, Collections.emptySet())));
         }
         return result;
+    }
+
+    private void scanByKey(String query, String keyColumn, String rowKey, List<Object> filters,
+                           Consumer<List<Map<String, Object>>> consume) {
+        Object cursor = null;
+        while (true) {
+            List<Object> args = new ArrayList<>(filters);
+            String after = "";
+            if (cursor != null) {
+                after = " AND " + keyColumn + " > ?";
+                args.add(cursor);
+            }
+            args.add(CANDIDATE_BATCH_SIZE);
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    query + after + " ORDER BY " + keyColumn + " LIMIT ?", args.toArray());
+            if (rows.isEmpty()) {
+                return;
+            }
+            consume.accept(rows);
+            if (rows.size() < CANDIDATE_BATCH_SIZE) {
+                return;
+            }
+            cursor = rows.get(rows.size() - 1).get(rowKey);
+        }
     }
     public Set<String> attempted(String uid) {
         Set<String> keys = new HashSet<>();

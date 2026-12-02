@@ -105,6 +105,24 @@ public class LearningCandidateStoreTest {
         com.fasterxml.jackson.databind.JsonNode value=new ObjectMapper().readTree(document).get(path.substring(2));
         return value==null?null:value.toString();
     }
+    @Test void localPoolsIncludeProgrammingAndObjectiveRowsPastTheFormerLimit() {
+        localTables();
+        jdbc.update("INSERT INTO tag VALUES(11,'dp',NULL)");
+        jdbc.update("INSERT INTO problem SELECT id_value,CONCAT('P',id_value),'Programming',1200,FALSE,1,FALSE,NULL,'coach'"
+                + " FROM SYSTEM_RANGE(1,5101) AS seq(id_value)");
+        jdbc.update("INSERT INTO problem_tag VALUES(5101,11)");
+        jdbc.update("INSERT INTO objective_question SELECT id_value,'Concept',?,TRUE,TRUE,'coach'"
+                        + " FROM SYSTEM_RANGE(1,5101) AS seq(id_value)",
+                "{\"rating\":1000,\"tagIds\":[11]}");
+
+        List<LearningCandidateStore.Candidate> candidates = store.pool("alice", "HOJ");
+        assertEquals(10202, candidates.size());
+        assertEquals(Collections.singleton("dp"), row(candidates, "hoj:5101").groups);
+        assertEquals(1000, row(candidates, "objective:5101").rating);
+        Set<String> saved = new HashSet<>(Arrays.asList("PROGRAMMING:5101", "OBJECTIVE:5101"));
+        assertEquals(saved, store.find("alice", saved).keySet());
+    }
+
     @Test void objectiveCandidatesClassifyLegacyTagIdsByTheirCurrentPublicNames() {
         localTables();
         jdbc.update("INSERT INTO tag VALUES(11,'dp',NULL),(14,'graphs',9)");
