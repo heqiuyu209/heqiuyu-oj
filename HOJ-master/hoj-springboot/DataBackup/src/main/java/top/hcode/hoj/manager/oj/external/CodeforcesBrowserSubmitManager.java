@@ -31,6 +31,9 @@ public class CodeforcesBrowserSubmitManager {
     private static final Pattern CF_KEY = Pattern.compile("cf:contest:([1-9][0-9]{0,18}):([A-Z][A-Z0-9]{0,15})");
     private static final Pattern CPP = Pattern.compile("(?i)^(?:GNU\\s+)?(?:C|G)\\+\\+\\s*(17|20|23)(?:\\b|$)");
     private static final String VERIFIED = "a.platform='CODEFORCES' AND a.verified_identity=a.handle_key AND u.status=0";
+    private static final String PUBLIC_PRACTICE = "auth=1 AND (is_group=0 OR is_group IS NULL)"
+            + " AND gid IS NULL AND is_remote=1 AND problem_id LIKE 'CF-%'";
+    private static final String ACCESS_CHANGED = "HOJ_ACCESS_CHANGED";
     private static final Set<String> BEFORE_SEND = new HashSet<>(Arrays.asList(
             "LOGIN_REQUIRED", "ACCOUNT_MISMATCH", "SOURCE_UNAVAILABLE", "SOURCE_ACCOUNT_UNREADABLE",
             "SOURCE_FORM_UNAVAILABLE", "SOURCE_HISTORY_UNAVAILABLE", "LANGUAGE_UNAVAILABLE", "BRIDGE_FAILED"));
@@ -158,7 +161,7 @@ public class CodeforcesBrowserSubmitManager {
     public Map<String, Object> browserEvent(long id, String receipt, BrowserEvent event) {
         if (event == null || event.event == null) throw new ObjectiveException(400, "缺少提交回执");
         try {
-            return tx(() -> {
+            Map<String, Object> result = tx(() -> {
                 Map<String, Object> job = authenticate(id, "receipt_hash", receipt);
                 String state = (String) job.get("state");
                 Timestamp at = time(now());
@@ -170,6 +173,10 @@ public class CodeforcesBrowserSubmitManager {
                                 || event.baselineId == null || event.baselineId < 0
                                 || !Objects.equals(job.get("cpp_standard"), standard(event.language)))
                             throw new ObjectiveException(400, "浏览器账号、语言或提交基准不一致");
+                        if (!canSend(job)) {
+                            transition(id, "FAILED", ACCESS_CHANGED);
+                            break;
+                        }
                         jdbc.update("UPDATE codeforces_browser_submit SET state='SENT',source_language=?,baseline_id=?,"
                                 + "sent_at=?,updated_at=? WHERE id=?", event.language.trim(), event.baselineId, at, at, id);
                         break;
@@ -202,6 +209,10 @@ public class CodeforcesBrowserSubmitManager {
                 }
                 return view(one("SELECT * FROM codeforces_browser_submit WHERE id=?", id));
             });
+            if ("sending".equals(event.event) && ACCESS_CHANGED.equals(result.get("error"))) {
+                throw new ObjectiveException(403, "公开评测已关闭或题目已变化，本次提交已停止");
+            }
+            return result;
         } catch (DuplicateKeyException error) {
             throw conflict("该 CF 提交编号已关联另一条记录");
         }
@@ -335,10 +346,23 @@ public class CodeforcesBrowserSubmitManager {
     }
 
     private Map<String, Object> practice(String display) {
-        Map<String, Object> row = display == null ? null : one("SELECT id FROM problem WHERE problem_id=? AND auth=1 "
-                + "AND gid IS NULL AND is_remote=1 AND problem_id LIKE 'CF-%' LIMIT 1", display);
+        Map<String, Object> row = display == null ? null : one(
+                "SELECT id FROM problem WHERE problem_id=? AND " + PUBLIC_PRACTICE + " LIMIT 1", display);
         if (row == null) throw new ObjectiveException(404, "此入口仅支持公开 Codeforces 练习题");
         return row;
+    }
+
+    private boolean canSend(Map<String, Object> job) {
+        try {
+            access.validateAccess(HOJAccessEnum.PUBLIC_JUDGE);
+        } catch (AccessException denied) {
+            return false;
+        }
+        long pid = number(job.get("pid"));
+        Map<String, Object> current = one("SELECT problem_id FROM problem WHERE id=? AND "
+                + PUBLIC_PRACTICE + " FOR UPDATE", pid);
+        return current != null && Objects.equals(job.get("problem_key"),
+                ProblemIdentity.local(pid, (String) current.get("problem_id"), true));
     }
 
     private Map<String, Object> view(Map<String, Object> job) {
@@ -354,7 +378,8 @@ public class CodeforcesBrowserSubmitManager {
     }
 
     private void transition(long id, String state, String error) {
-        jdbc.update("UPDATE codeforces_browser_submit SET state=?, error_code=?, updated_at=?,code=IF(?='FAILED','',code) WHERE id=?",
+        jdbc.update("UPDATE codeforces_browser_submit SET state=?, error_code=?, updated_at=?,"
+                        + "code=CASE WHEN ?='FAILED' THEN '' ELSE code END WHERE id=?",
                 state, error, time(now()), state, id);
     }
 

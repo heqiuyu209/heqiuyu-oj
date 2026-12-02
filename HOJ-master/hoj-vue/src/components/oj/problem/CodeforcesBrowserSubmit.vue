@@ -32,6 +32,7 @@ const errors = {
   SOURCE_HISTORY_UNAVAILABLE: '暂时无法读取 CF 提交记录。',
   LANGUAGE_UNAVAILABLE: 'CF 提交页没有所选的 C++ 标准。',
   BRIDGE_FAILED: 'HOJCom 无法准备这次提交。',
+  HOJ_ACCESS_CHANGED: '公开评测已关闭或题目已变化，本次提交已停止。',
   EXPIRED: '这次提交准备超时。',
   RECEIPT_UNKNOWN: '未能核对 CF 提交编号，请先查看 CF 记录。',
   RECEIPT_MISMATCH: 'CF 记录与本次提交信息不一致。',
