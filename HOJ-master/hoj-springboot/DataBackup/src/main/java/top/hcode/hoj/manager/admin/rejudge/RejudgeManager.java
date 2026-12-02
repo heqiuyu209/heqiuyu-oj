@@ -12,8 +12,7 @@ import top.hcode.hoj.dao.judge.JudgeCaseEntityService;
 import top.hcode.hoj.dao.judge.JudgeEntityService;
 import top.hcode.hoj.dao.problem.ProblemEntityService;
 import top.hcode.hoj.dao.user.UserAcproblemEntityService;
-import top.hcode.hoj.judge.remote.RemoteJudgeDispatcher;
-import top.hcode.hoj.judge.self.JudgeDispatcher;
+import top.hcode.hoj.judge.RejudgeDispatcher;
 import top.hcode.hoj.pojo.entity.contest.ContestRecord;
 import top.hcode.hoj.pojo.entity.judge.Judge;
 import top.hcode.hoj.pojo.entity.judge.JudgeCase;
@@ -49,10 +48,7 @@ public class RejudgeManager {
     private ProblemEntityService problemEntityService;
 
     @Resource
-    private JudgeDispatcher judgeDispatcher;
-
-    @Resource
-    private RemoteJudgeDispatcher remoteJudgeDispatcher;
+    private RejudgeDispatcher rejudgeDispatcher;
 
     @Resource
     private top.hcode.hoj.judge.remote.PersonalRemoteSubmissionGuard personalRemoteSubmissionGuard;
@@ -74,6 +70,7 @@ public class RejudgeManager {
             Constants.Judge.STATUS_RUNTIME_ERROR.getStatus());
 
 
+    @Transactional(rollbackFor = Exception.class)
     public Judge rejudge(Long submitId) throws StatusFailException {
         requireLegacySubmission(submitId);
         Judge judge = judgeEntityService.getById(submitId);
@@ -83,17 +80,11 @@ public class RejudgeManager {
         boolean isContestSubmission = judge.getCid() != 0;
 
         boolean hasSubmitIdRemoteRejudge = checkAndUpdateJudge(isContestSubmission, judge, submitId);
-        // 调用判题服务
         QueryWrapper<Problem> problemQueryWrapper = new QueryWrapper<>();
         problemQueryWrapper.select("id", "is_remote", "problem_id")
                 .eq("id", judge.getPid());
         Problem problem = problemEntityService.getOne(problemQueryWrapper);
-        if (problem.getIsRemote()) { // 如果是远程oj判题
-            remoteJudgeDispatcher.sendTask(judge.getSubmitId(), judge.getPid(), problem.getProblemId(),
-                    isContestSubmission, hasSubmitIdRemoteRejudge);
-        } else {
-            judgeDispatcher.sendTask(judge.getSubmitId(), judge.getPid(), isContestSubmission);
-        }
+        rejudgeDispatcher.enqueueAfterCommit(judge, problem, hasSubmitIdRemoteRejudge);
         return judge;
     }
 
@@ -116,21 +107,10 @@ public class RejudgeManager {
         problemQueryWrapper.select("id", "is_remote", "problem_id")
                 .eq("id", pid);
         Problem problem = problemEntityService.getOne(problemQueryWrapper);
-        // 调用重判服务
-        if (problem.getIsRemote()) { // 如果是远程oj判题
-            for (Judge judge : rejudgeList) {
-                // 进入重判队列，等待调用判题服务
-                remoteJudgeDispatcher.sendTask(judge.getSubmitId(),
-                        pid,
-                        problem.getProblemId(),
-                        judge.getCid() != 0,
-                        isHasSubmitIdRemoteRejudge(judge.getVjudgeSubmitId(), idMapStatus.get(judge.getSubmitId())));
-            }
-        } else {
-            for (Judge judge : rejudgeList) {
-                // 进入重判队列，等待调用判题服务
-                judgeDispatcher.sendTask(judge.getSubmitId(), judge.getPid(), judge.getCid() != 0);
-            }
+        for (Judge judge : rejudgeList) {
+            boolean reuseRemoteSubmission =
+                    isHasSubmitIdRemoteRejudge(judge.getVjudgeSubmitId(), idMapStatus.get(judge.getSubmitId()));
+            rejudgeDispatcher.enqueueAfterCommit(judge, problem, reuseRemoteSubmission);
         }
 
     }

@@ -25,6 +25,7 @@ import top.hcode.hoj.dao.judge.JudgeEntityService;
 import top.hcode.hoj.dao.problem.ProblemEntityService;
 import top.hcode.hoj.dao.user.UserAcproblemEntityService;
 import top.hcode.hoj.exception.AccessException;
+import top.hcode.hoj.judge.RejudgeDispatcher;
 import top.hcode.hoj.judge.remote.RemoteJudgeDispatcher;
 import top.hcode.hoj.judge.self.JudgeDispatcher;
 import top.hcode.hoj.pojo.dto.*;
@@ -80,6 +81,9 @@ public class JudgeManager {
 
     @Autowired
     private RemoteJudgeDispatcher remoteJudgeDispatcher;
+
+    @Autowired
+    private RejudgeDispatcher rejudgeDispatcher;
 
     @Autowired
     private RedisUtils redisUtils;
@@ -302,20 +306,10 @@ public class JudgeManager {
                 .setTime(null)
                 .setJudger("")
                 .setMemory(null);
-        judgeEntityService.updateById(judge);
-
-        // 将提交加入任务队列
-        if (problem.getIsRemote()) { // 如果是远程oj判题
-            remoteJudgeDispatcher.sendTask(judge.getSubmitId(),
-                    judge.getPid(),
-                    problem.getProblemId(),
-                    judge.getCid() != 0,
-                    isHasSubmitIdRemoteRejudge);
-        } else {
-            judgeDispatcher.sendTask(judge.getSubmitId(),
-                    judge.getPid(),
-                    judge.getCid() != 0);
+        if (!judgeEntityService.updateById(judge)) {
+            throw new StatusNotFoundException("此提交数据不存在！");
         }
+        rejudgeDispatcher.enqueueAfterCommit(judge, problem, isHasSubmitIdRemoteRejudge);
         judge.setVjudgeUsername(null);
         judge.setVjudgePassword(null);
         judge.setVjudgeSubmitId(null);
