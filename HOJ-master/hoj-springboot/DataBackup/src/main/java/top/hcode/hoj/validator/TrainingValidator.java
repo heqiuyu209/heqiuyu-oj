@@ -49,71 +49,62 @@ public class TrainingValidator {
 
 
     public void validateTrainingAuth(Training training, AccountProfile userRolesVo) throws StatusAccessDeniedException, StatusForbiddenException {
-
-        boolean isRoot = SecurityUtils.getSubject().hasRole("root"); // 是否为超级管理员
-
-        if (training.getIsGroup()) {
-            if (!groupValidator.isGroupMember(userRolesVo.getUid(), training.getGid()) && !isRoot) {
+        switch (getTrainingAccess(training, userRolesVo)) {
+            case GROUP_MEMBERSHIP_REQUIRED:
                 throw new StatusForbiddenException("对不起，您并非该团队内的成员，无权操作！");
-            }
-        }
-
-        if (Constants.Training.AUTH_PRIVATE.getValue().equals(training.getAuth())) {
-
-            if (userRolesVo == null) {
+            case LOGIN_REQUIRED:
                 throw new StatusAccessDeniedException("该训练属于私有题单，请先登录以校验权限！");
-            }
-
-            boolean isAuthor = training.getAuthor().equals(userRolesVo.getUsername()); // 是否为该私有训练的创建者
-
-            if (isRoot || isAuthor || (training.getIsGroup() && groupValidator.isGroupRoot(userRolesVo.getUid(), training.getGid()))) {
+            case PASSWORD_REQUIRED:
+                throw new StatusAccessDeniedException("该训练属于私有，请先使用专属密码注册！");
+            case REGISTRATION_DISABLED:
+                throw new StatusForbiddenException("错误：你已被禁止参加该训练！");
+            case ALLOWED:
                 return;
-            }
-
-            // 如果三者都不是，需要做注册权限校验
-            checkTrainingRegister(training.getId(), userRolesVo.getUid());
         }
     }
 
-    private void checkTrainingRegister(Long tid, String uid) throws StatusAccessDeniedException, StatusForbiddenException {
-        QueryWrapper<TrainingRegister> trainingRegisterQueryWrapper = new QueryWrapper<>();
-        trainingRegisterQueryWrapper.eq("tid", tid);
-        trainingRegisterQueryWrapper.eq("uid", uid);
-        TrainingRegister trainingRegister = trainingRegisterEntityService.getOne(trainingRegisterQueryWrapper, false);
-
-        if (trainingRegister == null) {
-            throw new StatusAccessDeniedException("该训练属于私有，请先使用专属密码注册！");
+    public Access getTrainingAccess(Training training, AccountProfile user) {
+        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
+        if (Boolean.TRUE.equals(training.getIsGroup()) && !isRoot
+                && (user == null || !groupValidator.isGroupMember(user.getUid(), training.getGid()))) {
+            return Access.GROUP_MEMBERSHIP_REQUIRED;
         }
-
-        if (!trainingRegister.getStatus()) {
-            throw new StatusForbiddenException("错误：你已被禁止参加该训练！");
-        }
+        return registrationAccess(training, user, isRoot);
     }
 
-    public boolean isInTrainingOrAdmin(Training training, AccountProfile userRolesVo) throws StatusAccessDeniedException {
-        if (Constants.Training.AUTH_PRIVATE.getValue().equals(training.getAuth())) {
-            if (userRolesVo == null) {
-                throw new StatusAccessDeniedException("该训练属于私有题单，请先登录以校验权限！");
-            }
-            boolean isRoot = SecurityUtils.getSubject().hasRole("root"); // 是否为超级管理员
-            boolean isAuthor = training.getAuthor().equals(userRolesVo.getUsername()); // 是否为该私有训练的创建者
-
-
-            if (isRoot
-                    || isAuthor
-                    || (training.getIsGroup() && groupValidator.isGroupRoot(userRolesVo.getUid(), training.getGid()))) {
-                return true;
-            }
-
-            // 如果三者都不是，需要做注册权限校验
-            QueryWrapper<TrainingRegister> trainingRegisterQueryWrapper = new QueryWrapper<>();
-            trainingRegisterQueryWrapper.eq("tid", training.getId());
-            trainingRegisterQueryWrapper.eq("uid", userRolesVo.getUid());
-            TrainingRegister trainingRegister = trainingRegisterEntityService.getOne(trainingRegisterQueryWrapper, false);
-
-            return trainingRegister != null && trainingRegister.getStatus();
-
+    private Access registrationAccess(Training training, AccountProfile user, boolean isRoot) {
+        if (!Constants.Training.AUTH_PRIVATE.getValue().equals(training.getAuth())) {
+            return Access.ALLOWED;
         }
-        return true;
+        if (user == null) {
+            return Access.LOGIN_REQUIRED;
+        }
+        if (isRoot || Objects.equals(training.getAuthor(), user.getUsername())
+                || (Boolean.TRUE.equals(training.getIsGroup()) && groupValidator.isGroupRoot(user.getUid(), training.getGid()))) {
+            return Access.ALLOWED;
+        }
+        QueryWrapper<TrainingRegister> query = new QueryWrapper<>();
+        query.eq("tid", training.getId()).eq("uid", user.getUid());
+        TrainingRegister registration = trainingRegisterEntityService.getOne(query, false);
+        if (registration == null) {
+            return Access.PASSWORD_REQUIRED;
+        }
+        return Boolean.TRUE.equals(registration.getStatus()) ? Access.ALLOWED : Access.REGISTRATION_DISABLED;
+    }
+
+    public boolean isInTrainingOrAdmin(Training training, AccountProfile user) throws StatusAccessDeniedException {
+        Access access = registrationAccess(training, user, SecurityUtils.getSubject().hasRole("root"));
+        if (access == Access.LOGIN_REQUIRED) {
+            throw new StatusAccessDeniedException("该训练属于私有题单，请先登录以校验权限！");
+        }
+        return access == Access.ALLOWED;
+    }
+
+    public enum Access {
+        ALLOWED,
+        GROUP_MEMBERSHIP_REQUIRED,
+        LOGIN_REQUIRED,
+        PASSWORD_REQUIRED,
+        REGISTRATION_DISABLED
     }
 }

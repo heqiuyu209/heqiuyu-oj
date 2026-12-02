@@ -65,6 +65,13 @@
                   >
                 </el-form>
               </el-card>
+              <el-alert
+                v-else-if="trainingAccessReason === 'REGISTRATION_DISABLED'"
+                class="password-form-card"
+                :title="$t('m.Training_Registration_Disabled')"
+                type="warning"
+                :closable="false"
+              />
               <el-card>
                 <div class="info-rows">
                   <div>
@@ -165,7 +172,7 @@
           >
           <transition name="el-zoom-in-bottom">
             <router-view
-              v-if="route_name === 'TrainingProblemList' || route_name === 'GroupTrainingProblemList'"
+              v-if="!trainingMenuDisabled && (route_name === 'TrainingProblemList' || route_name === 'GroupTrainingProblemList')"
             ></router-view>
           </transition>
         </el-tab-pane>
@@ -182,7 +189,7 @@
             }}</span
           >
           <transition name="el-zoom-in-bottom">
-            <router-view v-if="route_name === 'TrainingRank' || route_name === 'GroupTrainingRank' "></router-view>
+            <router-view v-if="!trainingMenuDisabled && (route_name === 'TrainingRank' || route_name === 'GroupTrainingRank')"></router-view>
           </transition>
         </el-tab-pane>
       </el-tabs>
@@ -217,47 +224,66 @@ export default {
     };
   },
   created() {
-    this.route_name = this.$route.name;
-    let gid = this.$route.params.groupID;
-    if(gid){
-      this.groupID = gid;
-      if (this.route_name == 'GroupTrainingProblemDetails') {
-        this.route_name = 'GroupTrainingProblemList';
-      }
-    }else{
-      if (this.route_name == 'TrainingProblemDetails') {
-        this.route_name = 'TrainingProblemList';
-      }
-    }
     this.TRAINING_TYPE = Object.assign({}, TRAINING_TYPE);
-    this.$store.dispatch('getTraining').then((res) => {
-      this.changeDomTitle({ title: res.data.data.title });
-    });
+    this.updateRouteTab(this.$route);
+    this.loadTraining();
   },
   methods: {
     ...mapActions(['changeDomTitle']),
+    updateRouteTab(route) {
+      this.groupID = route.params.groupID || null;
+      if (route.name === 'GroupTrainingProblemDetails') {
+        this.route_name = 'GroupTrainingProblemList';
+      } else if (route.name === 'TrainingProblemDetails') {
+        this.route_name = 'TrainingProblemList';
+      } else {
+        this.route_name = route.name;
+      }
+    },
+    async loadTraining() {
+      this.trainingPassword = '';
+      this.btnLoading = false;
+      try {
+        const res = await this.$store.dispatch('getTraining');
+        if (!res) return;
+        this.changeDomTitle({ title: res.data.data.title });
+        const details = this.groupID ? 'GroupTrainingDetails' : 'TrainingDetails';
+        if (this.trainingAccessReason && this.$route.name !== details) {
+          await this.$router.replace({ name: details });
+        }
+      } catch (err) {
+        // API errors are displayed by the request interceptor.
+      }
+    },
     tabClick(tab) {
       let name = tab.name;
       if (name !== this.$route.name) {
         this.$router.push({ name: name });
       }
     },
-    checkPassword() {
+    async checkPassword() {
+      if (this.btnLoading || !this.trainingPasswordFormVisible) return;
       if (this.trainingPassword === '') {
         myMessage.warning(this.$i18n.t('m.Enter_the_training_password'));
         return;
       }
       this.btnLoading = true;
-      api.registerTraining(this.training.id + '', this.trainingPassword).then(
-        (res) => {
+      const requestId = this.trainingRequestId;
+      try {
+        await api.registerTraining(String(this.training.id), this.trainingPassword);
+        if (requestId !== this.trainingRequestId) return;
+        const result = await this.$store.dispatch('getTrainingAccess');
+        if (result && result.data.data.access) {
+          this.trainingPassword = '';
           myMessage.success(this.$i18n.t('m.Register_training_successfully'));
-          this.$store.commit('trainingIntoAccess', { intoAccess: true });
-          this.btnLoading = false;
-        },
-        (res) => {
+        }
+      } catch (err) {
+        // API errors are displayed by the request interceptor.
+      } finally {
+        if (requestId === this.trainingRequestId) {
           this.btnLoading = false;
         }
-      );
+      }
     },
     goUserHome(username) {
       this.$router.push({
@@ -281,6 +307,8 @@ export default {
   computed: {
     ...mapState({
       training: (state) => state.training.training,
+      trainingAccessReason: (state) => state.training.accessReason,
+      trainingRequestId: (state) => state.training.requestId,
     }),
     ...mapGetters([
       'trainingPasswordFormVisible',
@@ -290,18 +318,13 @@ export default {
     ]),
   },
   watch: {
-    $route(newVal) {
-      this.route_name = newVal.name;
-      if(this.groupID){
-         if (newVal.name == 'GroupTrainingProblemDetails') {
-          this.route_name = 'GroupTrainingProblemList';
-        }
-      }else{
-        if (newVal.name == 'TrainingProblemDetails') {
-          this.route_name = 'TrainingProblemList';
-        }
+    $route(newVal, oldVal) {
+      this.updateRouteTab(newVal);
+      if (newVal.params.trainingID !== oldVal.params.trainingID || newVal.params.groupID !== oldVal.params.groupID) {
+        this.loadTraining();
+      } else {
+        this.changeDomTitle({ title: this.training.title });
       }
-      this.changeDomTitle({ title: this.training.title });
     },
   },
   beforeDestroy() {

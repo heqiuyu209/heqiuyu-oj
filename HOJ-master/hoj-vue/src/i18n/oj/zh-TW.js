@@ -641,6 +641,7 @@ export const m = {
   Training_Total_Problems: '總題數',
   Record_List: '記錄榜單',
   To_Enter_Training_Need_Password: '請輸入該私有訓練的密碼，方可進入',
+  Training_Registration_Disabled: '你已被禁止參加此訓練',
   Enter_the_training_password: '請輸入私有訓練的密碼',  
   Register_training_successfully: '驗證訓練密碼成功！',
 

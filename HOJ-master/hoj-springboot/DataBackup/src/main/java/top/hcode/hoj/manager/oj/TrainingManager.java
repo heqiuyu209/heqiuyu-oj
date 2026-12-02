@@ -224,25 +224,17 @@ public class TrainingManager {
      * @Since 2021/11/20
      */
     public AccessVO getTrainingAccess(Long tid) throws StatusFailException {
-
-        // 获取当前登录的用户
-        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-
-        QueryWrapper<TrainingRegister> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("tid", tid).eq("uid", userRolesVo.getUid());
-        TrainingRegister trainingRegister = trainingRegisterEntityService.getOne(queryWrapper, false);
-        boolean access = false;
-        if (trainingRegister != null) {
-            access = true;
-            Training training = trainingEntityService.getById(tid);
-            if (training == null || !training.getStatus()) {
-                throw new StatusFailException("对不起，该训练不存在!");
-            }
+        Training training = trainingEntityService.getById(tid);
+        if (training == null || !Boolean.TRUE.equals(training.getStatus())) {
+            throw new StatusFailException("对不起，该训练不存在!");
         }
-
+        AccountProfile user = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        TrainingValidator.Access access = trainingValidator.getTrainingAccess(training, user);
         AccessVO accessVo = new AccessVO();
-        accessVo.setAccess(access);
-
+        accessVo.setAccess(access == TrainingValidator.Access.ALLOWED);
+        if (!accessVo.getAccess()) {
+            accessVo.setReason(access.name());
+        }
         return accessVo;
     }
 

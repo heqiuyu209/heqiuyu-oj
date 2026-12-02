@@ -1,7 +1,9 @@
 import api from '@/common/api'
 import {  TRAINING_TYPE } from '@/common/constants'
 const state = {
-  intoAccess: true, // 训练进入权限
+  intoAccess: false,
+  accessReason: null,
+  requestId: 0,
   training: {
     auth: TRAINING_TYPE.Public.name,
     rankShowName:'username',
@@ -20,23 +22,11 @@ const getters = {
     return rootGetters.isAuthenticated &&
       (state.training.author === rootGetters.userInfo.username || rootGetters.isSuperAdmin || state.groupTrainingAuth == 5)
   },
-  trainingMenuDisabled: (state, getters) => {
-    // 训练创建者和超级管理员可以直接查看
-    if (getters.isTrainingAdmin) return false
-
-    if (state.training.auth === TRAINING_TYPE.Private.name) {
-     // 私有训练需要通过验证密码方可查看比赛
-      return !state.intoAccess
-    }
-  },
+  trainingMenuDisabled: (state) => !state.intoAccess,
   isPrivateTraining: (state, getters) => {
     return state.training.auth === TRAINING_TYPE.Private.name
   },
-  // 是否需要显示密码验证框
-  trainingPasswordFormVisible: (state, getters) => {
-    // 如果是公开训练，或已注册过，管理员都不用再显示
-    return !state.intoAccess && state.training.auth != TRAINING_TYPE.Public.name && !getters.isTrainingAdmin 
-  }
+  trainingPasswordFormVisible: (state) => state.accessReason === 'PASSWORD_REQUIRED'
 }
 
 const mutations = {
@@ -52,14 +42,17 @@ const mutations = {
   },
   trainingIntoAccess(state, payload) {
     state.intoAccess = payload.intoAccess
+    state.accessReason = payload.reason || null
   },
   changeGroupTrainingAuth(state, payload) {
     state.groupTrainingAuth = payload.groupTrainingAuth
   },
   clearTraining (state) {
+    state.requestId++
     state.training = {}
     state.trainingProblemList = []
     state.intoAccess = false
+    state.accessReason = null
     state.itemVisible = {
       table: true,
       chart: true,
@@ -69,52 +62,63 @@ const mutations = {
   }
 }
 
+function isCurrentTraining(state, rootState, trainingId, requestId) {
+  return state.requestId === requestId && rootState.route.params.trainingID === trainingId
+}
+
 const actions = {
-  getTraining ({commit, rootState, dispatch}) {
-    return new Promise((resolve, reject) => {
-      api.getTraining(rootState.route.params.trainingID).then((res) => {
-        resolve(res)
-        let training = res.data.data
-        commit('changeTraining', {training: training})
-        if (training.gid) {
-          dispatch('getGroupTrainingAuth', {gid: training.gid})
-        }
-        if (training.auth ==  TRAINING_TYPE.Private.name) {
-          dispatch('getTrainingAccess',{auth:TRAINING_TYPE.Private.name})
-        }
-      }, err => {
-        reject(err)
-      })
-    })
+  async getTraining ({commit, state, rootState, dispatch}) {
+    const trainingId = rootState.route.params.trainingID
+    commit('clearTraining')
+    const requestId = state.requestId
+    const res = await api.getTraining(trainingId)
+    if (!isCurrentTraining(state, rootState, trainingId, requestId)) return null
+
+    const training = res.data.data
+    commit('changeTraining', {training})
+    if (training.gid) {
+      dispatch('getGroupTrainingAuth', {gid: training.gid}).catch(() => {})
+    }
+    if (training.auth === TRAINING_TYPE.Private.name) {
+      await dispatch('getTrainingAccess')
+    } else {
+      commit('trainingIntoAccess', {intoAccess: true})
+    }
+    return isCurrentTraining(state, rootState, trainingId, requestId) ? res : null
   },
-  getTrainingProblemList ({commit, rootState}) {
-    return new Promise((resolve, reject) => {
-      api.getTrainingProblemList(rootState.route.params.trainingID).then(res => {
-        resolve(res)
+  async getTrainingProblemList ({commit, state, rootState}) {
+    const trainingId = rootState.route.params.trainingID
+    const requestId = state.requestId
+    try {
+      const res = await api.getTrainingProblemList(trainingId)
+      if (isCurrentTraining(state, rootState, trainingId, requestId)) {
         commit('changeTrainingProblemList', {trainingProblemList: res.data.data})
-      }, (err) => {
+      }
+      return res
+    } catch (err) {
+      if (isCurrentTraining(state, rootState, trainingId, requestId)) {
         commit('changeTrainingProblemList', {trainingProblemList: []})
-        reject(err)
-      })
-    })
+      }
+      throw err
+    }
   },
-  getTrainingAccess ({commit, rootState},trainingType) {
-    return new Promise((resolve, reject) => {
-      api.getTrainingAccess(rootState.route.params.trainingID).then(res => {
-        if(trainingType.auth == TRAINING_TYPE.Private.name){
-          commit('trainingIntoAccess', {intoAccess: res.data.data.access})
-        }
-        resolve(res)
-      }).catch()
-    })
+  async getTrainingAccess ({commit, state, rootState}) {
+    const trainingId = rootState.route.params.trainingID
+    const requestId = state.requestId
+    const res = await api.getTrainingAccess(trainingId)
+    if (!isCurrentTraining(state, rootState, trainingId, requestId)) return null
+    const {access, reason} = res.data.data
+    commit('trainingIntoAccess', {intoAccess: access, reason})
+    return res
   },
-  getGroupTrainingAuth ({commit, rootState}, gid) {
-    return new Promise((resolve, reject) => {
-      api.getGroupAuth(gid.gid).then(res => {
-        commit('changeGroupTrainingAuth', {groupTrainingAuth: res.data.data})
-        resolve(res)
-      }).catch()
-    })
+  async getGroupTrainingAuth ({commit, state, rootState}, {gid}) {
+    const trainingId = rootState.route.params.trainingID
+    const requestId = state.requestId
+    const res = await api.getGroupAuth(gid)
+    if (isCurrentTraining(state, rootState, trainingId, requestId)) {
+      commit('changeGroupTrainingAuth', {groupTrainingAuth: res.data.data})
+    }
+    return res
   }
 }
 

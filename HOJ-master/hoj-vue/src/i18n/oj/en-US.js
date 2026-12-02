@@ -639,6 +639,7 @@ export const m = {
   Training_Total_Problems: 'Total Problems',
   Record_List: 'Record List',
   To_Enter_Training_Need_Password: 'To enter the Private training, please input the password!',
+  Training_Registration_Disabled: 'You are prohibited from participating in this training.',
   Enter_the_training_password: 'Enter the training password',
   Register_training_successfully: 'Register training successfully',
 

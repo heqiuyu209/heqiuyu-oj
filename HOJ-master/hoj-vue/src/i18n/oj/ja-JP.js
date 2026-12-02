@@ -639,6 +639,7 @@ export const m = {
   Training_Total_Problems: '総問題数',
   Record_List: '記録ランキング',
   To_Enter_Training_Need_Password: 'この非公開トレーニングに参加するにはパスワードを入力してください',
+  Training_Registration_Disabled: 'このトレーニングへの参加は禁止されています。',
   Enter_the_training_password: '非公開トレーニングのパスワードを入力してください',  
   Register_training_successfully: 'トレーニングパスワード認証成功！',
 
