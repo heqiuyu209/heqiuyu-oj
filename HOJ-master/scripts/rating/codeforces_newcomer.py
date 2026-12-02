@@ -103,58 +103,60 @@ def load_cached_with_newcomers(inputs):
     return people, contests, sources
 
 
-def sample_subset_pair_scores(players, subset_mask, scale, max_pairs, seed_offset):
-    """Deterministic pair sampling on a contest, optionally restricted to pairs touching subset_mask."""
-    n = len(players)
-    if n < 2:
-        return None
-    if subset_mask is None:
-        all_indices = [(i, j) for i in range(n) for j in range(i + 1, n)] if n <= 400 else None
-        rng = np.random.default_rng(17 + seed_offset)
-        pairs = []
-        if all_indices is not None:
-            if len(all_indices) > max_pairs:
-                chosen = rng.choice(len(all_indices), size=max_pairs, replace=False)
-                all_indices = [all_indices[int(idx)] for idx in chosen]
-            for i, j in all_indices:
-                left, right = players[i], players[j]
-                actual = 1.0 if left['place'] < right['place'] else 0.0 if left['place'] > right['place'] else 0.5
-                pairs.append((actual, probability(left['rating'], right['rating'], scale)))
-            return metrics(pairs)
-        seen = set()
-        while len(pairs) < max_pairs:
-            i = int(rng.integers(0, n))
-            j = int(rng.integers(0, n))
-            if i == j:
-                continue
-            a, b = (i, j) if i < j else (j, i)
-            if (a, b) in seen:
-                continue
-            seen.add((a, b))
-            left, right = players[a], players[b]
-            actual = 1.0 if left['place'] < right['place'] else 0.0 if left['place'] > right['place'] else 0.5
-            pairs.append((actual, probability(left['rating'], right['rating'], scale)))
-        return metrics(pairs)
+def format_returning_newcomer_loss(value):
+    return f'{value:.6f}' if value is not None else '\u6837\u672c\u4e0d\u8db3\uff08\u65e0\u56de\u8bbf\u65b0\u4eba\uff09'
 
-    target_idx = [i for i, flag in enumerate(subset_mask) if flag]
-    if not target_idx:
+
+def sample_unique_indices(population, size, rng):
+    """Floyd sampling uses O(size) memory even when population is billions."""
+    selected=set()
+    for upper in range(population-size,population):
+        candidate=int(rng.integers(0,upper+1))
+        selected.add(upper if candidate in selected else candidate)
+    return sorted(selected)
+
+
+def sample_subset_pair_scores(players, subset_mask, scale, max_pairs, seed_offset):
+    """Deterministically sample a bounded, unique set of unordered pairs."""
+    n = len(players)
+    if n < 2 or max_pairs < 1:
         return None
-    rng = np.random.default_rng(29 + seed_offset)
+    rng = np.random.default_rng((17 if subset_mask is None else 29) + seed_offset)
+    pair_count = n * (n - 1) // 2
+    if subset_mask is None:
+        available = pair_count
+        target = min(max_pairs, available)
+        chosen = sample_unique_indices(available, target, rng)
+        starts = np.fromiter((i * (2 * n - i - 1) // 2 for i in range(n - 1)), dtype=np.int64)
+        rows = np.searchsorted(starts, chosen, side='right') - 1
+        pairs_idx = zip(rows.tolist(), (rows + 1 + chosen - starts[rows]).tolist())
+    else:
+        selected = np.asarray([i for i, flag in enumerate(subset_mask) if flag], dtype=np.int64)
+        if not len(selected):
+            return None
+        unselected = np.asarray([i for i, flag in enumerate(subset_mask) if not flag], dtype=np.int64)
+        cross_count = len(selected) * len(unselected)
+        within_count = len(selected) * (len(selected) - 1) // 2
+        available = cross_count + within_count
+        target = min(max_pairs, available)
+        chosen = sample_unique_indices(available, target, rng)
+
+        def subset_pairs():
+            starts = np.fromiter((i * (2 * len(selected) - i - 1) // 2
+                                  for i in range(len(selected) - 1)), dtype=np.int64)
+            for raw_index in chosen:
+                index = int(raw_index)
+                if index < cross_count:
+                    yield int(selected[index // len(unselected)]), int(unselected[index % len(unselected)])
+                else:
+                    local_index = index - cross_count
+                    row = int(np.searchsorted(starts, local_index, side='right') - 1)
+                    col = row + 1 + local_index - int(starts[row])
+                    yield int(selected[row]), int(selected[col])
+        pairs_idx = subset_pairs()
     pairs = []
-    seen = set()
-    max_attempts = max_pairs * 12
-    attempts = 0
-    while len(pairs) < max_pairs and attempts < max_attempts:
-        attempts += 1
-        i = target_idx[int(rng.integers(0, len(target_idx)))]
-        j = int(rng.integers(0, n))
-        if i == j:
-            continue
-        a, b = (i, j) if i < j else (j, i)
-        if (a, b) in seen:
-            continue
-        seen.add((a, b))
-        left, right = players[a], players[b]
+    for i, j in pairs_idx:
+        left, right = players[i], players[j]
         actual = 1.0 if left['place'] < right['place'] else 0.0 if left['place'] > right['place'] else 0.5
         pairs.append((actual, probability(left['rating'], right['rating'], scale)))
     return metrics(pairs) if pairs else None
@@ -267,11 +269,11 @@ def evaluate_newcomer_candidates(people, contests, split, scale, candidates, max
             max_pairs,
         )
         results.append({**cfg, 'validation': report})
-        ret_loss = report['returning_newcomers']['mean_contest_log_loss'] if report['returning_newcomers'] else float('nan')
+        ret_loss = report['returning_newcomers']['mean_contest_log_loss'] if report['returning_newcomers'] else None
         print(
             f"Newcomer init={cfg['initial_rating']} rate={cfg['base_rate']} mult={cfg['newcomer_multiplier']} "
             f"k={cfg['newcomer_contests']}: valid balanced={report['overall']['balanced_division_log_loss']:.6f}, "
-            f"returning_newcomers={ret_loss:.6f}",
+            f"returning_newcomers={format_returning_newcomer_loss(ret_loss)}",
             flush=True,
         )
 
@@ -281,7 +283,7 @@ def evaluate_newcomer_candidates(people, contests, split, scale, candidates, max
             row['validation']['overall']['balanced_division_log_loss'],
             row['validation']['returning_newcomers']['mean_contest_log_loss']
             if row['validation']['returning_newcomers']
-            else 0.0,
+            else float('inf'),
         ),
     )
     baseline_cfg = {'base_rate': 0.75, 'initial_rating': 1400, 'newcomer_multiplier': 1.0, 'newcomer_contests': 0}
@@ -395,18 +397,27 @@ def run(args):
     }
     write_json(args.out / 'frozen-replication.json', replication)
 
-    p_ret_sel = primary['test_selected']['returning_newcomers']['mean_contest_log_loss']
-    p_ret_base = primary['test_baseline']['returning_newcomers']['mean_contest_log_loss']
-    r_ret_sel = replication['test_selected']['returning_newcomers']['mean_contest_log_loss']
-    r_ret_base = replication['test_baseline']['returning_newcomers']['mean_contest_log_loss']
+    def returning_loss(report):
+        group = report.get('returning_newcomers')
+        return group.get('mean_contest_log_loss') if group else None
+
+    p_ret_sel = returning_loss(primary['test_selected'])
+    p_ret_base = returning_loss(primary['test_baseline'])
+    r_ret_sel = returning_loss(replication['test_selected'])
+    r_ret_base = returning_loss(replication['test_baseline'])
+
+    fmt = format_returning_newcomer_loss
+
+    def gain(selected, baseline):
+        return baseline - selected if selected is not None and baseline is not None else None
 
     summary = {
         'selected_config': sel,
         'baseline_config': base,
         'primary_overall_gain': primary['versus_baseline_overall'],
-        'primary_returning_newcomer_loss': {'selected': p_ret_sel, 'baseline': p_ret_base, 'gain': p_ret_base - p_ret_sel},
+        'primary_returning_newcomer_loss': {'selected': p_ret_sel, 'baseline': p_ret_base, 'gain': gain(p_ret_sel, p_ret_base)},
         'replication_overall_gain': replication['versus_baseline_overall'],
-        'replication_returning_newcomer_loss': {'selected': r_ret_sel, 'baseline': r_ret_base, 'gain': r_ret_base - r_ret_sel},
+        'replication_returning_newcomer_loss': {'selected': r_ret_sel, 'baseline': r_ret_base, 'gain': gain(r_ret_sel, r_ret_base)},
     }
     write_json(args.out / 'summary.json', summary)
 
@@ -424,9 +435,10 @@ def run(args):
     ]
     for row in primary['candidates']:
         ov = row['validation']['overall']['balanced_division_log_loss']
-        rv = row['validation']['returning_newcomers']['mean_contest_log_loss']
+        rv_group = row['validation']['returning_newcomers']
+        rv = rv_group['mean_contest_log_loss'] if rv_group else None
         lines.append(
-            f"| {row['initial_rating']} | {row['base_rate']:g} | {row['newcomer_multiplier']:g} | {row['newcomer_contests']} | {ov:.6f} | {rv:.6f} |"
+            f"| {row['initial_rating']} | {row['base_rate']:g} | {row['newcomer_multiplier']:g} | {row['newcomer_contests']} | {ov:.6f} | {fmt(rv)} |"
         )
     lines.extend([
         '',
@@ -435,7 +447,7 @@ def run(args):
         '| 指标 | 主测试基线 | 主测试选定 | 复核基线 | 复核选定 |',
         '| --- | --- | --- | --- | --- |',
         f"| 平衡全员 Log Loss | {primary['test_baseline']['overall']['balanced_division_log_loss']:.6f} | {primary['test_selected']['overall']['balanced_division_log_loss']:.6f} | {replication['test_baseline']['overall']['balanced_division_log_loss']:.6f} | {replication['test_selected']['overall']['balanced_division_log_loss']:.6f} |",
-        f"| 回访新人 Log Loss | {p_ret_base:.6f} | {p_ret_sel:.6f} | {r_ret_base:.6f} | {r_ret_sel:.6f} |",
+        f"| 回访新人 Log Loss | {fmt(p_ret_base)} | {fmt(p_ret_sel)} | {fmt(r_ret_base)} | {fmt(r_ret_sel)} |",
         f"| 全员改善 95% 区间 | — | {primary['versus_baseline_overall']['balanced_improvement_95'][0]:.6f}–{primary['versus_baseline_overall']['balanced_improvement_95'][1]:.6f} | — | {replication['versus_baseline_overall']['balanced_improvement_95'][0]:.6f}–{replication['versus_baseline_overall']['balanced_improvement_95'][1]:.6f} |",
         '',
         '说明：本实验在历史切片中把首次出现且 `oldRating=0` 的账号纳入回放，作为“未知初分新人”队列跟踪后续参赛表现；Java 端 `SiteRatingCalculator` 已支持 `initialRating`、`learningRate`、`newcomerMultiplier`、`newcomerContests` 参数，且强制 `learningRate * newcomerMultiplier <= 1`。',

@@ -40,8 +40,11 @@
     official_cutoff: new Date(cutoff).toISOString(), configured_end: new Date(end).toISOString(),
     server_configuration_changed: false,
   };
-  async function readPages(load, allowedFields) {
-    const result = [], ids = new Set();
+  async function readPages(load, allowedFields, { allowSingleDuplicate = false } = {}) {
+    const result = [], ids = new Set(), seenRows = new Map();
+    const currentUser = allowSingleDuplicate ? JSON.parse(localStorage.getItem("userInfo") || "null") : null;
+    const currentUid = currentUser?.uid;
+    let pinnedUid = null, pinnedRecord = null, retainedPinnedRecord = false;
     let expectedTotal, expectedPages, expectedSize;
     for (let page = 1; ; page++) {
       if (page > 1000) throw new Error("分页过多，请改为服务器数据库导出。");
@@ -53,18 +56,46 @@
       if (data.total !== expectedTotal || data.pages !== expectedPages || data.size !== expectedSize) {
         throw new Error("导出期间数据变化，请稍后重新导出。");
       }
-      if (data.records.length !== Math.min(data.size, data.total - (page - 1) * data.size)) throw new Error("接口返回了不完整分页。");
-      const records = data.records.map(row => {
+      const expectedRecordCount = Math.min(data.size, data.total - (page - 1) * data.size);
+      if (data.records.length !== expectedRecordCount) throw new Error("接口返回了不完整分页。");
+      const records = [];
+      for (const [index, row] of data.records.entries()) {
         const id = allowedFields.includes("submitId") ? row.submitId : row.uid;
-        if (id === undefined || id === null || ids.has(id)) throw new Error("分页包含重复记录，请重新导出。");
-        ids.add(id);
+        if (id === undefined || id === null) throw new Error("分页包含空记录标识，请重新导出。");
         const selected = {};
         for (const field of allowedFields) if (Object.hasOwn(row, field)) selected[field] = row[field];
-        return selected;
-      });
+        if (allowSingleDuplicate && page === 1 && index === 0 && id === currentUid) {
+          pinnedUid = id;
+          pinnedRecord = selected;
+          continue;
+        }
+        if (ids.has(id)) throw new Error("分页包含重复记录，请重新导出。");
+        if (allowSingleDuplicate && id === pinnedUid) {
+          if (JSON.stringify(pinnedRecord) !== JSON.stringify(selected)) {
+            throw new Error("置顶选手与正式排名记录不一致，请重新导出。");
+          }
+          retainedPinnedRecord = true;
+        }
+        ids.add(id);
+        seenRows.set(id, selected);
+        records.push(selected);
+      }
       result.push({ status: 200, data: { records, total: data.total, size: data.size, current: page, pages: data.pages } });
       console.info(`比赛 ${cid}：已读取第 ${page}/${data.pages} 页`);
-      if (page === data.pages) return result;
+      if (page === data.pages) {
+        if (!allowSingleDuplicate) return result;
+        const uniqueRecords = result.flatMap(item => item.data.records);
+        if (pinnedUid !== null && (!retainedPinnedRecord || !ids.has(pinnedUid)
+            || uniqueRecords.length !== expectedTotal - 1)) {
+          throw new Error("榜单置顶记录未能与正式排名对应，请重新导出。");
+        }
+        const total = uniqueRecords.length;
+        const pages = Math.max(1, Math.ceil(total / expectedSize));
+        return Array.from({ length: pages }, (_, index) => ({ status: 200, data: {
+          records: uniqueRecords.slice(index * expectedSize, (index + 1) * expectedSize),
+          total, size: expectedSize, current: index + 1, pages,
+        } }));
+      }
     }
   }
   const submissionPages = await readPages(page => request("/api/contest-submissions?" + new URLSearchParams({
@@ -74,7 +105,7 @@
   const rankPages = await readPages(page => request("/api/get-contest-rank", {
     cid, currentPage: page, limit: 500, removeStar: true, forceRefresh: false,
     concernedList: [], keyword: null, containsEnd: true,
-  }), ["rank", "uid", "username", "totalTime", "total", "ac", "submissionInfo"]);
+  }), ["rank", "uid", "username", "totalTime", "total", "ac", "submissionInfo"], { allowSingleDuplicate: true });
   const after = await request(`/api/get-contest-info?cid=${cid}`);
   for (const key of ["id", "type", "startTime", "endTime"]) {
     if (after.data[key] !== info[key]) throw new Error("导出期间比赛配置发生变化，请重新导出。");

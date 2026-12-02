@@ -311,8 +311,7 @@ def load_contests(path: Path) -> list[Contest]:
             lo, hi = ordered.index(value), len(ordered) - ordered[::-1].index(value)
             if not math.isfinite(value) or value != (lo + 1 + hi) / 2:
                 raise ValueError(f"{cid}: use consecutive places and average occupied positions for ties")
-        if len(places) >= 2:
-            contests.append(Contest(cid, start, end, places))
+        contests.append(Contest(cid, start, end, places))
     return sorted(contests, key=lambda x: (x.end, int(x.cid) if x.cid.isdecimal() else x.cid)) if all(x.cid.isdecimal() for x in contests) else sorted(contests, key=lambda x: (x.end, x.cid))
 
 
@@ -329,13 +328,15 @@ def replay(contests: list[Contest], parameters: Parameters, train_end: datetime,
         # Settlement matches Java's chronological end-time replay, even for overlapping contests.
         if event_type == 0:
             changes = contest_delta(players, parameters)
+            if not changes:
+                continue
             for uid, change in changes.items():
                 ratings[uid] = ratings.get(uid, parameters.initial_rating) + change
                 counts[uid] += 1
             continue
         selected = ((phase == "validation" and contest.start >= train_end and contest.end <= validation_end)
                     or (phase == "test" and contest.start >= validation_end))
-        if selected:
+        if selected and len(players) >= 2:
             pair_count = len(players) * (len(players) - 1) // 2
             # Deterministic evenly spaced sample; identical for all candidates, bounded per contest.
             stride = max(1, math.ceil(pair_count / max_pairs))
@@ -361,8 +362,8 @@ def calibrate(args: argparse.Namespace) -> dict:
     if validation_end <= train_end:
         raise ValueError("validation-end must follow train-end")
     contests = load_contests(args.contests)
-    if not any(x.end <= train_end for x in contests):
-        raise ValueError("need warm-up contests before train-end")
+    if not any(len(x.places) >= 2 and x.end <= train_end for x in contests):
+        raise ValueError("need multiplayer warm-up contests before train-end")
     # Fail early: no candidate may inspect held-out test results during selection.
     validation_contests = [x for x in contests if x.end <= validation_end]
     baseline = Parameters()
@@ -395,9 +396,12 @@ def calibrate(args: argparse.Namespace) -> dict:
     write_json(args.out / "contest-calibration.json", report)
     properties = {"initial-rating": selected.initial_rating, "scale": selected.scale, "learning-rate": selected.learning_rate,
                   "newcomer-multiplier": selected.newcomer_multiplier, "newcomer-contests": selected.newcomer_contests}
-    (args.out / "contest-rating.properties").write_text("# Offline validation-selected parameters; applying them replays rating history.\n" +
+    (args.out / "contest-rating-experiment.properties").write_text("# EXPERIMENT ONLY: validation-selected candidate; not approved for production deployment.\n" +
         "".join(f"site.rating.{key}={value}\n" for key, value in properties.items()), encoding="utf-8")
-    return {"report": str(args.out / "contest-calibration.json"), "selected": asdict(selected),
+    return {"report": str(args.out / "contest-calibration.json"),
+            "experiment_properties": str(args.out / "contest-rating-experiment.properties"),
+            "deployment_recommendation": "NOT_APPROVED_AUTOMATICALLY; evaluate held-out performance and operational impact separately",
+            "selected": asdict(selected),
             "validation_log_loss": report["validation"]["mean_contest_log_loss"],
             "test_log_loss": report["test"]["mean_contest_log_loss"], "baseline_test_log_loss": report["baseline_test"]["mean_contest_log_loss"]}
 

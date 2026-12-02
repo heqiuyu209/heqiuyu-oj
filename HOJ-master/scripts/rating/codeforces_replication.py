@@ -11,6 +11,21 @@ from codeforces_precision import causal_replay, cluster_interval, readiness, tas
 from rating_model import digest, load_observations, read_csv, timestamp, write_json
 
 
+def validate_nonoverlapping_contests(contests):
+    """Reject any temporal overlap, including nested intervals missed by neighbors."""
+    ordered=sorted(contests,key=lambda row:(timestamp(row['start']),timestamp(row['end']),str(row['contest_id'])))
+    active_end=None
+    active_id=None
+    for contest in ordered:
+        start,end=timestamp(contest['start']),timestamp(contest['end'])
+        if end<=start:
+            raise ValueError(f"invalid contest interval: {contest['contest_id']}")
+        if active_end is not None and start<active_end:
+            raise ValueError(f"overlapping replication contests: {active_id} and {contest['contest_id']}")
+        if active_end is None or end>active_end:
+            active_end,active_id=end,str(contest['contest_id'])
+
+
 def run(args):
     plan=json.loads((args.model/'experiment-plan.json').read_text(encoding='utf-8'))
     task_source=json.loads((args.model/'task-rating-evaluation.json').read_text(encoding='utf-8'))
@@ -21,6 +36,7 @@ def run(args):
     if metadata.get('data_origin')!='codeforces-public-api' or metadata.get('rating_assumed') is not False:
         raise ValueError('verified CF source required')
     contests=sorted(metadata['contests'],key=lambda row:timestamp(row['start']))
+    validate_nonoverlapping_contests(contests)
     ids=[str(row['contest_id']) for row in contests]
     if set(ids)&set(plan['training']+plan['validation']+plan['test']):raise ValueError('replication contests overlap training batch')
     warmup=args.warmup_contests if args.warmup_contests is not None else len(ids)-8

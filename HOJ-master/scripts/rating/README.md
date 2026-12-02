@@ -34,11 +34,11 @@ Div.3已加入并完成混合权重实验：新增22场、1,366,557条独立作�
 ```powershell
 python HOJ-master/scripts/rating/codeforces_mixed_predict.py `
   --model HOJ-master/scripts/rating/artifacts/codeforces/release-mixed-v1/mixed-contest-parameters.json `
-  --players HOJ-master/scripts/rating/artifacts/codeforces/release-v1/example-players.json `
+  --players HOJ-master/scripts/rating/examples/contest-players.json `
   --division div3
 ```
 
-这条推理已实测；改成 `--division div2` 使用同一积分池。当前等权是固定基础参数下的离线候选比较结果；未评级新人、学校尺度迁移、题目模型混合重训及部署未执行。原v1文件保持不变。
+合成的三人示例输入 `HOJ-master/scripts/rating/examples/contest-players.json` 已纳入版本控制，可在干净检出后直接使用。这条推理已实测；改成 `--division div2` 使用同一积分池。当前等权是固定基础参数下的离线候选比较结果；未评级新人、学校尺度迁移、题目模型混合重训及部署未执行。原v1文件保持不变。
 
 Div.3 混合实验入口为 `codeforces_mixed.py`，推理入口为 `codeforces_mixed_predict.py`。采集器支持官方 Div.3 的 ICPC 计分，并保留 `division` / `scoring_type` 元数据；`--division 3 --latest N` 可选取最近Div.3，`--contest-ids`仍按显式ID选择。
 
@@ -72,7 +72,7 @@ python HOJ-master/scripts/rating/codeforces_predict.py task `
 
 python HOJ-master/scripts/rating/codeforces_predict.py contest `
   --model HOJ-master/scripts/rating/artifacts/codeforces/release-v1/contest-parameters.json `
-  --players HOJ-master/scripts/rating/artifacts/codeforces/release-v1/example-players.json
+  --players HOJ-master/scripts/rating/examples/contest-players.json
 ```
 
 两条推理已实测。精确化训练与推理需要NumPy，可使用本机捆绑Python或安装 `requirements-precision.txt`。采集器后续修正了官方elapsed与墙上时间0/1秒差的边界处理，主批次39场审计无正赛归属变化，原采集代码副本保存在主批次产物的 `source-snapshot/`，可与训练哈希核对。
@@ -203,12 +203,12 @@ python .\HOJ-master\scripts\rating\train_series.py `
 - 根据作答前能力与完整作答结果训练每道题的难度，输出 JSON、CSV、估计区间与样本量。
 - 同一选手同一题只保留首次作答；同场重复记录合并。只训练截止前已完成的会话，跨过截止的会话剔除。
 - 新题使用先验；全过、全错和样本少的题目保留 `PROVISIONAL` 状态。
-- 比赛参数采用独立预热、验证、测试时间段。只用验证结果选择参数，再报告测试结果。
+- 比赛参数采用独立预热、验证、测试时间段。只用验证结果选择参数，再报告测试结果；导出的 properties 文件是实验候选，不代表上线批准。
 - Python 与 Java 使用相同的整数截断、全场修正、新人系数与强者修正。
 - Java 后端从 `site.rating.*` 读取参数，缺省值与原算法一致，按比赛结束时间重放历史。
 - MySQL 导出执行只读一致性事务，不读取提交代码、密码或密钥。
 
-当前没有自动写回题目表。`problem-ratings.csv` 是待审阅结果；`contest-rating.properties` 是待部署配置。模拟训练产物不能直接用作本站真实题目的评级。
+当前没有自动写回题目表。`problem-ratings.csv` 是待审阅结果；`contest-rating-experiment.properties` 是离线校准候选，仅供评估，不是待部署配置。模拟训练产物不能直接用作本站真实题目的评级。
 
 ## 一次跑通模拟训练
 
@@ -412,7 +412,7 @@ site.rating.newcomer-contests=5
 
 比赛开始时做预测，只使用此时已结束比赛的积分；比赛结束时按当前已结算积分更新，与 Java `SiteRatingManager.rebuild()` 的结束时间、比赛 ID 顺序一致。重叠比赛和同一结束时刻均确定性重放。校准不会读取测试结果选参数，默认模型始终是候选之一。
 
-将真实训练产出的 `contest-rating.properties` 内容加入业务后端的 Spring 配置并重启，现有定时任务会用新参数重算完整比赛积分历史。也可把文件放到服务器指定目录，通过 `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/实际路径/contest-rating.properties` 加载。本次没有部署配置或更新运行中的数据库。
+离线校准会写出 `contest-rating-experiment.properties`，文件头明确标记为实验候选。它不会生成或覆盖生产配置；必须先单独审查留出集结果与业务影响，再由维护者决定是否把参数手动写入后端 `site.rating.*` 配置。当前校内四场示例中候选在留出集 Log Loss（0.63632）差于默认（0.59769），因此不应将该候选部署。本工具不会改生产配置或更新运行中的数据库。
 
 ## 检查范围
 

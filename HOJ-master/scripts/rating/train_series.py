@@ -23,6 +23,8 @@ def replay_abilities(contests,parameters=Parameters()):
                 before[(contest.cid,player.uid)]=(player.rating,player.rated_count)
         else:
             changes=contest_delta(players,parameters)
+            if not changes:
+                continue
             for player in players:
                 change=changes.get(player.uid,0)
                 ratings[player.uid]=player.rating+change
@@ -64,11 +66,12 @@ def continue_training(args):
     contests=load_contests(raw/'contests.csv')
     cid_to_contest={contest.cid:contest for contest in contests}
     before,history=replay_abilities(contests)
-    first_end=min(contest.end for contest in contests)
-    later=[contest for contest in contests if contest.start>=first_end]
+    rated_contests=[contest for contest in contests if len(contest.places)>=2]
+    first_end=min((contest.end for contest in rated_contests),default=None)
+    later=[contest for contest in rated_contests if first_end is not None and contest.start>=first_end]
     fixed_backtest={'status':'NOT_RUN','reason':'need a later contest starting after the first supplied contest ends'}
     if later:
-        default_result=replay(contests,Parameters(),first_end,max(contest.end for contest in contests),'validation')
+        default_result=replay(contests,Parameters(),first_end,max(contest.end for contest in rated_contests),'validation')
         fixed_backtest={'status':'PRELIMINARY_FIXED_PARAMETER_BACKTEST','parameters':asdict(Parameters()),
             'result':default_result,'equal_ability_baseline':{'count':default_result['count'],'log_loss':math.log(2),'brier':0.25},
             'note':'Default parameters fixed before this comparison; no selection on later results. Pair comparisons are dependent; one or two later contests are preliminary evidence.'}
@@ -80,9 +83,9 @@ def continue_training(args):
     write_json(args.out/'fixed-parameter-backtest.json',fixed_backtest)
     calibrated=False
     calibration_summary={'status':'NOT_RUN','reason':'need at least three nonoverlapping contests to form warmup, validation and future test periods'}
-    if len(contests)>=3:
+    if len(rated_contests)>=3:
         # The automatic split is deliberately conservative; interleaved contests need explicit study boundaries.
-        ordered=sorted(contests,key=lambda c:(c.start,c.end,c.cid))
+        ordered=sorted(rated_contests,key=lambda c:(c.start,c.end,c.cid))
         if all(a.end<=b.start for a,b in zip(ordered,ordered[1:])):
             warmup=max(1,len(ordered)//3)
             validation=max(1,(len(ordered)-warmup)//2)

@@ -12,8 +12,11 @@ from rating_model import Parameters, Player, contest_delta, timestamp
 if np is not None:
     from codeforces_newcomer import (
         evaluate_newcomer_candidates,
+        format_returning_newcomer_loss,
         fast_contest_delta_with_rates,
         newcomer_replay,
+        sample_subset_pair_scores,
+        sample_unique_indices,
     )
 
 
@@ -33,6 +36,34 @@ class NewcomerTest(unittest.TestCase):
         rates = [0.5 * (1.5 if row['rated_count'] < 3 else 1.0) for row in rows]
         actual = fast_contest_delta_with_rates(rows, 1000, rates)
         self.assertEqual(expected, actual)
+
+
+    def test_floyd_sampler_is_bounded_for_huge_population(self):
+        chosen=sample_unique_indices(5_000_000_000,5000,np.random.default_rng(9))
+        self.assertEqual(5000,len(chosen))
+        self.assertEqual(5000,len(set(chosen)))
+        self.assertGreaterEqual(chosen[0],0)
+        self.assertLess(chosen[-1],5_000_000_000)
+
+    def test_pair_sampling_caps_at_actual_pairs_without_replacement(self):
+        players=[{'uid':f'p{i}','rating':1400,'place':i+1} for i in range(401)]
+        result=sample_subset_pair_scores(players,None,1000,100000,23)
+        self.assertEqual(401*400//2,result['count'])
+
+    def test_pair_sampling_returns_all_pairs_touching_subset_once(self):
+        players=[{'uid':f'p{i}','rating':1400,'place':i+1} for i in range(5)]
+        result=sample_subset_pair_scores(players,[True,True,False,False,False],1000,100,1)
+        self.assertEqual(7,result['count'])
+
+    def test_no_returning_newcomers_is_explicitly_reportable(self):
+        self.assertEqual('样本不足（无回访新人）',format_returning_newcomer_loss(None))
+        people,contests,split=self.sample_data()
+        for row in people:
+            row['old_rating']=max(100,row['old_rating'])
+        candidates=[{'base_rate':0.75,'initial_rating':1400,'newcomer_multiplier':1.0,'newcomer_contests':0}]
+        evaluated=evaluate_newcomer_candidates(people,contests,split,1000,candidates,100)
+        self.assertIsNone(evaluated['test_selected']['returning_newcomers'])
+
 
     def sample_data(self):
         start = timestamp('2025-01-01T00:00:00Z')

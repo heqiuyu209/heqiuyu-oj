@@ -14,7 +14,7 @@ START=timestamp('2026-01-01T00:00:00Z')
 
 
 class SeriesTest(unittest.TestCase):
-    def make_input(self,root,cid,start,origin='user-provided-complete-contest-submissions',winner='a'):
+    def make_input(self,root,cid,start,origin='user-provided-complete-contest-submissions',winner='a',users=('a','b')):
         directory=Path(root)/f'contest-{cid}'
         directory.mkdir()
         end=start+timedelta(hours=2)
@@ -22,11 +22,12 @@ class SeriesTest(unittest.TestCase):
             'official_cutoff':end.isoformat(),'rating_assumed':True}))
         with (directory/'contests.csv').open('w',newline='') as f:
             writer=csv.writer(f);writer.writerow(['cid','uid','started_at','ended_at','place'])
-            for uid in ('a','b'):
-                writer.writerow([cid,uid,start.isoformat(),end.isoformat(),1 if uid==winner else 2])
+            for place,uid in enumerate(users,1):
+                rank=1 if len(users)==1 or uid==winner else 2
+                writer.writerow([cid,uid,start.isoformat(),end.isoformat(),rank])
         with (directory/'events.csv').open('w',newline='') as f:
             writer=csv.writer(f);writer.writerow(['uid','pid','session_id','started_at','ended_at','rating_at_start','solved','context'])
-            for uid in ('a','b'):
+            for uid in users:
                 writer.writerow([uid,f'contest:{cid}:cpid:1',f'contest:{cid}',start.isoformat(),end.isoformat(),9999,int(uid==winner),'contest'])
         return directory
 
@@ -52,6 +53,36 @@ class SeriesTest(unittest.TestCase):
             self.assertEqual('PROVISIONAL_ASSUMED_ABILITY',model['problems']['contest:1:cpid:1']['status'])
             with (Path(root)/'out/series-data/events.csv').open(encoding='utf-8-sig') as f:
                 self.assertEqual({'1400'},{row['rating_at_start'] for row in csv.DictReader(f)})
+
+
+    def test_single_player_contest_keeps_problem_observations_without_rating_settlement(self):
+        with tempfile.TemporaryDirectory() as root:
+            source=self.make_input(root,'1',START,users=('solo',))
+            result=continue_training(argparse.Namespace(inputs=[source],out=Path(root)/'out'))
+            self.assertEqual(1,result['raw_observations'])
+            self.assertEqual(0,result['observations_with_preceding_contest'])
+            self.assertEqual(1,result['cold_start_observations'])
+            self.assertFalse(result['calibration_executed'])
+            history_lines=(Path(root)/'out/replayed-rating-history.csv').read_text(encoding='utf-8-sig').splitlines()
+            self.assertEqual(['cid,uid,ended_at,old_rating,delta,rating,rated_count'],history_lines)
+            model=json.loads((Path(root)/'out/model/problem-model.json').read_text())
+            self.assertIn('contest:1:cpid:1',model['problems'])
+
+
+    def test_single_player_contest_mixed_with_rated_series(self):
+        with tempfile.TemporaryDirectory() as root:
+            single=self.make_input(root,'1',START,users=('solo',))
+            rated=[self.make_input(root,str(i),START+timedelta(days=i-1),winner='a' if i<4 else 'b')
+                   for i in (2,3,4)]
+            result=continue_training(argparse.Namespace(inputs=[single,*rated],out=Path(root)/'out'))
+            self.assertEqual(7,result['raw_observations'])
+            self.assertEqual(4,result['observations_with_preceding_contest'])
+            self.assertEqual(3,result['cold_start_observations'])
+            self.assertTrue(result['calibration_executed'])
+            history=(Path(root)/'out/replayed-rating-history.csv').read_text(encoding='utf-8-sig')
+            self.assertNotIn(',solo,',history)
+            events=(Path(root)/'out/series-data/events.csv').read_text(encoding='utf-8-sig')
+            self.assertIn('solo,contest:1:cpid:1',events)
 
     def test_three_contests_calibrate_then_fit_with_historical_replay(self):
         with tempfile.TemporaryDirectory() as root:

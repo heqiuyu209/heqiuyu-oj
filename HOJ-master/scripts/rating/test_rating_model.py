@@ -156,6 +156,20 @@ class ContestTest(unittest.TestCase):
             self.assertEqual(first["selected"], second["selected"])
             self.assertEqual(first["validation_log_loss"], second["validation_log_loss"])
             self.assertNotEqual(first["test_log_loss"], second["test_log_loss"])
+            self.assertEqual("NOT_APPROVED_AUTOMATICALLY; evaluate held-out performance and operational impact separately",
+                             first["deployment_recommendation"])
+            self.assertTrue((arguments.out / "contest-rating-experiment.properties").is_file())
+            self.assertFalse((arguments.out / "contest-rating.properties").exists())
+            self.assertIn("EXPERIMENT ONLY", (arguments.out / "contest-rating-experiment.properties").read_text())
+
+    def test_single_player_contest_is_loaded_for_non_rating_observations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"contests.csv"
+            path.write_text("cid,uid,started_at,ended_at,place\n1,a,2026-01-01T00:00:00Z,2026-01-01T03:00:00Z,1\n")
+            contests=load_contests(path)
+            self.assertEqual(1,len(contests))
+            self.assertEqual({"a":1.0},contests[0].places)
+            self.assertEqual({},contest_delta([Player("a",1400,1)]))
 
     def test_reject_noncanonical_tied_places(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,6 +177,20 @@ class ContestTest(unittest.TestCase):
             path.write_text("cid,uid,started_at,ended_at,place\n1,a,2026-01-01T00:00:00Z,2026-01-01T03:00:00Z,1\n1,b,2026-01-01T00:00:00Z,2026-01-01T03:00:00Z,1\n")
             with self.assertRaises(ValueError):
                 load_contests(path)
+
+    @staticmethod
+    def javac_target_args(javac_version):
+        parts = javac_version.split(".")
+        major = int(parts[0])
+        if major == 1 and len(parts) > 1:
+            major = int(parts[1])
+        return ["--release", "8"] if major >= 9 else ["-source", "1.8", "-target", "1.8"]
+
+    def test_javac_arguments_support_jdk8_and_newer(self):
+        self.assertEqual(["-source", "1.8", "-target", "1.8"], self.javac_target_args("1.8.0_402"))
+        self.assertEqual(["-source", "1.8", "-target", "1.8"], self.javac_target_args("8.0.402"))
+        self.assertEqual(["--release", "8"], self.javac_target_args("9.0.1"))
+        self.assertEqual(["--release", "8"], self.javac_target_args("26.0.1"))
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK needed for Python/Java parity")
     def test_matches_java_for_random_populations_and_calibrated_parameters(self):
@@ -179,7 +207,9 @@ public class Parity {
     Map<String,Integer> d=SiteRatingCalculator.contest(players,p); for (String uid:new TreeSet<>(d.keySet())) System.out.println(uid+"="+d.get(uid));
   }
 }''', encoding="utf-8")
-            subprocess.run(["javac", "--release", "8", "-d", directory, str(source), str(harness)], check=True, capture_output=True)
+            version = subprocess.run(["javac", "-version"], check=True, capture_output=True, text=True)
+            compiler_version = (version.stderr or version.stdout).strip().split()[-1]
+            subprocess.run(["javac", *self.javac_target_args(compiler_version), "-d", directory, str(source), str(harness)], check=True, capture_output=True)
             rng = random.Random(17)
             for _ in range(12):
                 size = rng.randint(2, 12)
