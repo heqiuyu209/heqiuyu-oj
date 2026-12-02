@@ -9,13 +9,14 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.dao.judge.RemoteJudgeAccountEntityService;
-import top.hcode.hoj.manager.admin.system.ConfigManager;
+import top.hcode.hoj.judge.remote.RemoteJudgeAccountPool;
 
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -32,6 +33,7 @@ class RemoteJudgeConfigLoggingTest {
         when(client.publishConfig(anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new NacosException(500, TEST_CREDENTIAL));
         NacosSwitchConfig publisher = new NacosSwitchConfig();
+        ReflectionTestUtils.setField(publisher, "accountPool", mock(RemoteJudgeAccountPool.class));
         ReflectionTestUtils.setField(publisher, "switchConfigFileName", "test-switches.yaml");
         ReflectionTestUtils.setField(publisher, "group", "test-group");
         SwitchConfig switches = new SwitchConfig();
@@ -40,10 +42,11 @@ class RemoteJudgeConfigLoggingTest {
         ReflectionTestUtils.setField(NacosSwitchConfig.class, "switchConfig", switches);
         try {
             assertSafeLog("refresh switch configuration", () ->
-                    ReflectionTestUtils.invokeMethod(NacosSwitchConfig.class, "refreshSwitchConfig",
+                    ReflectionTestUtils.invokeMethod(publisher, "refreshSwitchConfig",
                             "cfPasswordList: [" + TEST_CREDENTIAL));
             assertSafeLog("error code 500", () ->
-                    assertFalse(publisher.publishSwitchConfig()));
+                    assertEquals(NacosSwitchConfig.SwitchUpdate.NOT_CONFIRMED,
+                            publisher.updateSwitchConfig(config -> config.setOpenContestJudge(false))));
         } finally {
             ReflectionTestUtils.setField(NacosSwitchConfig.class, "configService", previousClient);
             ReflectionTestUtils.setField(NacosSwitchConfig.class, "switchConfig", previousSwitches);
@@ -52,15 +55,11 @@ class RemoteJudgeConfigLoggingTest {
 
     @Test
     void invalidAccountListsLogCountsInsteadOfEntries() {
-        ConfigManager admin = new ConfigManager();
-        ReflectionTestUtils.setField(admin, "remoteJudgeAccountEntityService", mock(RemoteJudgeAccountEntityService.class));
+        RemoteJudgeAccountPool pool = new RemoteJudgeAccountPool(mock(RemoteJudgeAccountEntityService.class));
+        SwitchConfig invalid = new SwitchConfig();
+        invalid.setCfPasswordList(Collections.singletonList(TEST_CREDENTIAL));
         assertSafeLog("Username entries: 0, password entries: 1", () ->
-                ReflectionTestUtils.invokeMethod(admin, "changeRemoteJudgeAccount",
-                        Collections.emptyList(), Collections.singletonList(TEST_CREDENTIAL), "CF"));
-
-        assertSafeLog("Username entries: 0, password entries: 1", () ->
-                ReflectionTestUtils.invokeMethod(new StartupRunner(), "addRemoteJudgeAccountToMySQL",
-                        "CF", Collections.emptyList(), Collections.singletonList(TEST_CREDENTIAL)));
+                assertThrows(IllegalArgumentException.class, () -> pool.validate(invalid)));
     }
 
     private void assertSafeLog(String expectedMessage, Runnable action) {

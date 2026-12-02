@@ -7,24 +7,27 @@ import com.alibaba.nacos.api.config.ConfigService;
 import com.alibaba.nacos.api.config.ConfigType;
 import com.alibaba.nacos.api.config.listener.Listener;
 import com.alibaba.nacos.api.exception.NacosException;
-import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
+import top.hcode.hoj.judge.remote.RemoteJudgeAccountPool;
 
 import javax.annotation.PostConstruct;
 import java.util.Properties;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * @Author Himit_ZH
  * @Date 2022/10/26
  */
-@Data
-@Configuration
+@Component
 @Slf4j(topic = "hoj")
 public class NacosSwitchConfig {
 
@@ -50,9 +53,16 @@ public class NacosSwitchConfig {
 
     private static ConfigService configService;
 
-    private static SwitchConfig switchConfig;
+    private static volatile SwitchConfig switchConfig = new SwitchConfig();
 
-    private static WebConfig webConfig;
+    private static volatile WebConfig webConfig = new WebConfig();
+
+    @Autowired
+    private RemoteJudgeAccountPool accountPool;
+
+    private SwitchConfig pendingSwitchConfig;
+
+    private boolean switchConfigApplied;
 
     @PostConstruct
     public void init() throws NacosException {
@@ -93,21 +103,24 @@ public class NacosSwitchConfig {
                     refreshWebConfig(configInfo);
                 }
             });
-            log.info("[Web Config] [Init Succeeded] [{}]", getWebConfig());
+            log.info("[Web Config] [Init Succeeded]");
         }
     }
 
-    private static void refreshSwitchConfig(String config) {
+    private synchronized void refreshSwitchConfig(String config) {
         if (StrUtil.isBlank(config)) {
-            switchConfig = new SwitchConfig();
-        } else {
-            try {
-                Yaml yaml = new Yaml();
-                switchConfig = yaml.loadAs(config, SwitchConfig.class);
-                switchConfig.convertUnicodeRemoteAccount2Str();
-            } catch (Exception e) {
-                log.error("[Nacos Config] Could not refresh switch configuration: {}", e.getClass().getSimpleName());
+            return;
+        }
+        try {
+            SwitchConfig confirmed = new Yaml().loadAs(config, SwitchConfig.class);
+            if (confirmed == null) {
+                return;
             }
+            confirmed.convertUnicodeRemoteAccount2Str();
+            accountPool.validate(confirmed);
+            applyConfirmedSwitchConfig(confirmed);
+        } catch (Exception e) {
+            log.error("[Nacos Config] Could not refresh switch configuration: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -115,13 +128,16 @@ public class NacosSwitchConfig {
         return switchConfig;
     }
 
-    private static void refreshWebConfig(String config) {
+    private synchronized void refreshWebConfig(String config) {
         if (StrUtil.isBlank(config)) {
             webConfig = new WebConfig();
         } else {
             try {
                 Yaml yaml = new Yaml();
-                webConfig = yaml.loadAs(config, WebConfig.class);
+                WebConfig confirmed = yaml.loadAs(config, WebConfig.class);
+                if (confirmed != null) {
+                    webConfig = confirmed;
+                }
             } catch (Exception e) {
                 log.error("[Nacos Config] Could not refresh web configuration: {}", e.getClass().getSimpleName());
             }
@@ -132,34 +148,96 @@ public class NacosSwitchConfig {
         return webConfig;
     }
 
-    public boolean publishSwitchConfig() {
+    public synchronized SwitchConfig getPublishedSwitchConfig() {
+        return pendingSwitchConfig == null ? switchConfig : pendingSwitchConfig;
+    }
+
+    public synchronized SwitchUpdate updateSwitchConfig(Consumer<SwitchConfig> change) {
+        SwitchConfig base = getPublishedSwitchConfig();
+        SwitchConfig draft = BeanUtil.copyProperties(base, SwitchConfig.class);
+        change.accept(draft);
+        accountPool.validate(draft);
+        if (draft.equals(base)) {
+            return pendingSwitchConfig == null ? SwitchUpdate.APPLIED : synchronizePendingSwitchConfig();
+        }
+
+        SwitchConfig encoded = BeanUtil.copyProperties(draft, SwitchConfig.class);
+        encoded.formatStrRemoteAccount2Unicode();
+        if (!publish(switchConfigFileName, dumper().dumpAsMap(encoded), ConfigType.YAML.getType(), "switch")) {
+            return SwitchUpdate.NOT_CONFIRMED;
+        }
+        return applyConfirmedSwitchConfig(draft);
+    }
+
+    private SwitchUpdate applyConfirmedSwitchConfig(SwitchConfig confirmed) {
+        pendingSwitchConfig = confirmed;
+        try {
+            if (!switchConfigApplied || !accountPool.sameAccounts(switchConfig, confirmed)) {
+                accountPool.reconcile(confirmed);
+            }
+            switchConfig = confirmed;
+            switchConfigApplied = true;
+            pendingSwitchConfig = null;
+            return SwitchUpdate.APPLIED;
+        } catch (RuntimeException e) {
+            log.error("[Nacos Config] Remote judge account synchronization pending: {}", e.getClass().getSimpleName());
+            return SwitchUpdate.SYNC_PENDING;
+        }
+    }
+
+    @Async
+    @Scheduled(initialDelay = 60000, fixedDelay = 60000)
+    public synchronized void retrySwitchConfigSynchronization() {
+        if (pendingSwitchConfig != null) {
+            synchronizePendingSwitchConfig();
+        }
+    }
+
+    private SwitchUpdate synchronizePendingSwitchConfig() {
+        try {
+            String current = configService.getConfig(switchConfigFileName, group, 6000);
+            refreshSwitchConfig(current);
+        } catch (NacosException e) {
+            log.error("[Nacos Config] Could not read pending switch configuration: error code {}", e.getErrCode());
+        }
+        return pendingSwitchConfig == null ? SwitchUpdate.APPLIED : SwitchUpdate.SYNC_PENDING;
+    }
+
+    public synchronized boolean updateWebConfig(Consumer<WebConfig> change) {
+        WebConfig draft = BeanUtil.copyProperties(webConfig, WebConfig.class);
+        change.accept(draft);
+        if (draft.equals(webConfig)) {
+            return true;
+        }
+        if (!publish(webConfigFileName, dumper().dumpAsMap(draft), ConfigType.YAML.getType(), "web")) {
+            return false;
+        }
+        webConfig = draft;
+        return true;
+    }
+
+    public boolean publishBackendConfig(String dataId, String content, String type) {
+        return publish(dataId, content, type, "backend");
+    }
+
+    private Yaml dumper() {
         DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         options.setDefaultScalarStyle(DumperOptions.ScalarStyle.PLAIN);
-        Yaml yaml = new Yaml(options);
-        SwitchConfig switchConfig = BeanUtil.copyProperties(getSwitchConfig(), SwitchConfig.class);
-        switchConfig.formatStrRemoteAccount2Unicode();
-        String content = yaml.dumpAsMap(switchConfig);
+        return new Yaml(options);
+    }
+
+    private boolean publish(String dataId, String content, String type, String configName) {
         try {
-            return configService.publishConfig(switchConfigFileName, group, content, ConfigType.YAML.getType());
+            return configService.publishConfig(dataId, group, content, type);
         } catch (NacosException e) {
-            log.error("[Nacos Config] Could not publish switch configuration: error code {}", e.getErrCode());
+            log.error("[Nacos Config] Could not publish {} configuration: error code {}", configName, e.getErrCode());
             return false;
         }
     }
 
-    public boolean publishWebConfig() {
-        DumperOptions options = new DumperOptions();
-        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        options.setDefaultScalarStyle(DumperOptions.ScalarStyle.PLAIN);
-        Yaml yaml = new Yaml(options);
-        String content = yaml.dumpAsMap(getWebConfig());
-        try {
-            return configService.publishConfig(webConfigFileName, group, content, ConfigType.YAML.getType());
-        } catch (NacosException e) {
-            log.error("[Nacos Config] Could not publish web configuration: error code {}", e.getErrCode());
-            return false;
-        }
+    public enum SwitchUpdate {
+        APPLIED, NOT_CONFIRMED, SYNC_PENDING
     }
 
 }

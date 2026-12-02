@@ -1,7 +1,5 @@
 package top.hcode.hoj.utils;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.pojo.vo.ConfigVO;
 
@@ -11,15 +9,7 @@ import top.hcode.hoj.pojo.vo.ConfigVO;
  * @Description:
  */
 @Component
-@Slf4j(topic = "hoj")
 public class ConfigUtils {
-
-    @Autowired
-    private ConfigVO configVo;
-
-    public String getConfigContent() {
-        return buildYamlStr(configVo);
-    }
 
     public String buildYamlStr(ConfigVO configVo) {
         return "hoj:\n" +

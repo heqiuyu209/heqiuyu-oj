@@ -1,5 +1,6 @@
 package top.hcode.hoj.config;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
@@ -12,12 +13,10 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import top.hcode.hoj.crawler.language.LanguageContext;
-import top.hcode.hoj.dao.judge.RemoteJudgeAccountEntityService;
 import top.hcode.hoj.dao.problem.LanguageEntityService;
 import top.hcode.hoj.dao.problem.ProblemEntityService;
 import top.hcode.hoj.dao.problem.ProblemLanguageEntityService;
 import top.hcode.hoj.manager.admin.system.ConfigManager;
-import top.hcode.hoj.pojo.entity.judge.RemoteJudgeAccount;
 import top.hcode.hoj.pojo.entity.problem.Language;
 import top.hcode.hoj.pojo.entity.problem.Problem;
 import top.hcode.hoj.pojo.entity.problem.ProblemLanguage;
@@ -45,9 +44,6 @@ public class StartupRunner implements CommandLineRunner {
 
     @Autowired
     private NacosSwitchConfig nacosSwitchConfig;
-
-    @Autowired
-    private RemoteJudgeAccountEntityService remoteJudgeAccountEntityService;
 
     @Autowired
     private LanguageEntityService languageEntityService;
@@ -186,221 +182,149 @@ public class StartupRunner implements CommandLineRunner {
      * 更新修改基础的配置
      */
     private void initDefaultConfig() {
+        ConfigVO draft = BeanUtil.copyProperties(configVo, ConfigVO.class);
         if (judgeToken.equals("default")) {
-            configVo.setJudgeToken(IdUtil.fastSimpleUUID());
+            draft.setJudgeToken(IdUtil.fastSimpleUUID());
         } else {
-            configVo.setJudgeToken(judgeToken);
+            draft.setJudgeToken(judgeToken);
         }
 
         if (tokenSecret.equals("default")) {
-            if (StrUtil.isBlank(configVo.getTokenSecret())) {
-                configVo.setTokenSecret(IdUtil.fastSimpleUUID());
+            if (StrUtil.isBlank(draft.getTokenSecret())) {
+                draft.setTokenSecret(IdUtil.fastSimpleUUID());
             }
         } else {
-            configVo.setTokenSecret(tokenSecret);
+            draft.setTokenSecret(tokenSecret);
         }
-        configVo.setTokenExpire(tokenExpire);
-        configVo.setCheckRefreshExpire(checkRefreshExpire);
+        draft.setTokenExpire(tokenExpire);
+        draft.setCheckRefreshExpire(checkRefreshExpire);
 
-        configVo.setMysqlUsername(mysqlUsername);
-        configVo.setMysqlPassword(mysqlPassword);
-        configVo.setMysqlHost(mysqlHost);
-        configVo.setMysqlPublicHost(mysqlPublicHost);
-        configVo.setMysqlPort(mysqlPort);
-        configVo.setMysqlPublicPort(mysqlPublicPort);
-        configVo.setMysqlDBName(mysqlDBName);
+        draft.setMysqlUsername(mysqlUsername);
+        draft.setMysqlPassword(mysqlPassword);
+        draft.setMysqlHost(mysqlHost);
+        draft.setMysqlPublicHost(mysqlPublicHost);
+        draft.setMysqlPort(mysqlPort);
+        draft.setMysqlPublicPort(mysqlPublicPort);
+        draft.setMysqlDBName(mysqlDBName);
 
-        configVo.setRedisHost(redisHost);
-        configVo.setRedisPort(redisPort);
-        configVo.setRedisPassword(redisPassword);
+        draft.setRedisHost(redisHost);
+        draft.setRedisPort(redisPort);
+        draft.setRedisPassword(redisPassword);
 
-        configManager.sendNewConfigToNacos();
+        if (!configManager.sendNewConfigToNacos(draft)) {
+            log.warn("[Init System Config] Nacos did not confirm backend configuration");
+        }
     }
 
 
     private void initWebConfig() {
-        WebConfig webConfig = nacosSwitchConfig.getWebConfig();
-        boolean isChanged = false;
-        if (!Objects.equals(webConfig.getEmailHost(), emailHost)
-                && (webConfig.getEmailHost() == null || !"your_email_host".equals(emailHost))) {
-            webConfig.setEmailHost(emailHost);
-            isChanged = true;
-        }
-        if (!Objects.equals(webConfig.getEmailPort(), emailPort)
-                && (webConfig.getEmailPort() == null || emailPort != 456)) {
-            webConfig.setEmailPort(emailPort);
-            isChanged = true;
-        }
-        if (!Objects.equals(webConfig.getEmailUsername(), emailUsername)
-                && (webConfig.getEmailUsername() == null || !"your_email_username".equals(emailUsername))) {
-            webConfig.setEmailUsername(emailUsername);
-            isChanged = true;
-        }
-        if (!Objects.equals(webConfig.getEmailPassword(), emailPassword)
-                && (webConfig.getEmailPassword() == null || !"your_email_password".equals(emailPassword))) {
-            webConfig.setEmailPassword(emailPassword);
-            isChanged = true;
-        }
-        if (isChanged) {
-            nacosSwitchConfig.publishWebConfig();
+        if (!nacosSwitchConfig.updateWebConfig(webConfig -> {
+            if (!Objects.equals(webConfig.getEmailHost(), emailHost)
+                    && (webConfig.getEmailHost() == null || !"your_email_host".equals(emailHost))) {
+                webConfig.setEmailHost(emailHost);
+            }
+            if (!Objects.equals(webConfig.getEmailPort(), emailPort)
+                    && (webConfig.getEmailPort() == null || emailPort != 456)) {
+                webConfig.setEmailPort(emailPort);
+            }
+            if (!Objects.equals(webConfig.getEmailUsername(), emailUsername)
+                    && (webConfig.getEmailUsername() == null || !"your_email_username".equals(emailUsername))) {
+                webConfig.setEmailUsername(emailUsername);
+            }
+            if (!Objects.equals(webConfig.getEmailPassword(), emailPassword)
+                    && (webConfig.getEmailPassword() == null || !"your_email_password".equals(emailPassword))) {
+                webConfig.setEmailPassword(emailPassword);
+            }
+        })) {
+            log.warn("[Init System Config] Nacos did not confirm web configuration");
         }
     }
 
     private void initSwitchConfig() {
+        try {
+            NacosSwitchConfig.SwitchUpdate result = nacosSwitchConfig.updateSwitchConfig(switchConfig -> {
+                if ((CollectionUtils.isEmpty(switchConfig.getHduUsernameList())
+                        && !CollectionUtils.isEmpty(hduUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setHduUsernameList(hduUsernameList);
+                }
 
-        SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
+                if ((CollectionUtils.isEmpty(switchConfig.getHduPasswordList())
+                        && !CollectionUtils.isEmpty(hduPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setHduPasswordList(hduPasswordList);
+                }
 
-        boolean isChanged = false;
-        if ((CollectionUtils.isEmpty(switchConfig.getHduUsernameList())
-                && !CollectionUtils.isEmpty(hduUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setHduUsernameList(hduUsernameList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getCfUsernameList())
+                        && !CollectionUtils.isEmpty(cfUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setCfUsernameList(cfUsernameList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getHduPasswordList())
-                && !CollectionUtils.isEmpty(hduPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setHduPasswordList(hduPasswordList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getCfPasswordList())
+                        && !CollectionUtils.isEmpty(cfPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setCfPasswordList(cfPasswordList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getCfUsernameList())
-                && !CollectionUtils.isEmpty(cfUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setCfUsernameList(cfUsernameList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getPojUsernameList())
+                        && !CollectionUtils.isEmpty(pojUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setPojUsernameList(pojUsernameList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getCfPasswordList())
-                && !CollectionUtils.isEmpty(cfPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setCfPasswordList(cfPasswordList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getPojPasswordList())
+                        && !CollectionUtils.isEmpty(pojPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setPojPasswordList(pojPasswordList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getPojUsernameList())
-                && !CollectionUtils.isEmpty(pojUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setPojUsernameList(pojUsernameList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getAtcoderUsernameList())
+                        && !CollectionUtils.isEmpty(atcoderUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setAtcoderUsernameList(atcoderUsernameList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getPojPasswordList())
-                && !CollectionUtils.isEmpty(pojPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setPojPasswordList(pojPasswordList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getAtcoderPasswordList())
+                        && !CollectionUtils.isEmpty(atcoderPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setAtcoderPasswordList(atcoderPasswordList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getAtcoderUsernameList())
-                && !CollectionUtils.isEmpty(atcoderUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setAtcoderUsernameList(atcoderUsernameList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getSpojUsernameList())
+                        && !CollectionUtils.isEmpty(spojUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setSpojUsernameList(spojUsernameList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getAtcoderPasswordList())
-                && !CollectionUtils.isEmpty(atcoderPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setAtcoderPasswordList(atcoderPasswordList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getSpojPasswordList())
+                        && !CollectionUtils.isEmpty(spojPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setSpojPasswordList(spojPasswordList);
+                }
 
-        if ((CollectionUtils.isEmpty(switchConfig.getSpojUsernameList())
-                && !CollectionUtils.isEmpty(spojUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setSpojUsernameList(spojUsernameList);
-            isChanged = true;
-        }
-
-        if ((CollectionUtils.isEmpty(switchConfig.getSpojPasswordList())
-                && !CollectionUtils.isEmpty(spojPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setSpojPasswordList(spojPasswordList);
-            isChanged = true;
-        }
-
-        if ((CollectionUtils.isEmpty(switchConfig.getLibreojUsernameList())
-                && !CollectionUtils.isEmpty(libreojUsernameList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setLibreojUsernameList(libreojUsernameList);
-            isChanged = true;
-        }
+                if ((CollectionUtils.isEmpty(switchConfig.getLibreojUsernameList())
+                        && !CollectionUtils.isEmpty(libreojUsernameList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setLibreojUsernameList(libreojUsernameList);
+                }
 
 
-        if ((CollectionUtils.isEmpty(switchConfig.getLibreojPasswordList())
-                && !CollectionUtils.isEmpty(libreojPasswordList))
-                || forcedUpdateRemoteJudgeAccount) {
-            switchConfig.setLibreojPasswordList(libreojPasswordList);
-            isChanged = true;
-        }
-
-        if (isChanged) {
-            nacosSwitchConfig.publishWebConfig();
-        }
-
-        if (openRemoteJudge.equals("true")) {
-            // 初始化清空表
-            remoteJudgeAccountEntityService.remove(new QueryWrapper<>());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.HDU.getName(),
-                    switchConfig.getHduUsernameList(),
-                    switchConfig.getHduPasswordList());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.POJ.getName(),
-                    switchConfig.getPojUsernameList(),
-                    switchConfig.getPojPasswordList());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.CODEFORCES.getName(),
-                    switchConfig.getCfUsernameList(),
-                    switchConfig.getCfPasswordList());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.SPOJ.getName(),
-                    switchConfig.getSpojUsernameList(),
-                    switchConfig.getSpojPasswordList());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.ATCODER.getName(),
-                    switchConfig.getAtcoderUsernameList(),
-                    switchConfig.getAtcoderPasswordList());
-            addRemoteJudgeAccountToMySQL(Constants.RemoteOJ.LIBRE.getName(),
-                    switchConfig.getLibreojUsernameList(),
-                    switchConfig.getLibreojPasswordList());
-            checkRemoteOJLanguage(Constants.RemoteOJ.SPOJ, Constants.RemoteOJ.ATCODER);
-        }
-    }
-
-
-    /**
-     * @param oj
-     * @param usernameList
-     * @param passwordList
-     * @MethodName addRemoteJudgeAccountToRedis
-     * @Description 将传入的对应oj账号写入到mysql
-     * @Return
-     * @Since 2021/5/18
-     */
-    private void addRemoteJudgeAccountToMySQL(String oj, List<String> usernameList, List<String> passwordList) {
-
-
-        if (CollectionUtils.isEmpty(usernameList) || CollectionUtils.isEmpty(passwordList) || usernameList.size() != passwordList.size()) {
-            log.error("[Init System Config] [{}]: Remote judge account lists are empty or mismatched. "
-                            + "Username entries: {}, password entries: {}", oj,
-                    usernameList == null ? 0 : usernameList.size(), passwordList == null ? 0 : passwordList.size());
-        }
-
-        List<RemoteJudgeAccount> remoteAccountList = new LinkedList<>();
-        for (int i = 0; i < usernameList.size(); i++) {
-
-            remoteAccountList.add(new RemoteJudgeAccount()
-                    .setUsername(usernameList.get(i))
-                    .setPassword(passwordList.get(i))
-                    .setStatus(true)
-                    .setVersion(0L)
-                    .setOj(oj));
-
-        }
-
-        if (remoteAccountList.size() > 0) {
-            boolean addOk = remoteJudgeAccountEntityService.saveOrUpdateBatch(remoteAccountList);
-            if (!addOk) {
-                log.error("[Init System Config] Remote judge initialization failed. Failed to add account for: [{}]. Please check the configuration file and restart!", oj);
+                if ((CollectionUtils.isEmpty(switchConfig.getLibreojPasswordList())
+                        && !CollectionUtils.isEmpty(libreojPasswordList))
+                        || forcedUpdateRemoteJudgeAccount) {
+                    switchConfig.setLibreojPasswordList(libreojPasswordList);
+                }
+            });
+            if (result != NacosSwitchConfig.SwitchUpdate.APPLIED) {
+                log.warn("[Init System Config] Switch configuration status: {}", result);
             }
+        } catch (IllegalArgumentException e) {
+            log.warn("[Init System Config] Invalid remote judge account configuration");
+        }
+
+        if ("true".equals(openRemoteJudge)) {
+            checkRemoteOJLanguage(Constants.RemoteOJ.SPOJ, Constants.RemoteOJ.ATCODER);
         }
     }
 
