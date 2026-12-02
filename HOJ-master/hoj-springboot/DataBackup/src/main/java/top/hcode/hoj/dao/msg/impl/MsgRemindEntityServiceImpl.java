@@ -34,4 +34,9 @@ public class MsgRemindEntityServiceImpl extends ServiceImpl<MsgRemindMapper, Msg
         return msgRemindMapper.getUserMsg(page, uid, action);
     }
 
+    @Override
+    public boolean deleteUserMsg(String uid, String action, Long id) {
+        return msgRemindMapper.deleteUserMsg(uid, action, id) > 0;
+    }
+
 }

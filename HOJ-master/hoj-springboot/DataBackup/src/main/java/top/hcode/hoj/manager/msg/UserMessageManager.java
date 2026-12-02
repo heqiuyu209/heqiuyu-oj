@@ -125,18 +125,15 @@ public class UserMessageManager {
             case "Like":
             case "Discuss":
             case "Reply":
-                UpdateWrapper<MsgRemind> updateWrapper1 = new UpdateWrapper<>();
-                updateWrapper1
-                        .eq(id != null, "id", id)
-                        .eq("recipient_id", uid);
-                return msgRemindEntityService.remove(updateWrapper1);
+                return msgRemindEntityService.deleteUserMsg(uid, type, id);
             case "Sys":
             case "Mine":
-                UpdateWrapper<UserSysNotice> updateWrapper2 = new UpdateWrapper<>();
-                updateWrapper2
+                UpdateWrapper<UserSysNotice> noticeFilter = new UpdateWrapper<>();
+                noticeFilter
                         .eq(id != null, "id", id)
-                        .eq("recipient_id", uid);
-                return userSysNoticeEntityService.remove(updateWrapper2);
+                        .eq("recipient_id", uid)
+                        .eq("type", type);
+                return userSysNoticeEntityService.remove(noticeFilter);
         }
         return false;
     }

@@ -28,6 +28,17 @@
         <result column="avatar" property="senderAvatar"></result>
     </resultMap>
 
+    <sql id="messageActionFilter">
+        <choose>
+            <when test="action == 'Like'">
+                AND `action` IN ('Like_Post', 'Like_Discuss')
+            </when>
+            <otherwise>
+                AND `action` = #{action}
+            </otherwise>
+        </choose>
+    </sql>
+
     <select id="getUserMsg" resultMap="map_UserMsgList">
         select
         m.id as id,
@@ -47,16 +58,18 @@
         <where>
             m.sender_id = u.uuid
             and m.recipient_id = #{uid}
-            <choose>
-                <when test="action == 'Like'">
-                    and (m.action = 'Like_Post' OR m.action = 'Like_Discuss')
-                </when>
-                <otherwise>
-                    and m.action = #{action}
-                </otherwise>
-            </choose>
+            <include refid="messageActionFilter"/>
         </where>
         order by m.state asc, m.gmt_create desc
     </select>
+
+    <delete id="deleteUserMsg">
+        DELETE FROM msg_remind
+        WHERE recipient_id = #{uid}
+        <include refid="messageActionFilter"/>
+        <if test="id != null">
+            AND id = #{id}
+        </if>
+    </delete>
 
 </mapper>

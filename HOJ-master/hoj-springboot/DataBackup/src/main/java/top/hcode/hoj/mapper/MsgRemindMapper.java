@@ -17,4 +17,6 @@ public interface MsgRemindMapper extends BaseMapper<MsgRemind> {
 
     IPage<UserMsgVO> getUserMsg(Page<UserMsgVO> page, @Param("uid") String uid,
                                 @Param("action") String action);
+
+    int deleteUserMsg(@Param("uid") String uid, @Param("action") String action, @Param("id") Long id);
 }

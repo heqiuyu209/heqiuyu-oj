@@ -18,4 +18,6 @@ public interface MsgRemindEntityService extends IService<MsgRemind> {
     UserUnreadMsgCountVO getUserUnreadMsgCount(String uid);
 
     IPage<UserMsgVO> getUserMsg(Page<UserMsgVO> page, String uid, String action);
+
+    boolean deleteUserMsg(String uid, String action, Long id);
 }
