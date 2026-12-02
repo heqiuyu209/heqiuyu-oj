@@ -608,11 +608,6 @@ export default {
       this.pushRouter();
     },
     applyRating() { if (this.query.ratingMin != null && this.query.ratingMax != null && this.query.ratingMin > this.query.ratingMax) return this.$message.warning('最低 Rating 不能大于最高 Rating'); this.query.currentPage = 1; this.pushRouter(); },
-    filterByDifficulty(difficulty) {
-      this.query.difficulty = difficulty;
-      this.query.currentPage = 1;
-      this.pushRouter();
-    },
     filterByOJ(oj) {
       this.query.oj = oj;
       this.query.currentPage = 1;
@@ -650,11 +645,6 @@ export default {
         'font-weight: 600;font-size: 16px;color:' +
         this.JUDGE_STATUS[status].rgb
       );
-    },
-    getLevelBlockColor(difficulty) {
-      if (difficulty == this.query.difficulty) {
-        return this.getLevelColor(difficulty);
-      }
     },
     getTagClassificationName(classification) {
       return classification
