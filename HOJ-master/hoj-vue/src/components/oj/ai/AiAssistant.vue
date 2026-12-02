@@ -6,7 +6,7 @@
       <div class="ai-popup-body">
         <template v-if="!authenticated"><h3>从你卡住的地方开始</h3><p class="muted">登录后配置自己的模型服务，逐步理解题意、推导思路和分析代码。</p><el-button type="primary" @click="login">登录后使用</el-button></template>
         <template v-else>
-          <nav class="ai-tabs" aria-label="助教操作"><button type="button" :aria-current="tab === 'chat' ? 'page' : null" @click="tab='chat'">学习对话</button><button type="button" :aria-current="tab === 'settings' ? 'page' : null" @click="tab='settings'">模型设置</button><button type="button" :disabled="blocked" @click="$router.push('/knowledge');close()">知识库</button></nav>
+          <nav class="ai-tabs" aria-label="助教操作"><button type="button" :aria-current="tab === 'chat' ? 'page' : null" @click="tab='chat'">学习对话</button><button type="button" :aria-current="tab === 'settings' ? 'page' : null" @click="tab='settings'">模型设置</button><button type="button" :aria-current="tab === 'knowledge' ? 'page' : null" :disabled="blocked || pending" @click="tab='knowledge'">查站内知识</button><button type="button" :disabled="blocked" @click="$router.push('/knowledge');close()">知识库</button></nav>
           <el-alert v-if="settings.contestBlocked" title="你正在参赛，比赛结束后恢复 AI 助教" type="info" :closable="false" show-icon />
           <el-alert v-if="error" :title="error" type="error" :closable="false"><el-button v-if="!ready" type="text" @click="loadSettings()">重新加载</el-button></el-alert>
           <div v-if="!ready && !error" class="ai-loading" role="status"><i class="el-icon-loading" /> 正在读取模型设置</div>
@@ -18,6 +18,22 @@
             <label for="ai-key">API Key</label><el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending" :placeholder="settings.hasKey ? '已保存，留空保留；更换地址需重新输入' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
             <small>密钥由后端加密保存，浏览器不保存，之后也无法查看原文。更换地址时请填写对应的密钥。</small>
             <div class="ai-settings-actions"><el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存设置</el-button><el-button v-if="settings.configured" size="small" :disabled="saving || pending" @click="removeSettings">删除配置</el-button></div>
+          </form>
+          <form v-if="tab === 'knowledge' && ready" class="ai-settings" @submit.prevent="searchKnowledge">
+            <KnowledgeDocumentPicker :key="identity" v-model="knowledgeDocumentIds" :disabled="blocked || knowledgePending" />
+            <el-input v-model="knowledgeQuery" type="textarea" :rows="2" :maxlength="2000" :disabled="blocked || knowledgePending"
+              placeholder="比如，二分是什么？" aria-label="知识库问题" @keydown.ctrl.enter.native.prevent="searchKnowledge" />
+            <el-button native-type="submit" size="small" type="primary" :loading="knowledgePending"
+              :disabled="blocked || knowledgePending || !knowledgeQuery.trim()">查知识</el-button>
+            <p v-if="knowledgeError" role="alert">{{ knowledgeError }}</p>
+            <div v-if="knowledgeResult" aria-live="polite">
+              <p v-if="knowledgeResult.content">{{ knowledgeResult.content }}</p>
+              <p v-else-if="!knowledgeResult.items.length" class="muted">当前范围没有找到相关资料。</p>
+              <article v-for="item in knowledgeResult.items" :key="item.chunkId" class="ai-message">
+                <router-link :to="citationRoute(item)">{{ item.title }}</router-link>
+                <p>{{ item.excerpt }}</p>
+              </article>
+            </div>
           </form>
           <template v-if="tab === 'chat' && ready">
             <div v-if="!settings.configured" class="ai-empty"><h3>先连接你的模型服务</h3><p class="muted">填写 API 地址、模型名和 API Key 后即可提问。</p><el-button size="small" type="primary" @click="tab='settings'">配置模型</el-button></div>
@@ -52,12 +68,17 @@
 </template>
 <script>
 import api from '@/common/api';
+import KnowledgeDocumentPicker from '@/components/oj/learning/KnowledgeDocumentPicker';
+import { citationRoute } from '@/common/knowledgeCitation';
 import { responseData, errorMessage } from '@/common/objective';
 import { currentAiProblem, subscribeAiProblem } from '@/common/aiProblemContext';
 const emptySettings = () => ({ configured: false, hasKey: false, baseUrl: '', model: '', contestBlocked: false });
 export default {
   name: 'AiAssistant',
-  data: () => ({ open: false, question: '', messages: [], includeProfile: false, includeExternalProfile: false, problemDescriptor: null, contextPreview: null, contextLoading: false, includeProblem: false, contextRequest: 0, x: null, y: null, tab: 'chat', settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' }, ready: false, error: '', saving: false, pending: false, epoch: 0, settingsRequest: 0, chatRequest: 0, prompts: ['帮我理解题意', '提示下一步思路', '分析复杂度'] }),
+  components: { KnowledgeDocumentPicker },
+  data: () => ({
+    knowledgeDocumentIds: [], knowledgeQuery: '', knowledgeResult: null, knowledgeError: '', knowledgePending: false, knowledgeRequest: 0,
+    open: false, question: '', messages: [], includeProfile: false, includeExternalProfile: false, problemDescriptor: null, contextPreview: null, contextLoading: false, includeProblem: false, contextRequest: 0, x: null, y: null, tab: 'chat', settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' }, ready: false, error: '', saving: false, pending: false, epoch: 0, settingsRequest: 0, chatRequest: 0, prompts: ['帮我理解题意', '提示下一步思路', '分析复杂度'] }),
   computed: {
     authenticated() { return this.$store.getters.isAuthenticated; },
     identity() { return [(this.$store.getters.userInfo.uid || ''), this.authenticated, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
@@ -74,6 +95,34 @@ export default {
   mounted() { this.unsubscribeProblem=subscribeAiProblem(this.acceptProblem); window.addEventListener('hoj-ai-open-problem', this.openProblem); window.addEventListener('resize', this.clamp); window.addEventListener('hoj-ai-access-changed', this.refreshPolicy); window.addEventListener('hoj-ai-open-settings', this.openSettings); this.timer=window.setInterval(() => { if (this.open && this.authenticated && this.ready && !this.saving) this.loadSettings(true); }, 20000); },
   beforeDestroy() { this.reset(); this.stopDrag(); if(this.unsubscribeProblem)this.unsubscribeProblem();window.removeEventListener('hoj-ai-open-problem',this.openProblem);window.removeEventListener('resize', this.clamp); window.removeEventListener('hoj-ai-access-changed', this.refreshPolicy); window.removeEventListener('hoj-ai-open-settings', this.openSettings); window.clearInterval(this.timer); },
   methods: {
+    citationRoute,
+    clearKnowledgeSearch() {
+      this.knowledgeRequest++;
+      this.knowledgeQuery = '';
+      this.knowledgeResult = null;
+      this.knowledgeError = '';
+      this.knowledgePending = false;
+    },
+    async searchKnowledge() {
+      const query = this.knowledgeQuery.trim();
+      if (this.blocked || this.knowledgePending || !query || query.length > 2000) return;
+      const search = { query, topK: 5 };
+      if (this.knowledgeDocumentIds.length) search.documentIds = this.knowledgeDocumentIds.slice();
+      const request = ++this.knowledgeRequest;
+      const epoch = this.epoch;
+      const current = () => request === this.knowledgeRequest && epoch === this.epoch;
+      this.knowledgeResult = null;
+      this.knowledgeError = '';
+      this.knowledgePending = true;
+      try {
+        const result = responseData(await api.knowledgeAnswer({ search, allowModelExcerpts: false }));
+        if (current() && !this.blocked) this.knowledgeResult = result;
+      } catch (error) {
+        if (current()) this.knowledgeError = errorMessage(error);
+      } finally {
+        if (current()) this.knowledgePending = false;
+      }
+    },
     acceptProblem(descriptor) { if(JSON.stringify(descriptor)===JSON.stringify(this.problemDescriptor))return;this.clearChat();this.problemDescriptor=descriptor; },
     openProblem() { this.tab='chat';this.show(); },
     setIncludeProblem(value) { const draft=this.question;this.clearChat();this.question=draft;this.includeProblem=value===true;if(this.includeProblem)this.loadProblemContext(); },
@@ -86,8 +135,8 @@ export default {
     },
     async openSettings() { this.open=true; this.tab='settings'; const epoch=this.epoch; if(this.authenticated) await this.loadSettings(); if(epoch===this.epoch) this.tab='settings'; this.$nextTick(this.clamp); },
     refreshPolicy() { this.epoch++; this.settingsRequest++; this.clearChat(); this.form.apiKey=''; this.saving=false; this.ready=false; if (this.open && this.authenticated) this.loadSettings(true); },
-    reset() { this.epoch++; this.settingsRequest++; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
-    clearChat() { this.chatRequest++; this.messages=[]; this.question=''; this.pending=false; this.includeProfile=false; this.includeExternalProfile=false;this.contextRequest++;this.includeProblem=false;this.contextPreview=null;this.contextLoading=false; },
+    reset() { this.epoch++; this.settingsRequest++; this.knowledgeDocumentIds = []; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
+    clearChat() { this.clearKnowledgeSearch(); this.chatRequest++; this.messages=[]; this.question=''; this.pending=false; this.includeProfile=false; this.includeExternalProfile=false;this.contextRequest++;this.includeProblem=false;this.contextPreview=null;this.contextLoading=false; },
     login() { this.$store.commit('changeModalStatus', { mode:'Login',visible:true }); },
     show() { this.open=true; if (this.authenticated) this.loadSettings(); this.$nextTick(() => { this.clamp(); this.focusQuestion(); }); },
     close() { this.open=false; this.form.apiKey=''; this.stopDrag(); this.$nextTick(() => { const button=this.$el.querySelector('.ai-launcher'); if (button) button.focus(); }); },
