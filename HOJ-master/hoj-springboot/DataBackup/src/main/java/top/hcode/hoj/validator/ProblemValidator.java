@@ -1,12 +1,18 @@
 package top.hcode.hoj.validator;
 
 import cn.hutool.core.util.StrUtil;
+import org.apache.shiro.SecurityUtils;
+import org.apache.shiro.subject.Subject;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.StatusFailException;
+import top.hcode.hoj.dao.group.GroupEntityService;
+import top.hcode.hoj.pojo.entity.group.Group;
 import top.hcode.hoj.pojo.entity.problem.Problem;
+import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
 
 import javax.annotation.Resource;
+import java.util.Objects;
 
 /**
  * @Author Himit_ZH
@@ -17,6 +23,44 @@ public class ProblemValidator {
 
     @Resource
     private CommonValidator commonValidator;
+
+    @Resource
+    private GroupEntityService groupEntityService;
+
+    @Resource
+    private GroupValidator groupValidator;
+
+    public boolean canReadProblemMetadata(Problem problem) {
+        if (problem == null) {
+            return false;
+        }
+        Long gid = problem.getGid();
+        boolean groupProblem = gid != null || Boolean.TRUE.equals(problem.getIsGroup());
+        boolean publicProblem = Constants.ProblemAuth.PUBLIC.getAuth().equals(problem.getAuth());
+        if (!groupProblem && publicProblem) {
+            return true;
+        }
+
+        Subject subject = SecurityUtils.getSubject();
+        AccountProfile viewer = (AccountProfile) subject.getPrincipal();
+        if (viewer == null) {
+            return false;
+        }
+        boolean root = subject.hasRole("root");
+        boolean author = Objects.equals(viewer.getUsername(), problem.getAuthor());
+        if (!groupProblem) {
+            return root || subject.hasRole("problem_admin") || (author && subject.hasRole("admin"));
+        }
+        if (gid == null) {
+            return false;
+        }
+        Group group = groupEntityService.getById(gid);
+        if (group == null || (Integer.valueOf(1).equals(group.getStatus()) && !root)) {
+            return false;
+        }
+        return root || author || groupValidator.isGroupRoot(viewer.getUid(), gid)
+                || (publicProblem && groupValidator.isGroupMember(viewer.getUid(), gid));
+    }
 
     public void validateProblem(Problem problem) throws StatusFailException {
         if (problem == null) {
