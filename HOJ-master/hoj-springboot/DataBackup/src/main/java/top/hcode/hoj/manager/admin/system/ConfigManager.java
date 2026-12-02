@@ -465,9 +465,9 @@ public class ConfigManager {
                                           String oj) {
 
         if (CollectionUtils.isEmpty(usernameList) || CollectionUtils.isEmpty(passwordList) || usernameList.size() != passwordList.size()) {
-            log.error("[Change by Switch] [{}]: There is no account or password configured for remote judge, " +
-                            "username list:{}, password list:{}", oj, Arrays.toString(usernameList.toArray()),
-                    Arrays.toString(passwordList.toArray()));
+            log.error("[Change by Switch] [{}]: Remote judge account lists are empty or mismatched. "
+                            + "Username entries: {}, password entries: {}", oj,
+                    usernameList == null ? 0 : usernameList.size(), passwordList == null ? 0 : passwordList.size());
         }
 
         QueryWrapper<RemoteJudgeAccount> remoteJudgeAccountQueryWrapper = new QueryWrapper<>();

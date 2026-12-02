@@ -379,9 +379,9 @@ public class StartupRunner implements CommandLineRunner {
 
 
         if (CollectionUtils.isEmpty(usernameList) || CollectionUtils.isEmpty(passwordList) || usernameList.size() != passwordList.size()) {
-            log.error("[Init System Config] [{}]: There is no account or password configured for remote judge, " +
-                            "username list:{}, password list:{}", oj, Arrays.toString(usernameList.toArray()),
-                    Arrays.toString(passwordList.toArray()));
+            log.error("[Init System Config] [{}]: Remote judge account lists are empty or mismatched. "
+                            + "Username entries: {}, password entries: {}", oj,
+                    usernameList == null ? 0 : usernameList.size(), passwordList == null ? 0 : passwordList.size());
         }
 
         List<RemoteJudgeAccount> remoteAccountList = new LinkedList<>();
