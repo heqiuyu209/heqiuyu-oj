@@ -51,6 +51,7 @@
 import { readAiModel } from '@/common/aiModelConsent';
 import api from '@/common/api';
 import knowledgeAccess from '@/common/knowledgeAccess';
+import { citationRoute } from '@/common/knowledgeCitation';
 import { responseData, errorMessage } from '@/common/objective';
 import KnowledgeText from '@/components/oj/learning/KnowledgeText';
 import KnowledgeAnswer from '@/components/oj/learning/KnowledgeAnswer';
@@ -82,22 +83,7 @@ export default {
       if (checked && this.selectedIds.length >= 100) { this.$message.info('一次最多选择 100 份资料。'); return; }
       this.selectedIds = checked ? [...this.selectedIds, doc.id] : this.selectedIds.filter(id => id !== doc.id); this.scope = 'selected'; this.clearResult();
     },
-    citationRoute(item) {
-      if (!/^[a-f0-9]{32}$/.test(item.documentId) || !Number.isInteger(item.version) || item.version < 1 || !/^[a-f0-9]{64}$/.test(item.chunkId)) return { name: 'Knowledge' };
-      const query = {
-        version: item.version,
-        chunk: item.chunkId,
-        heading: item.headingPath || undefined,
-        page: Number.isInteger(item.page) && item.page >= 1 && item.page <= 200 ? item.page : undefined,
-        t: Number.isInteger(item.startMs) && item.startMs >= 0 && item.startMs <= 7200000 ? item.startMs / 1000 : undefined,
-      };
-      if (Number.isInteger(item.sourceStart) && Number.isInteger(item.sourceEnd)
-          && item.sourceStart >= 0 && item.sourceEnd > item.sourceStart) {
-        query.from = item.sourceStart;
-        query.to = item.sourceEnd;
-      }
-      return { name: 'KnowledgeDocument', params: { documentID: item.documentId }, query };
-    },
+    citationRoute,
     openModelSettings() { window.dispatchEvent(new CustomEvent('hoj-ai-open-settings')); },
     handleDenied(error) {
       const status = error && ((error.data && error.data.status) || (error.response && error.response.data && error.response.data.status));

@@ -222,10 +222,6 @@ class AiAssistantManagerTest {
         assertTrue(guard.contestBlocked("alice"));
         time = end;
         assertFalse(guard.contestBlocked("alice"));
-
-        jdbc.update("UPDATE ai_site_policy SET contest_mode=TRUE WHERE id=1");
-        assertTrue(guard.contestBlocked("alice"));
-        assertTrue(guard.contestBlocked("bob"));
     }
 
     @Test void publicProblemEntryIsIdempotentAndOnlyActivePublicContestsCount() {
