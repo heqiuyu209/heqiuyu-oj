@@ -12,7 +12,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.dao.user.UserInfoEntityService;
@@ -54,6 +57,9 @@ public class AdminUserManager {
 
     @Autowired
     private RedisUtils redisUtils;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     public IPage<UserRolesVO> getUserList(Integer limit, Integer currentPage, Boolean onlyAdmin, String keyword) {
         if (currentPage == null || currentPage < 1) currentPage = 1;
@@ -163,39 +169,46 @@ public class AdminUserManager {
     }
 
     public void insertBatchUser(List<List<String>> users) throws StatusFailException {
-        List<String> successUidList = new LinkedList<>();
-        if (users != null) {
-            HashSet<String> failedUserNameSet = new HashSet<>();
-            for (List<String> user : users) {
-                try {
-                    String uuid = addNewUser(user);
-                    if (uuid != null) {
-                        successUidList.add(uuid);
-                    } else {
-                        failedUserNameSet.add(user.get(0));
-                    }
-                } catch (Exception e) {
-                    failedUserNameSet.add(user.get(0));
-                }
-            }
-            // 异步同步系统通知
-            if (successUidList.size() > 0) {
-                adminNoticeManager.syncNoticeToNewRegisterBatchUser(successUidList);
-            }
-            if (failedUserNameSet.size() > 0) {
-                int failedCount = failedUserNameSet.size();
-                int successCount = users.size() - failedCount;
-                String errMsg = "[导入结果] 成功数：" + successCount + ",  失败数：" + failedCount +
-                        ",  失败的用户名：" + failedUserNameSet;
-                throw new StatusFailException(errMsg);
-            }
-        } else {
+        if (users == null) {
             throw new StatusFailException("插入的用户数据不能为空！");
+        }
+        TransactionTemplate rowTransaction = new TransactionTemplate(transactionManager);
+        rowTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        List<String> successUidList = new ArrayList<>();
+        List<String> failedUsers = new ArrayList<>();
+        int rowNumber = 0;
+        for (List<String> user : users) {
+            rowNumber++;
+            String uuid;
+            try {
+                uuid = rowTransaction.execute(status -> {
+                    try {
+                        return addNewUser(user);
+                    } catch (StatusFailException e) {
+                        status.setRollbackOnly();
+                        return null;
+                    }
+                });
+            } catch (RuntimeException e) {
+                uuid = null;
+            }
+            if (uuid != null) {
+                successUidList.add(uuid);
+            } else {
+                String name = user == null || user.isEmpty() ? null : user.get(0);
+                failedUsers.add(StringUtils.hasText(name) ? name : "第 " + rowNumber + " 行");
+            }
+        }
+        if (!successUidList.isEmpty()) {
+            adminNoticeManager.syncNoticeToNewRegisterBatchUser(successUidList);
+        }
+        if (!failedUsers.isEmpty()) {
+            throw new StatusFailException("[导入结果] 成功数：" + successUidList.size()
+                    + ",  失败数：" + failedUsers.size() + ",  失败的用户名：" + failedUsers);
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public String addNewUser(List<String> user) throws StatusFailException {
+    private String addNewUser(List<String> user) throws StatusFailException {
         String uuid = IdUtil.simpleUUID();
         UserInfo userInfo = new UserInfo()
                 .setUuid(uuid)
@@ -234,14 +247,12 @@ public class AdminUserManager {
         }
 
 
-        boolean result1 = userInfoEntityService.save(userInfo);
         UserRole userRole = new UserRole()
                 .setRoleId(1002L)
                 .setUid(uuid);
-        boolean result2 = userRoleEntityService.save(userRole);
         UserRecord userRecord = new UserRecord().setUid(uuid);
-        boolean result3 = userRecordEntityService.save(userRecord);
-        if (!result1 || !result2 || !result3) {
+        if (!userInfoEntityService.save(userInfo) || !userRoleEntityService.save(userRole)
+                || !userRecordEntityService.save(userRecord)) {
             throw new StatusFailException("生成用户失败");
         }
         return uuid;
