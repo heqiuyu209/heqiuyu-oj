@@ -426,6 +426,7 @@ public class JudgeManager {
                 judge.getStatus().intValue() != Constants.Judge.STATUS_SUBMITTED_FAILED.getStatus()) {
             judge.setErrorMessage("The error message does not support viewing.");
         }
+        judge.setIp(null);
         submissionInfoVo.setSubmission(judge);
         submissionInfoVo.setCodeShare(problem.getCodeShare());
 
@@ -522,80 +523,80 @@ public class JudgeManager {
      * @Since 2021/1/3
      */
     public HashMap<Long, Object> checkCommonJudgeResult(SubmitIdListDTO submitIdListDto) {
-
         List<Long> submitIds = submitIdListDto.getSubmitIds();
-
         if (CollectionUtils.isEmpty(submitIds)) {
             return new HashMap<>();
         }
+        Long gid = submitIdListDto.getGid();
+        if (gid != null) {
+            AccountProfile viewer = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+            if (viewer == null || (!SecurityUtils.getSubject().hasRole("root")
+                    && !groupValidator.isGroupMember(viewer.getUid(), gid))) {
+                return new HashMap<>();
+            }
+        }
 
-        QueryWrapper<Judge> queryWrapper = new QueryWrapper<>();
-        // lambada表达式过滤掉code
-        queryWrapper.select(Judge.class, info -> !info.getColumn().equals("code")).in("submit_id", submitIds).isNull("paper_run_id");
-        List<Judge> judgeList = judgeEntityService.list(queryWrapper);
+        QueryWrapper<Judge> query = pollQuery(submitIds)
+                .eq("cid", 0L).eq("cpid", 0L)
+                .isNull(gid == null, "gid").eq(gid != null, "gid", gid);
         HashMap<Long, Object> result = new HashMap<>();
-        for (Judge judge : judgeList) {
-            judge.setCode(null);
-            judge.setErrorMessage(null);
-            judge.setVjudgeUsername(null);
-            judge.setVjudgeSubmitId(null);
-            judge.setVjudgePassword(null);
-            result.put(judge.getSubmitId(), judge);
+        for (Judge judge : judgeEntityService.list(query)) {
+            result.put(judge.getSubmitId(), pollStatus(judge, true));
         }
         return result;
     }
 
-    /**
-     * @MethodName checkContestJudgeResult
-     * @Description 需要检查是否为封榜，是否可以查询结果，避免有人恶意查询
-     * @Since 2021/6/11
-     */
-    public HashMap<Long, Object> checkContestJudgeResult(SubmitIdListDTO submitIdListDto) throws StatusNotFoundException {
-
-        if (submitIdListDto.getCid() == null) {
+    public HashMap<Long, Object> checkContestJudgeResult(SubmitIdListDTO submitIdListDto)
+            throws StatusNotFoundException, StatusForbiddenException, StatusFailException {
+        Long cid = submitIdListDto.getCid();
+        if (cid == null) {
             throw new StatusNotFoundException("查询比赛id不能为空");
         }
-
         if (CollectionUtils.isEmpty(submitIdListDto.getSubmitIds())) {
             return new HashMap<>();
         }
 
-        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-        boolean isRoot = SecurityUtils.getSubject().hasRole("root"); // 是否为超级管理员
+        AccountProfile viewer = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        if (viewer == null) {
+            throw new StatusForbiddenException("请先登录后查看比赛评测状态");
+        }
+        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
+        Contest contest = contestEntityService.getById(cid);
+        contestValidator.validateContestAuth(contest, viewer, isRoot);
 
-        Contest contest = contestEntityService.getById(submitIdListDto.getCid());
+        String uid = viewer.getUid();
+        boolean isContestAdmin = isRoot || uid.equals(contest.getUid())
+                || (Boolean.TRUE.equals(contest.getIsGroup()) && groupValidator.isGroupRoot(uid, contest.getGid()));
+        QueryWrapper<Judge> query = pollQuery(submitIdListDto.getSubmitIds()).eq("cid", cid);
+        if (contestValidator.isSealRank(uid, contest, true, isRoot)) {
+            boolean acm = Constants.Contest.TYPE_ACM.getCode().equals(contest.getType());
+            query.and(visible -> visible.lt("submit_time", contest.getSealRankTime())
+                    .or(acm, own -> own.eq("uid", uid)));
+        }
 
-        boolean isContestAdmin = isRoot
-                || userRolesVo.getUid().equals(contest.getUid())
-                || (contest.getIsGroup() && groupValidator.isGroupRoot(userRolesVo.getUid(), contest.getGid()));
-        // 如果是封榜时间且不是比赛管理员和超级管理员
-        boolean isSealRank = contestValidator.isSealRank(userRolesVo.getUid(), contest, true, isRoot);
-
-        QueryWrapper<Judge> queryWrapper = new QueryWrapper<>();
-        // lambada表达式过滤掉code
-        queryWrapper.select(Judge.class, info -> !info.getColumn().equals("code"))
-                .in("submit_id", submitIdListDto.getSubmitIds()).isNull("paper_run_id")
-                .eq("cid", submitIdListDto.getCid())
-                .between(isSealRank, "submit_time", contest.getStartTime(), contest.getSealRankTime());
-        List<Judge> judgeList = judgeEntityService.list(queryWrapper);
         HashMap<Long, Object> result = new HashMap<>();
-        for (Judge judge : judgeList) {
-            judge.setCode(null);
-            judge.setDisplayPid(null);
-            judge.setErrorMessage(null);
-            judge.setVjudgeUsername(null);
-            judge.setVjudgeSubmitId(null);
-            judge.setVjudgePassword(null);
-            if (!judge.getUid().equals(userRolesVo.getUid()) && !isContestAdmin) {
-                judge.setTime(null);
-                judge.setMemory(null);
-                judge.setLength(null);
-            }
-            result.put(judge.getSubmitId(), judge);
+        for (Judge judge : judgeEntityService.list(query)) {
+            result.put(judge.getSubmitId(), pollStatus(judge, isContestAdmin || uid.equals(judge.getUid())));
         }
         return result;
     }
 
+    private QueryWrapper<Judge> pollQuery(List<Long> submitIds) {
+        return new QueryWrapper<Judge>()
+                .select("submit_id", "uid", "status", "score", "time", "memory", "judger", "is_manual")
+                .in("submit_id", submitIds).isNull("paper_run_id");
+    }
+
+    private Map<String, Object> pollStatus(Judge judge, boolean showMetrics) {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("status", judge.getStatus());
+        status.put("score", judge.getScore());
+        status.put("time", showMetrics ? judge.getTime() : null);
+        status.put("memory", showMetrics ? judge.getMemory() : null);
+        status.put("judger", judge.getJudger());
+        status.put("isManual", judge.getIsManual());
+        return status;
+    }
 
     /**
      * @MethodName getJudgeCase

@@ -422,9 +422,9 @@ const ojApi = {
       params
     })
   },
-  checkSubmissonsStatus(submitIds, cid) {
+  checkSubmissonsStatus(submitIds, gid) {
     return ajax('/api/check-submissions-status', 'post', {
-      data: { submitIds, cid }
+      data: { submitIds, gid }
     })
   },
   checkContestSubmissonsStatus(submitIds, cid) {

@@ -16,4 +16,6 @@ public class SubmitIdListDTO {
     private List<Long> submitIds;
 
     private Long cid;
+
+    private Long gid;
 }

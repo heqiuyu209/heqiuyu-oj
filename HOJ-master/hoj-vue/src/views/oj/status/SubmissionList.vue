@@ -705,35 +705,33 @@ export default {
         let func = this.contestID
           ? "checkContestSubmissonsStatus"
           : "checkSubmissonsStatus";
-        api[func](Object.keys(submitIds), this.contestID).then(
+        api[func](Object.keys(submitIds), this.contestID || this.groupID).then(
           (res) => {
             let result = res.data.data;
-            if (!this.$refs.xTable) {
+            if (!this.$refs.xTable || submitIds !== this.needCheckSubmitIds) {
               // 避免请求一半退出view保错
               return;
             }
             let viewData = this.$refs.xTable.getTableData().tableData;
             for (let key in submitIds) {
-              let submitId = parseInt(key);
-              if (!result[submitId]) {
+              const patch = result[key];
+              const index = submitIds[key];
+              const row = this.submissions[index];
+              if (!patch || !row || String(row.submitId) !== key) {
+                delete this.needCheckSubmitIds[key];
                 continue;
               }
-              // 更新数据列表
-              this.submissions[submitIds[key]] = result[submitId];
-              // 更新view中的结果，f分数，耗时，空间消耗，判题机ip
-              viewData[submitIds[key]].status = result[submitId].status;
-              viewData[submitIds[key]].score = result[submitId].score;
-              viewData[submitIds[key]].time = result[submitId].time;
-              viewData[submitIds[key]].memory = result[submitId].memory;
-              viewData[submitIds[key]].judger = result[submitId].judger;
-              viewData[submitIds[key]].isManual = result[submitId].isManual;
-              // 重新加载这行数据到view中
-              this.$refs.xTable.reloadRow(viewData[submitIds[key]], null, null);
+              Object.assign(row, patch);
+              const viewRow = viewData[index];
+              if (viewRow && String(viewRow.submitId) === key) {
+                Object.assign(viewRow, patch);
+                this.$refs.xTable.reloadRow(viewRow, null, null);
+              }
 
               if (
-                result[submitId].status != JUDGE_STATUS_RESERVE["Pending"] &&
-                result[submitId].status != JUDGE_STATUS_RESERVE["Compiling"] &&
-                result[submitId].status != JUDGE_STATUS_RESERVE["Judging"]
+                patch.status != JUDGE_STATUS_RESERVE["Pending"] &&
+                patch.status != JUDGE_STATUS_RESERVE["Compiling"] &&
+                patch.status != JUDGE_STATUS_RESERVE["Judging"]
               ) {
                 delete this.needCheckSubmitIds[key];
               }
