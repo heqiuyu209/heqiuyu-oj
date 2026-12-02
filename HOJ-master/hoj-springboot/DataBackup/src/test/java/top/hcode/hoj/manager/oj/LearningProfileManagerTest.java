@@ -33,6 +33,7 @@ class LearningProfileManagerTest {
         jdbc.execute("CREATE TABLE problem(id BIGINT PRIMARY KEY,rating INT,auth INT,is_group BOOLEAN DEFAULT FALSE,author VARCHAR(32),problem_id VARCHAR(100),is_remote BOOLEAN DEFAULT FALSE)");
         jdbc.execute("CREATE TABLE judge(submit_id BIGINT PRIMARY KEY,uid VARCHAR(32),pid BIGINT,cid BIGINT DEFAULT 0,gid BIGINT,paper_run_id BIGINT,status INT,judger VARCHAR(20))");
         jdbc.execute("CREATE TABLE tag(id BIGINT PRIMARY KEY,name VARCHAR(100),gid BIGINT)");
+        jdbc.execute("CREATE TABLE problem_tag_redirect(old_tid BIGINT PRIMARY KEY,tag_id BIGINT NOT NULL)");
         jdbc.execute("CREATE TABLE problem_tag(pid BIGINT,tid BIGINT)");
         jdbc.execute("CREATE TABLE algorithm_topic(code VARCHAR(80),problem_tag_id BIGINT,training_category_id BIGINT,tag_classification_id BIGINT)");
         try (Connection connection = source.getConnection()) { ScriptUtils.executeSqlScript(connection, new ClassPathResource("objective.sql")); }
@@ -42,6 +43,7 @@ class LearningProfileManagerTest {
         catalog = new AlgorithmCatalog(); ReflectionTestUtils.setField(catalog,"jdbc",jdbc);
         manager = new LearningProfileManager() { @Override protected long now() { return 1000; } };
         ReflectionTestUtils.setField(manager,"jdbc",jdbc); ReflectionTestUtils.setField(manager,"catalog",catalog);
+        ReflectionTestUtils.setField(manager,"problemTagCatalog",new ProblemTagCatalog(jdbc));
         ReflectionTestUtils.setField(manager,"json",json); ReflectionTestUtils.setField(manager,"objectives",new ObjectiveManager());
     }
     @Test void catalogueHasStableCodesAndExplicitAliasesAndKeepsCustomVocabularySeparate() {
@@ -85,12 +87,15 @@ class LearningProfileManagerTest {
         ObjectiveDTO.Question frozen=question(1,"AFTER_ANSWER"); objective(frozen,"coach",true,true);
         run(1,frozen,"B",null,"PRACTICE"); run(2,frozen,"A",null,"PRACTICE"); run(3,frozen,"A",null,"PRACTICE");
         ObjectiveDTO.Question current=question(1,"AFTER_ANSWER"); current.setCorrectAnswers(Collections.singletonList("B"));
+        jdbc.update("INSERT INTO problem_tag_redirect VALUES (101,12),(102,14)");
+        current.setTagIds(Arrays.asList(101L, 12L, 102L));
         jdbc.update("UPDATE objective_question SET content_json=? WHERE id=1",json.writeValueAsString(current));
         program(1,1200,1,false,"coach"); judge(1,1,0,null,null,0);
         Map<String,Object> result=manager.profile("a"), overall=overall(result);
         assertEquals(1L,overall.get("solved")); assertEquals(1L,overall.get("objectiveSolved"));
         assertEquals(1L,overall.get("objectiveAttempted")); assertEquals(1,overall.get("ratedSolved"));
         assertEquals(1L,axis(result,"math").get("objectiveSolved"));
+        assertEquals(0L,axis(result,"graph").get("objectiveSolved"));
         assertEquals(Collections.singletonMap(1L,true),manager.publicObjectiveEvidence("a"));
         String response=json.writeValueAsString(result); assertFalse(response.contains("correctAnswers")); assertFalse(response.contains("explanation"));
     }

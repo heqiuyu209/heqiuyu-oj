@@ -19,7 +19,9 @@ public class LearningCandidateStoreTest {
         jdbc.execute("CREATE TABLE remote_problem_import(problem_key VARCHAR(120) PRIMARY KEY,problem_id BIGINT,state VARCHAR(16))");
         jdbc.execute("CREATE TABLE problem(id BIGINT,problem_id VARCHAR(100),title VARCHAR(255),rating INT,is_remote BOOLEAN,auth INT,is_group BOOLEAN,gid BIGINT,author VARCHAR(32))");
         jdbc.execute("CREATE TABLE tag(id BIGINT,name VARCHAR(100),gid BIGINT)");jdbc.execute("CREATE TABLE problem_tag(pid BIGINT,tid BIGINT)");
+        jdbc.execute("CREATE TABLE problem_tag_redirect(old_tid BIGINT PRIMARY KEY,tag_id BIGINT NOT NULL)");
         store=new LearningCandidateStore();ReflectionTestUtils.setField(store,"jdbc",jdbc);ReflectionTestUtils.setField(store,"json",new ObjectMapper());ReflectionTestUtils.setField(store,"catalog",new AlgorithmCatalog());
+        ReflectionTestUtils.setField(store,"problemTagCatalog",new ProblemTagCatalog(jdbc));
     }
     @Test void numericCfQuestionIndicesKeepLeadingZerosAndDoNotPreventNormalCandidates() {
         jdbc.update("INSERT INTO remote_catalog_problem VALUES('cf:contest:921:01',921,'01','Numeric task',NULL,'[]',TRUE),('cf:contest:4:A',4,'A','Normal task',800,'[\"math\"]',TRUE)");
@@ -102,6 +104,17 @@ public class LearningCandidateStoreTest {
     public static String jsonExtract(String document, String path) throws Exception {
         com.fasterxml.jackson.databind.JsonNode value=new ObjectMapper().readTree(document).get(path.substring(2));
         return value==null?null:value.toString();
+    }
+    @Test void objectiveCandidatesClassifyLegacyTagIdsByTheirCurrentPublicNames() {
+        localTables();
+        jdbc.update("INSERT INTO tag VALUES(11,'dp',NULL),(14,'graphs',9)");
+        jdbc.update("INSERT INTO problem_tag_redirect VALUES(101,11),(102,14)");
+        jdbc.update("INSERT INTO objective_question VALUES(1,'Legacy tags',?,TRUE,TRUE,'coach')",
+                "{\"tagIds\":[101,11,102]}");
+
+        LearningCandidateStore.Candidate candidate = store.pool("alice", "HOJ").get(0);
+        assertEquals(Collections.singleton("dp"), candidate.groups);
+        assertEquals(candidate.groups, store.find("alice", Collections.singleton(candidate.id)).get(candidate.id).groups);
     }
     @Test void objectiveCandidatesAndSavedLookupKeepTheCurrentPublicTaskRating() throws Exception {
         localTables();jdbc.update("INSERT INTO objective_question VALUES(1,'Rated concept',?,TRUE,TRUE,'coach')","{\"rating\":1200,\"tagIds\":[],\"correctAnswers\":[\"SECRET_ANSWER\"],\"explanation\":\"SECRET_SOLUTION\"}");

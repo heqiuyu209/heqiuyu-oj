@@ -25,6 +25,7 @@ import org.springframework.util.StreamUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.mapper.*;
 import top.hcode.hoj.pojo.dto.ObjectiveDTO;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +56,7 @@ class ObjectiveManagerTest {
         }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
+        @Bean ProblemTagCatalog problemTagCatalog(DataSource ds) { return new ProblemTagCatalog(new JdbcTemplate(ds)); }
         @Bean SqlSessionFactory sqlSessionFactory(DataSource ds) throws Exception {
             MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
             factory.setDataSource(ds);
@@ -79,7 +81,13 @@ class ObjectiveManagerTest {
         @Bean TagMapper tagMapper() {
             return (TagMapper) java.lang.reflect.Proxy.newProxyInstance(TagMapper.class.getClassLoader(),
                     new Class<?>[]{TagMapper.class}, (proxy, method, args) -> {
-                        if ("selectBatchIds".equals(method.getName())) return Collections.emptyList();
+                        if ("selectBatchIds".equals(method.getName())) {
+                            List<Tag> tags = new ArrayList<>();
+                            Collection<?> ids = (Collection<?>) args[0];
+                            if (ids.contains(11L)) tags.add(new Tag().setId(11L));
+                            if (ids.contains(14L)) tags.add(new Tag().setId(14L).setGid(7L));
+                            return tags;
+                        }
                         if ("toString".equals(method.getName())) return "isolated-tag-stub";
                         if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
                         if ("equals".equals(method.getName())) return proxy == args[0];
@@ -101,10 +109,31 @@ class ObjectiveManagerTest {
         try (Connection connection = dataSource.getConnection()) {
             assertTrue(connection.getMetaData().getURL().startsWith("jdbc:h2:mem:"));
             jdbc.execute("DROP ALL OBJECTS");
+            jdbc.execute("CREATE TABLE problem_tag_redirect(old_tid BIGINT PRIMARY KEY,tag_id BIGINT NOT NULL)");
             String schema = StreamUtils.copyToString(new ClassPathResource("objective.sql").getInputStream(), StandardCharsets.UTF_8)
                     .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", "");
             ScriptUtils.executeSqlScript(connection, new ByteArrayResource(schema.getBytes(StandardCharsets.UTF_8)));
         }
+    }
+
+    @Test void editingResolvesLegacyTagsAndSavingOnlyAcceptsCanonicalPublicTags() throws Exception {
+        ObjectiveDTO.Question question = question("SINGLE_CHOICE", "A");
+        jdbc.update("INSERT INTO problem_tag_redirect VALUES (101,11),(102,11),(103,14)");
+        List<Long> historicalIds = Arrays.asList(101L, 11L, 102L);
+        question.setTagIds(historicalIds);
+        String stored = new ObjectMapper().writeValueAsString(question);
+        jdbc.update("UPDATE objective_question SET content_json=? WHERE id=?", stored, question.getId());
+
+        ObjectiveDTO.Question draft = manager.question(question.getId());
+        assertEquals(Collections.singletonList(11L), draft.getTagIds());
+        assertEquals(historicalIds, manager.publishedQuestionSnapshot(question.getId()).getTagIds());
+        assertEquals(stored, jdbc.queryForObject("SELECT content_json FROM objective_question WHERE id=?",
+                String.class, question.getId()));
+
+        draft.setTagIds(Collections.singletonList(103L));
+        assertEquals(400, assertThrows(ObjectiveException.class, () -> manager.saveQuestion(draft)).getStatus());
+        draft.setTagIds(historicalIds);
+        assertEquals(Collections.singletonList(11L), manager.saveQuestion(draft).getTagIds());
     }
 
     private ObjectiveDTO.Question question(String type, String... correct) {

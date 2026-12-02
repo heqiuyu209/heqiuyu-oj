@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 public class LearningProfileManager {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AlgorithmCatalog catalog;
+    @Autowired private ProblemTagCatalog problemTagCatalog;
     @Autowired private ObjectiveManager objectives;
     @Autowired private ObjectMapper json;
     private static class Evidence {
@@ -53,8 +54,7 @@ public class LearningProfileManager {
     public Map<String, Object> profile(String uid) {
         if (uid == null || uid.length() > 32 || jdbc.queryForObject("SELECT COUNT(*) FROM user_info WHERE uuid=? AND status=0", Integer.class, uid) != 1)
             throw new ObjectiveException(404, "用户不存在或不可访问");
-        Map<Long, String> tags = new HashMap<>();
-        for (Map<String, Object> tag : jdbc.queryForList("SELECT id,name FROM tag WHERE gid IS NULL")) tags.put(((Number) tag.get("id")).longValue(), (String) tag.get("name"));
+        Map<Long, String> tags = problemTagCatalog.publicTagNamesById();
         Map<Long, Set<String>> programGroups = publicProgrammingGroups(uid);
         List<Evidence> evidence = new ArrayList<>();
         for (Map<String, Object> row : publicProgrammingEvidence(uid)) {

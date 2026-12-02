@@ -15,6 +15,7 @@ public class LearningCandidateStore {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private AlgorithmCatalog catalog;
+    @Autowired private ProblemTagCatalog problemTagCatalog;
     @Autowired private LearningProfileManager profiles;
     public static class Candidate {
         public String id, key, title, displayId, kind, source, url;
@@ -100,7 +101,12 @@ public class LearningCandidateStore {
             }
             result.addAll(programs.values());
             Map<Long, String> tags = new HashMap<>();
-            for (Map<String, Object> row : jdbc.queryForList("SELECT id,name FROM tag WHERE gid IS NULL")) { AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name")); if (topic != null) tags.put(number(row.get("id")), topic.getGroupCode()); }
+            problemTagCatalog.publicTagNamesById().forEach((id, name) -> {
+                AlgorithmCatalog.Topic topic = catalog.topicForTag(name);
+                if (topic != null) {
+                    tags.put(id, topic.getGroupCode());
+                }
+            });
             List<Object> objectiveArgs = new ArrayList<>(Collections.singletonList(uid));
             String objectiveSelection = selection("id", localIds(selected, "OBJECTIVE"), objectiveArgs);
             for (Map<String, Object> row : jdbc.queryForList("SELECT id,title,JSON_EXTRACT(content_json,'$.tagIds') AS tag_ids,JSON_EXTRACT(content_json,'$.rating') AS task_rating FROM objective_question WHERE published=1 AND practice_enabled=1 AND created_by<>?" + objectiveSelection + " ORDER BY id LIMIT 5000", objectiveArgs.toArray())) {

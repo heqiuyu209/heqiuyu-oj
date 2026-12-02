@@ -38,6 +38,7 @@ public class ObjectiveManager {
     @Autowired private ObjectiveSetMapper setMapper;
     @Autowired private ObjectiveRunMapper runMapper;
     @Autowired private TagMapper tagMapper;
+    @Autowired private ProblemTagCatalog problemTagCatalog;
     @Autowired private ObjectMapper json;
 
     protected String currentUid() {
@@ -181,7 +182,9 @@ public class ObjectiveManager {
         ObjectiveQuestion question = questionMapper.selectById(id);
         if (question == null) throw fail(404, "客观题不存在");
         owner(question.getCreatedBy());
-        return content(question);
+        ObjectiveDTO.Question draft = content(question);
+        normalizeTagIds(draft);
+        return draft;
     }
 
     public ObjectiveDTO.Question publishedQuestionSnapshot(Long id) {
@@ -255,13 +258,18 @@ public class ObjectiveManager {
         }
         dto.setPublished(Boolean.TRUE.equals(dto.getPublished()));
         if (dto.getTagIds() == null) dto.setTagIds(new ArrayList<>());
-        require(dto.getTagIds().size() <= 20
-                && !dto.getTagIds().contains(null)
-                && new HashSet<>(dto.getTagIds()).size() == dto.getTagIds().size(), "知识点无效或重复");
+        require(dto.getTagIds().size() <= 20 && !dto.getTagIds().contains(null), "知识点无效");
+        normalizeTagIds(dto);
         if (!dto.getTagIds().isEmpty()) {
             List<Tag> tags = tagMapper.selectBatchIds(dto.getTagIds());
             require(tags.size() == dto.getTagIds().size()
                     && tags.stream().allMatch(tag -> tag.getGid() == null), "只能选择现有公共知识点");
+        }
+    }
+
+    private void normalizeTagIds(ObjectiveDTO.Question question) {
+        if (question.getTagIds() != null && !question.getTagIds().isEmpty()) {
+            question.setTagIds(problemTagCatalog.resolveFilterIds(question.getTagIds()));
         }
     }
 

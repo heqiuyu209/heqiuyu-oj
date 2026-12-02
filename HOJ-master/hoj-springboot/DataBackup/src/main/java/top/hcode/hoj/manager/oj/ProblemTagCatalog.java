@@ -67,6 +67,20 @@ public class ProblemTagCatalog {
         return ids.stream().map(id -> redirects.getOrDefault(id, id)).distinct().collect(Collectors.toList());
     }
 
+    public Map<Long, String> publicTagNamesById() {
+        return jdbc.query("SELECT t.id,t.name FROM tag t WHERE t.gid IS NULL"
+                        + " AND NOT EXISTS (SELECT 1 FROM problem_tag_redirect r WHERE r.old_tid=t.id)"
+                        + " UNION ALL SELECT r.old_tid,t.name FROM problem_tag_redirect r"
+                        + " JOIN tag t ON t.id=r.tag_id WHERE t.gid IS NULL",
+                rows -> {
+                    Map<Long, String> names = new HashMap<>();
+                    while (rows.next()) {
+                        names.put(rows.getLong(1), rows.getString(2));
+                    }
+                    return names;
+                });
+    }
+
     public void addSearchMetadata(List<Tag> tags) {
         if (tags.isEmpty()) {
             return;
