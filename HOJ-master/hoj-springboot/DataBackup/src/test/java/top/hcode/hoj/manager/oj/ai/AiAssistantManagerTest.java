@@ -209,6 +209,25 @@ class AiAssistantManagerTest {
         currentUser="bob";assertEquals(false,manager.settings().get("contestBlocked"));currentUser="alice";
         verifyNoInteractions(provider);assertEquals(0,acquired);time+=101;assertEquals(false,manager.settings().get("contestBlocked"));
     }
+    @Test void hidingAnActiveContestKeepsItsExistingAiRestrictionUntilTheScheduledEnd() {
+        long end = time + 1000;
+        jdbc.update("INSERT INTO contest(id,start_time,end_time,visible,auth) VALUES(1,?,?,TRUE,0)",
+                new Timestamp(time), new Timestamp(end));
+        guard.recordPublicContestEntry("alice", 1L);
+        jdbc.update("UPDATE contest SET visible=FALSE WHERE id=1");
+
+        fail(() -> guard.requireChat("alice"), 403);
+        assertFalse(guard.contestBlocked("bob"));
+        time = end - 1;
+        assertTrue(guard.contestBlocked("alice"));
+        time = end;
+        assertFalse(guard.contestBlocked("alice"));
+
+        jdbc.update("UPDATE ai_site_policy SET contest_mode=TRUE WHERE id=1");
+        assertTrue(guard.contestBlocked("alice"));
+        assertTrue(guard.contestBlocked("bob"));
+    }
+
     @Test void publicProblemEntryIsIdempotentAndOnlyActivePublicContestsCount() {
         jdbc.update("INSERT INTO contest(id,start_time,end_time,visible,auth) VALUES(1,?,?,TRUE,0),(2,?,?,TRUE,1),(3,?,?,TRUE,0)",
                 new Timestamp(time),new Timestamp(time+1000),new Timestamp(time),new Timestamp(time+1000),new Timestamp(time+1),new Timestamp(time+1000));
