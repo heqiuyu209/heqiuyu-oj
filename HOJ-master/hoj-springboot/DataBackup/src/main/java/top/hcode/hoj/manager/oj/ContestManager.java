@@ -209,7 +209,6 @@ public class ContestManager {
             if (contest.getOpenAccountLimit()
                     && !contestValidator.validateAccountRule(contest.getAccountLimitRule(), userRolesVo.getUsername())) {
                 access = false;
-                contestRecordEntityService.removeById(contestRegister.getId());
             }
         }
 
