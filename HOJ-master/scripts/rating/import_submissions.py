@@ -12,7 +12,11 @@ from rating_model import Parameters, Player, contest_delta, digest, timestamp, w
 
 PENALTY = {-3, -1, 1, 2, 3}
 VALID_TRIAL = PENALTY | {0, 8}
-FINAL = VALID_TRIAL | {-2, -4, 4, 10}
+# SiteRatingManager.ready blocks NULL and 4, 5, 6, 7, 9, 10, 15.
+SETTLED = VALID_TRIAL | {-2, -4}
+# These failed submissions can appear in the extended scoreboard without a penalty,
+# but the backend will not settle a contest if they occurred during the rated window.
+EXTENDED_REPLAYABLE = SETTLED | {4, 10}
 
 
 def read_pages(paths: list[Path], cid: str) -> tuple[list[dict], dict]:
@@ -66,14 +70,20 @@ def read_pages(paths: list[Path], cid: str) -> tuple[list[dict], dict]:
     return records, {"complete":True,"total":len(records),"pages":len(pages),"sources":sorted(sources,key=lambda x:x["page"])}
 
 
-def rebuild(records: list[dict], eligible: set[str], start, cutoff, exact_ac_elapsed: dict | None = None) -> tuple[list[dict], dict]:
+def require_settled_outcome(row: dict, allowed_statuses=SETTLED) -> None:
+    status = row.get("status")
+    if type(status) is not int or status not in allowed_statuses:
+        raise ValueError(f"submission {row['submitId']} has a pending, unsettled or unknown outcome (status={status!r})")
+
+
+def rebuild(records: list[dict], eligible: set[str], start, cutoff, exact_ac_elapsed: dict | None = None,
+            *, extended: bool = False) -> tuple[list[dict], dict]:
     users = {}
     for row in records:
         when = timestamp(row["submitTime"])
         if row["uid"] not in eligible or not start <= when < cutoff:
             continue
-        if type(row.get("status")) is not int or row["status"] not in FINAL:
-            raise ValueError(f"submission {row['submitId']} is pending or has an unknown outcome")
+        require_settled_outcome(row, EXTENDED_REPLAYABLE if extended else SETTLED)
         user = users.setdefault(row["uid"], {"uid":row["uid"],"username":row.get("username", ""),
                                            "submissions":0,"ac":0,"penalty_seconds":0,"problems":{}})
         user["submissions"] += 1
@@ -172,22 +182,31 @@ def import_data(args) -> dict:
     start,cutoff=timestamp(info["start"]),timestamp(cutoff_info["official_cutoff"])
     if timestamp(cutoff_info["start"]) != start or cutoff<=start or cutoff>timestamp(info["snapshot_at"]):
         raise ValueError("official interval does not match contest start or is unfinished")
+    if cutoff>timestamp(info["end"]):
+        raise ValueError("official cutoff cannot follow the configured contest end")
     if (cutoff-start).total_seconds()!=cutoff_info["official_duration_seconds"]:
         raise ValueError("official cutoff duration disagrees with its timestamps")
     if info["rule_type"]!=0:
         raise ValueError("submission reconstruction supports individual ACM contests only")
     rows,page_info=read_pages(args.pages,args.cid)
+    # A user with only unfinished submissions may have no visible rank row yet.
+    # Validate the official window before using the scoreboard population as a filter.
+    for row in rows:
+        when=timestamp(row["submitTime"])
+        if start <= when < cutoff:
+            require_settled_outcome(row)
+        if abs((when-cutoff).total_seconds())<1:
+            raise ValueError("submission at the exact cutoff may be rounded; export millisecond contest_record.submit_time to decide inclusion")
     rank_rows,population=read_standings(args.rank)
     eligible={row["uid"] for row in rank_rows}
     # Full extended replay must match the previously captured rank snapshot before trusting the cutoff replay.
-    extended,extended_summary=rebuild(rows,eligible,start,timestamp(info["snapshot_at"])+timedelta(microseconds=1))
+    snapshot_end=timestamp(info["snapshot_at"])+timedelta(microseconds=1)
+    extended,extended_summary=rebuild(rows,eligible,start,snapshot_end,extended=True)
     exact_ac_elapsed,time_alignment=align_ac_elapsed(extended,rank_rows)
-    extended,extended_summary=rebuild(rows,eligible,start,timestamp(info["snapshot_at"])+timedelta(microseconds=1),exact_ac_elapsed)
+    extended,extended_summary=rebuild(rows,eligible,start,snapshot_end,exact_ac_elapsed,extended=True)
     differences=compare_extended(extended,rank_rows)
     if differences:
         raise ValueError("full submission replay disagrees with supplied scoreboard: "+json.dumps(differences[:5]))
-    if any(abs((timestamp(row["submitTime"])-cutoff).total_seconds())<1 for row in rows if row["uid"] in eligible):
-        raise ValueError("submission at the exact cutoff may be rounded; export millisecond contest_record.submit_time to decide inclusion")
     official,summary=rebuild(rows,eligible,start,cutoff,exact_ac_elapsed)
     parameters=Parameters(initial_rating=args.assumed_rating)
     deltas=contest_delta([Player(user["uid"],args.assumed_rating,user["place"]) for user in official],parameters)

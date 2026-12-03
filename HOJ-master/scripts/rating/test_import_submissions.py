@@ -84,6 +84,53 @@ class SubmissionImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             align_ac_elapsed(users,rank)
 
+    def single_rank_import(self, folder, added_rows, configured_end=CUTOFF):
+        base=Path(folder)
+        a=row(1,'a','2026-11-22T11:01:00Z',0)
+        size=1+len(added_rows)
+        page=self.page(folder,1,[a,*added_rows],total=size,size=size,pages=1)
+        rank=base/'rank.json'
+        rank.write_text(json.dumps({'status':200,'data':{'current':1,'pages':1,'total':1,'records':[
+            {'uid':'a','rank':1,'ac':1,'total':1,'totalTime':60,'submissionInfo':{'A':{'isAC':True,'ACTime':60}}}]}}))
+        info=base/'info.json'
+        info.write_text(json.dumps({'status':200,'data':{'id':1,'type':0,'title':'round','startTime':START.isoformat(),
+            'endTime':configured_end.isoformat(),'now':'2026-11-23T12:00:00Z'}}))
+        cutoff=base/'cutoff.json'
+        cutoff.write_text(json.dumps({'contest_id':1,'start':START.isoformat(),'official_cutoff':CUTOFF.isoformat(),
+            'official_duration_seconds':9000,'authority':'user'}))
+        return argparse.Namespace(pages=[page],rank=rank,contest_info=info,official_cutoff=cutoff,cid='1',
+            assumed_rating=1400,data_out=base/'data',out=base/'out')
+
+    def test_unranked_unfinished_submissions_block_import_before_output(self):
+        for status in (None,4,5,6,7,9,10,15,99):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as root:
+                args=self.single_rank_import(root,[row(2,'unranked',START.isoformat(),status)])
+                with self.assertRaisesRegex(ValueError,r'submission 2 has a pending, unsettled or unknown outcome'):
+                    import_data(args)
+                self.assertFalse(args.data_out.exists())
+                self.assertFalse(args.out.exists())
+
+    def test_outside_window_unranked_unfinished_submissions_do_not_block(self):
+        with tempfile.TemporaryDirectory() as root:
+            rows=[row(2,'before','2026-11-22T10:59:58Z',5),row(3,'late','2026-11-22T13:30:02Z',10)]
+            report=import_data(self.single_rank_import(root,rows))
+            self.assertEqual(1,report['official_summary']['participants'])
+            self.assertEqual(0,report['excluded_official_rows'])
+
+    def test_unranked_submission_with_rounded_cutoff_time_blocks_import(self):
+        with tempfile.TemporaryDirectory() as root:
+            args=self.single_rank_import(root,[row(2,'unranked',CUTOFF.isoformat(),5)])
+            with self.assertRaisesRegex(ValueError,'cutoff may be rounded'):
+                import_data(args)
+            self.assertFalse(args.data_out.exists())
+
+    def test_cutoff_after_configured_end_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            args=self.single_rank_import(root,[],configured_end=timestamp('2026-11-22T13:00:00Z'))
+            with self.assertRaisesRegex(ValueError,'configured contest end'):
+                import_data(args)
+            self.assertFalse(args.data_out.exists())
+
     def test_end_to_end_exports_trials_and_excludes_late_only_user(self):
         with tempfile.TemporaryDirectory() as root:
             base=Path(root)

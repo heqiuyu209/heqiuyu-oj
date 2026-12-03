@@ -8,13 +8,13 @@ from cutoff_rank import truncate
 
 
 class CutoffRankTest(unittest.TestCase):
-    def run_cutoff(self,root,rows,duration=9000):
+    def run_cutoff(self,root,rows,duration=9000,end="2030-11-28T13:00:00Z"):
         path=Path(root)
         rank=path/"rank.json"
         info=path/"info.json"
         rank.write_text(json.dumps({"status":200,"data":{"records":rows,"current":1,"pages":1,"total":len(rows)}}))
         info.write_text(json.dumps({"status":200,"data":{"id":1,"type":0,"title":"round",
-            "startTime":"2026-11-22T11:00:00Z","endTime":"2030-11-28T13:00:00Z","now":"2026-11-23T12:00:00Z"}}))
+            "startTime":"2026-11-22T11:00:00Z","endTime":end,"now":"2026-11-23T12:00:00Z"}}))
         return truncate(argparse.Namespace(rank=rank,contest_info=info,cid="1",duration_seconds=duration,out=path/"out"))
 
     def test_late_ac_changes_leader_and_does_not_invent_zero_solver_participation(self):
@@ -50,6 +50,17 @@ class CutoffRankTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(ValueError):
                 self.run_cutoff(root,[{"uid":"a","rank":1,"ac":0}],duration=200000)
+
+
+    def test_cutoff_after_configured_end_is_rejected(self):
+        rows=[{"uid":"a","rank":1,"ac":0}]
+        with tempfile.TemporaryDirectory() as root:
+            report=self.run_cutoff(root,rows,duration=7200,end="2026-11-22T13:00:00Z")
+            self.assertEqual("2026-11-22T13:00:00+00:00",report["official_cutoff"])
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(ValueError,"configured contest end"):
+                self.run_cutoff(root,rows,end="2026-11-22T13:00:00Z")
+            self.assertFalse((Path(root)/"out").exists())
 
 
 if __name__=="__main__":

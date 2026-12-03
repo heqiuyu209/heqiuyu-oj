@@ -25,7 +25,7 @@
   const info = before.data;
   if (Number(info.id) !== cid || info.type !== 0) throw new Error("首版导出仅支持指定比赛的 ACM 个人赛。");
   const start = Date.parse(info.startTime), now = Date.parse(info.now), end = Date.parse(info.endTime);
-  if (![start, now, end].every(Number.isFinite)) throw new Error("比赛时间字段无效。");
+  if (![start, now, end].every(Number.isFinite) || end <= start) throw new Error("比赛时间字段无效。");
   const configuredMinutes = (end - start) / 60000;
   const defaultMinutes = cid === 1258 ? "150" : configuredMinutes > 0 && configuredMinutes <= 10080 ? String(configuredMinutes) : "";
   const input = prompt("请输入这场比赛原正式时长（分钟）。延长补题的比赛请填延长前时长；1258 已确认为 150 分钟。", defaultMinutes);
@@ -33,6 +33,7 @@
   const durationMinutes = Number(input.trim());
   if (!input.trim() || !Number.isFinite(durationMinutes) || durationMinutes <= 0) throw new Error("正式时长必须是正数。");
   const cutoff = start + durationMinutes * 60000;
+  if (cutoff > end) throw new Error("原正式截止不能晚于比赛配置的结束时间。");
   if (cutoff > now) throw new Error("原正式截止尚未到达，请在结束后导出。");
   const officialCutoff = {
     contest_id: cid, authority: "user-confirmed original duration entered in browser exporter",

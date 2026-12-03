@@ -15,11 +15,13 @@ def truncate(args) -> dict:
         raise ValueError("duration-seconds must be positive and finite")
     if info["rule_type"] != 0:
         raise ValueError("cutoff recovery currently supports individual ACM standings only")
-    rows, population = read_standings(args.rank)
     start = timestamp(info["start"])
+    if args.duration_seconds > (timestamp(info["end"]) - start).total_seconds():
+        raise ValueError("confirmed cutoff cannot follow the configured contest end")
     cutoff = start + timedelta(seconds=args.duration_seconds)
     if cutoff > timestamp(info["snapshot_at"]):
         raise ValueError("confirmed cutoff is after the provided snapshot; no final results available yet")
+    rows, population = read_standings(args.rank)
     known_solvers, unknown = [], []
     total_original_ac, late_ac = 0, 0
     late_examples, matched_timely_ac = [], []

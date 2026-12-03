@@ -54,6 +54,20 @@ async function main() {
   assert.equal(data.rank_pages[1].data.current,2);
   assert.ok(!exported.includes(fakeToken));assert.ok(!exported.includes('not-exported'));
   assert.equal(calls.length,5);
+  info.endTime='2026-11-22T13:30:00Z';
+  for (const duration of ['150','180']) {
+    calls.length=0;errors.length=0;downloaded=false;
+    context.prompt=()=>duration;
+    await vm.runInNewContext(fs.readFileSync(path.join(__dirname,'export_contest_browser.js'),'utf8'),context);
+    if(duration==='150') {
+      assert.deepEqual(errors,[]);assert.ok(downloaded);
+      assert.equal(JSON.parse(exported).official_cutoff.official_cutoff,'2026-11-22T13:30:00.000Z');
+    } else {
+      assert.equal(calls.length,1);
+      assert.equal(errors.length,1);assert.match(errors[0],/晚于比赛配置的结束时间/);
+      assert.ok(!downloaded);
+    }
+  }
   console.log('Browser exporter simulated: same-site calls, cutoff, pagination, pinned-self de-duplication, download, token/code/private-field exclusion passed.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
