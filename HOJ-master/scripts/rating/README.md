@@ -11,7 +11,7 @@
 python HOJ-master/scripts/rating/codeforces_mixed_tasks.py `
   --inputs HOJ-master/scripts/rating/data/codeforces/precision-40 HOJ-master/scripts/rating/data/codeforces/div3-22 `
   --replication-inputs HOJ-master/scripts/rating/data/codeforces/replication-16 HOJ-master/scripts/rating/data/codeforces/div3-22 `
-  --base-task-model HOJ-master/scripts/rating/artifacts/codeforces/release-v1/task-rating-calibrator.json `
+  --base-task-model HOJ-master/scripts/rating/artifacts/codeforces/precision-40/task-rating-calibrator.json `
   --out HOJ-master/scripts/rating/artifacts/codeforces/mixed-tasks-div23 `
   --period-start 2025-08-26T14:35:00Z --period-end 2026-07-18T16:35:00Z `
   --validation-start 2026-01-12T14:35:00Z --test-start 2026-04-30T14:35:00Z `
@@ -33,12 +33,12 @@ Div.3已加入并完成混合权重实验：新增22场、1,366,557条独立作�
 
 ```powershell
 python HOJ-master/scripts/rating/codeforces_mixed_predict.py `
-  --model HOJ-master/scripts/rating/artifacts/codeforces/release-mixed-v1/mixed-contest-parameters.json `
+  --model HOJ-master/scripts/rating/artifacts/codeforces/mixed-div23/mixed-contest-parameters.json `
   --players HOJ-master/scripts/rating/examples/contest-players.json `
   --division div3
 ```
 
-合成的三人示例输入 `HOJ-master/scripts/rating/examples/contest-players.json` 已纳入版本控制，可在干净检出后直接使用。这条推理已实测；改成 `--division div2` 使用同一积分池。当前等权是固定基础参数下的离线候选比较结果；未评级新人、学校尺度迁移、题目模型混合重训及部署未执行。原v1文件保持不变。
+先运行下方的混合训练命令生成模型。合成的三人示例输入 `HOJ-master/scripts/rating/examples/contest-players.json` 已纳入版本控制。改成 `--division div2` 使用同一积分池。当前等权是固定基础参数下的离线候选比较结果；学校尺度迁移及部署未执行。
 
 Div.3 混合实验入口为 `codeforces_mixed.py`，推理入口为 `codeforces_mixed_predict.py`。采集器支持官方 Div.3 的 ICPC 计分，并保留 `division` / `scoring_type` 元数据；`--division 3 --latest N` 可选取最近Div.3，`--contest-ids`仍按显式ID选择。
 
@@ -50,7 +50,7 @@ Div.2更新权重固定1、胜率尺度固定1000、基础学习率固定0.75，
 python HOJ-master/scripts/rating/codeforces_mixed.py `
   --inputs HOJ-master/scripts/rating/data/codeforces/precision-40 HOJ-master/scripts/rating/data/codeforces/div3-22 `
   --replication-inputs HOJ-master/scripts/rating/data/codeforces/replication-16 HOJ-master/scripts/rating/data/codeforces/div3-22 `
-  --base-model HOJ-master/scripts/rating/artifacts/codeforces/release-v1/contest-parameters.json `
+  --base-model HOJ-master/scripts/rating/artifacts/codeforces/precision-40/contest-parameters.json `
   --out HOJ-master/scripts/rating/artifacts/codeforces/mixed-div23 `
   --period-start 2025-08-26T14:35:00Z --period-end 2026-07-18T16:35:00Z `
   --validation-start 2026-01-12T14:35:00Z --test-start 2026-04-30T14:35:00Z `
@@ -66,16 +66,16 @@ python HOJ-master/scripts/rating/codeforces_mixed.py `
 
 ```powershell
 python HOJ-master/scripts/rating/codeforces_predict.py task `
-  --model HOJ-master/scripts/rating/artifacts/codeforces/release-v1/task-rating-calibrator.json `
+  --model HOJ-master/scripts/rating/artifacts/codeforces/precision-40/task-rating-calibrator.json `
   --features HOJ-master/scripts/rating/artifacts/codeforces/precision-40/task-features.json `
   --pid cf:2240:E
 
 python HOJ-master/scripts/rating/codeforces_predict.py contest `
-  --model HOJ-master/scripts/rating/artifacts/codeforces/release-v1/contest-parameters.json `
+  --model HOJ-master/scripts/rating/artifacts/codeforces/precision-40/contest-parameters.json `
   --players HOJ-master/scripts/rating/examples/contest-players.json
 ```
 
-两条推理已实测。精确化训练与推理需要NumPy，可使用本机捆绑Python或安装 `requirements-precision.txt`。采集器后续修正了官方elapsed与墙上时间0/1秒差的边界处理，主批次39场审计无正赛归属变化，原采集代码副本保存在主批次产物的 `source-snapshot/`，可与训练哈希核对。
+先运行下方的精确化训练命令，生成上述模型和题目特征。精确化训练与推理需要 NumPy，可安装 `requirements-precision.txt`；未安装时 Python 回归只跳过依赖 NumPy 的测试。采集器后续修正了官方 elapsed 与墙上时间 0/1 秒差的边界处理，主批次 39 场审计无正赛归属变化，原采集代码副本保存在主批次产物的 `source-snapshot/`，可与训练哈希核对。
 
 精确化入口 `codeforces_precision.py` 增加官方题目难度的回归校准与完整比赛积分更新回测，使用 NumPy（`requirements-precision.txt`；本机采用已捆绑的 NumPy 2.3.5）。原有标准库训练入口保留。
 
@@ -160,7 +160,7 @@ python .\HOJ-master\scripts\rating\import_bundle.py `
   --bundle '你的JSON文件绝对路径'
 ```
 
-`import_bundle.py` 保存原始页并调用既有的完整提交重建，输出 `data/contest-<ID>/official/` 与 `artifacts/contest-<ID>/official/`。过滤、缺页、重复用户、截止错误、未完成判题和榜单不一致会报错。令牌无需提供给本地工具。
+`import_bundle.py` 先在临时目录保存原始页并完整重建榜单，通过校验后才替换原始数据和结果。输出在 `data/contest-<ID>/official/` 与 `artifacts/contest-<ID>/official/`。过滤、缺页、重复用户、截止错误、未完成判题和榜单不一致会报错，校验失败会保留上一次成功导入的文件。令牌无需提供给本地工具。
 
 已有多场导入后，可连续训练：
 
@@ -333,7 +333,7 @@ $$P(AC\mid R,D)=\frac{1}{1+10^{(D-R)/s}}$$
 
 每道题约一个浮点参数，无需 GPU。默认先验 1400、标准差 400；可通过 `--prior-rating`、`--prior-sd` 和 `--scale` 修改。`--priors` 接受 `pid,rating` 文件，用于训练截止前已知、且与本站同尺度的人工评级。各平台积分需要先校准，不能直接混用。
 
-估计区间根据 MAP 点的曲率计算，是**给定选手能力与独立观测假设后的局部后验近似区间**，尚未计入选手积分估计误差和同场相关性。发布候选门槛为：至少 30 个不同选手、既有通过也有未通过、95% 区间宽度不超过 500、估计不在边界；`publishable` 只表示满足这些检查。
+估计区间根据 MAP 点的曲率计算，是**给定选手能力与独立观测假设后的局部后验近似区间**，尚未计入选手积分估计误差和同场相关性。发布候选门槛为：非模拟数据、未使用假定能力、经过留出评估，且至少有 30 个不同选手、既有通过也有未通过、95% 区间宽度不超过 500、估计不在边界。模拟数据、仅拟合或使用假定能力时，JSON 和 CSV 都将 `publishable` 标为 `false`；其他情况下该字段只表示满足候选门槛。
 
 结果描述的是“已尝试选手在该作答条件下的完整 AC 难度”。未提交题目不会当作失败，题目选择和作答时长会影响估计。首版不混合练习与比赛；手工 CSV 可用 `--context practice` 另训练习模型，并自行固定练习观测窗口。
 

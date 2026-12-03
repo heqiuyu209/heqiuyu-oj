@@ -1,15 +1,48 @@
 """Import one browser-exported contest bundle into the validated existing submission pipeline."""
 import argparse
+import hashlib
 import json
+import re
+import shutil
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from import_submissions import import_data
-from rating_model import digest, write_json
+from rating_model import write_json
+
+
+def replace_outputs(staged, backups):
+    """Replace generated directories after validation, or restore the prior outputs."""
+    installed, moved = [], []
+    try:
+        for target, source in staged.items():
+            if target.exists():
+                target.rename(backups[target])
+                moved.append(target)
+            source.rename(target)
+            installed.append(target)
+    except BaseException:
+        recovery_errors = []
+        for target in reversed(installed):
+            try:
+                target.rename(staged[target])
+            except OSError as error:
+                recovery_errors.append(str(error))
+        for target in reversed(moved):
+            try:
+                backups[target].rename(target)
+            except OSError as error:
+                recovery_errors.append(f'{backups[target]} -> {target}: {error}')
+        if recovery_errors:
+            raise OSError('could not restore outputs; keep staging directories for recovery: ' + '; '.join(recovery_errors))
+        raise
 
 
 def unpack(args):
-    payload=json.loads(args.bundle.read_text(encoding='utf-8-sig'))
+    bundle_bytes=args.bundle.read_bytes()
+    payload=json.loads(bundle_bytes.decode('utf-8-sig'))
     if payload.get('schema_version')!=1 or payload.get('bundle_type')!='hoj-contest-rating-data':
         raise ValueError('unsupported contest bundle')
     cid=str(payload['contest_id'])
@@ -41,20 +74,64 @@ def unpack(args):
             seen.add(row.get('uid'));rows.append(row)
     if len(rows)!=total:
         raise ValueError('incomplete ranking records')
-    target=args.data_root/f'contest-{cid}'/'bundle'
-    target.mkdir(parents=True,exist_ok=True)
-    write_json(target/'rank.json',{'status':200,'data':{'records':rows,'total':total,'size':total,'current':1,'pages':1}})
-    write_json(target/'contest-info.json',payload['contest_info'])
-    write_json(target/'official-cutoff.json',payload['official_cutoff'])
-    paths=[]
-    for index,page in enumerate(payload['submission_pages'],1):
-        path=target/f'submissions-page-{index}.json'
-        write_json(path,page);paths.append(path)
-    report=import_data(argparse.Namespace(pages=paths,rank=target/'rank.json',contest_info=target/'contest-info.json',
-        official_cutoff=target/'official-cutoff.json',cid=cid,assumed_rating=args.assumed_rating,
-        data_out=args.data_root/f'contest-{cid}'/'official',out=args.out_root/f'contest-{cid}'/'official'))
-    write_json(target/'bundle-metadata.json',{'bundle_sha256':digest(args.bundle),'source_origin':payload['source_origin'],
-        'captured_at':payload['captured_at'],'contest_id':cid,'scope':scope})
+    data_parent=(args.data_root/f'contest-{cid}').resolve()
+    report_parent=(args.out_root/f'contest-{cid}').resolve()
+    raw, data, output=data_parent/'bundle', data_parent/'official', report_parent/'official'
+    targets={raw:{'rank.json','contest-info.json','official-cutoff.json','bundle-metadata.json'},
+             data:{'events.csv','contests.csv','all-submissions.csv','export-metadata.json'}}
+    targets.setdefault(output,set()).update({'cutoff-rating-preview.csv','problem-trials.csv','submission-review.json'})
+    if any(left in right.parents for left in targets for right in targets if left != right):
+        raise ValueError('bundle output directories must not contain one another')
+    if any(target in args.bundle.resolve().parents for target in targets):
+        raise ValueError('keep the source bundle outside the generated directories')
+    with ExitStack() as locks:
+        parents=sorted({target.parent for target in targets})
+        for parent in parents:
+            parent.mkdir(parents=True,exist_ok=True)
+            lock=parent/'.bundle-import.lock'
+            try:
+                lock.mkdir()
+            except FileExistsError as error:
+                raise ValueError(f'an import is already in progress or left a lock at {lock}') from error
+            locks.callback(lock.rmdir)
+        for target,names in targets.items():
+            if target.is_symlink() or (target.exists() and (not target.is_dir() or target.resolve()!=target)):
+                raise ValueError(f'expected a regular output directory: {target}')
+            if target.exists():
+                for item in target.iterdir():
+                    managed=item.name in names or (target==raw and re.fullmatch(r'submissions-page-[1-9][0-9]*\.json',item.name))
+                    if not managed or not item.is_file() or item.is_symlink():
+                        raise ValueError(f'generated output folder contains an unmanaged entry: {item}')
+        roots={}; backups={}
+        try:
+            for parent in parents:
+                roots[parent]=Path(tempfile.mkdtemp(prefix='.bundle-import-',dir=parent))
+            staged={target:roots[target.parent]/target.name for target in targets}
+            for directory in staged.values():
+                directory.mkdir()
+            source=staged[raw]
+            write_json(source/'rank.json',{'status':200,'data':{'records':rows,'total':total,'size':total,'current':1,'pages':1}})
+            write_json(source/'contest-info.json',payload['contest_info'])
+            write_json(source/'official-cutoff.json',payload['official_cutoff'])
+            paths=[]
+            for index,page in enumerate(payload['submission_pages'],1):
+                path=source/f'submissions-page-{index}.json'
+                write_json(path,page);paths.append(path)
+            report=import_data(argparse.Namespace(pages=paths,rank=source/'rank.json',contest_info=source/'contest-info.json',
+                official_cutoff=source/'official-cutoff.json',cid=cid,assumed_rating=args.assumed_rating,
+                data_out=staged[data],out=staged[output]))
+            write_json(source/'bundle-metadata.json',{'bundle_sha256':hashlib.sha256(bundle_bytes).hexdigest(),
+                'source_origin':payload['source_origin'],'captured_at':payload['captured_at'],'contest_id':cid,'scope':scope})
+            previous={target:source.with_name(f'previous-{source.name}') for target,source in staged.items()}
+            try:
+                replace_outputs(staged,previous)
+            except BaseException:
+                backups={target:path for target,path in previous.items() if path.exists()}
+                raise
+        finally:
+            for directory in roots.values():
+                if not any(path.parent==directory for path in backups.values()):
+                    shutil.rmtree(directory)
     return {'contest_id':cid,'summary':report['official_summary'],'extended_rank_verified':report['extended_rank_verified'],
             'data_directory':str(args.data_root/f'contest-{cid}'/'official')}
 

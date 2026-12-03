@@ -48,7 +48,8 @@ def data_origin(path: Path) -> str:
         return "synthetic"
     metadata = path.parent / "export-metadata.json"
     if metadata.is_file():
-        return json.loads(metadata.read_text(encoding="utf-8")).get("data_origin", "mysql-snapshot")
+        source = json.loads(metadata.read_text(encoding="utf-8"))
+        return "synthetic" if source.get("synthetic") is True else source.get("data_origin", "mysql-snapshot")
     return "user-csv"
 
 
@@ -181,9 +182,13 @@ def train(args: argparse.Namespace) -> dict:
                                     args.minimum, args.maximum) for pid, rows in sorted(groups.items())}
     metadata_path = args.events.parent / "export-metadata.json"
     source_metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
-    if source_metadata.get("rating_assumed"):
+    origin = data_origin(args.events)
+    embargo = ("PROVISIONAL_SYNTHETIC" if origin == "synthetic" else
+               "PROVISIONAL_ASSUMED_ABILITY" if source_metadata.get("rating_assumed") else
+               "PROVISIONAL_FIT_ONLY" if fit_only else None)
+    if embargo:
         for item in problems.values():
-            item.update(publishable=False, status="PROVISIONAL_ASSUMED_ABILITY")
+            item.update(publishable=False, status=embargo)
     predictions, baseline, warm = [], [], []
     for item in [] if fit_only else test:
         prior = priors.get(item.pid, args.prior_rating)
@@ -193,7 +198,7 @@ def train(args: argparse.Namespace) -> dict:
         if item.pid in problems:
             warm.append((item.solved, prediction))
     report = {"schema_version": VERSION, "model_type": "fixed-ability-1PL-MAP", "context": args.context,
-              "cutoff": cutoff.isoformat(), "source_sha256": digest(args.events), "data_origin": data_origin(args.events), "parameters": {
+              "cutoff": cutoff.isoformat(), "source_sha256": digest(args.events), "data_origin": origin, "parameters": {
                   "scale": args.scale, "prior_rating": args.prior_rating, "prior_sd": args.prior_sd,
                   "minimum": args.minimum, "maximum": args.maximum},
               "data": {**summary, "train_count": len(training), "test_count": len(test),

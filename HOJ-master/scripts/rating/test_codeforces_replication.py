@@ -5,11 +5,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import codeforces_replication
-from codeforces_replication import validate_nonoverlapping_contests
 from rating_model import timestamp
 
+try:
+    import numpy
+except ImportError:
+    numpy = None
 
+if numpy is not None:
+    import codeforces_replication
+    from codeforces_replication import validate_nonoverlapping_contests
+
+
+@unittest.skipIf(numpy is None, 'numpy required for Codeforces replication tests')
 class ReplicationIntervalTest(unittest.TestCase):
     def test_rejects_overlapping_contests_with_shared_players(self):
         start=timestamp('2026-01-01T00:00:00Z')

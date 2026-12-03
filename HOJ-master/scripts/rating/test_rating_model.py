@@ -72,6 +72,38 @@ class DifficultyTest(unittest.TestCase):
             self.assertEqual("PROVISIONAL_ASSUMED_ABILITY",model["problems"]["1"]["status"])
             self.assertFalse(model["problems"]["1"]["publishable"])
 
+    def test_publication_gate_applies_to_both_artifacts_after_sample_threshold(self):
+        for case, status, publishable, origin, fit_only in (
+            ("evaluated", "SUPPORTED", True, "user-csv", False),
+            ("demo", "PROVISIONAL_SYNTHETIC", False, "synthetic", False),
+            ("export", "PROVISIONAL_SYNTHETIC", False, "synthetic", False),
+            ("fit", "PROVISIONAL_FIT_ONLY", False, "user-csv", True),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                events = root / "events.csv"
+                with events.open("w", encoding="utf-8", newline="") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(["uid", "pid", "session_id", "started_at", "ended_at", "rating_at_start", "solved", "context"])
+                    for i in range(40):
+                        writer.writerow([i, "p", "s", "2026-01-01T00:00:00Z", "2026-01-01T02:00:00Z", 1400, i % 2, "contest"])
+                    writer.writerow(["held-out", "p", "t", "2026-01-03T00:00:00Z", "2026-01-03T02:00:00Z", 1400, 1, "contest"])
+                if case == "demo":
+                    (root / "demo-metadata.json").write_text('{"synthetic": true}', encoding="utf-8")
+                if case == "export":
+                    (root / "export-metadata.json").write_text('{"synthetic": true, "data_origin": "user-csv"}', encoding="utf-8")
+                out = root / "out"
+                train(argparse.Namespace(events=events, context="contest", cutoff="2026-01-02T00:00:00Z",
+                    priors=None, prior_rating=1400, prior_sd=400, scale=400, minimum=0, maximum=8000,
+                    out=out, fit_only=fit_only))
+                model = json.loads((out / "problem-model.json").read_text(encoding="utf-8"))
+                self.assertEqual(origin, model["data_origin"])
+                self.assertIs(publishable, model["problems"]["p"]["publishable"])
+                self.assertEqual(status, model["problems"]["p"]["status"])
+                with (out / "problem-ratings.csv").open(encoding="utf-8", newline="") as stream:
+                    row, = csv.DictReader(stream)
+                self.assertEqual(("40", status, str(publishable)), (row["attempts"], row["status"], row["publishable"]))
+
     def test_dedup_and_time_boundary_purge(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.csv"
