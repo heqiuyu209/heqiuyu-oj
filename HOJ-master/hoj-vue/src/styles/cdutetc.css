@@ -10,6 +10,7 @@
   --primary: #217c9e; --on-primary: #ffffff; --primary-hover: #1b6c8b;
   --primary-active: #175b76; --primary-soft: #eaf4f8;
   --nav-duration: 620ms; --nav-ease: cubic-bezier(.22, 1, .36, 1);
+  --ai-drawer-width: 400px;
   color-scheme: light;
 }
 :root[data-theme='dark'] {
@@ -37,6 +38,9 @@ button, a, [tabindex], input, textarea { touch-action: manipulation; }
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .muted { color: var(--muted); line-height: 1.8; }
 #app #oj-content { padding: 0 clamp(12px, 3vw, 52px); margin-top: 28px; }
+@media (min-width: 1440px) {
+  #app #oj-content.ai-dock-open { margin-right: var(--ai-drawer-width); }
+}
 #app .el-card { border: 1px solid var(--line); border-radius: 14px; color: var(--text); background: var(--surface); box-shadow: var(--shadow); }
 #app .el-card__header { border-color: var(--line); padding: 18px 22px; }
 #app .el-card__body { padding: 22px; }

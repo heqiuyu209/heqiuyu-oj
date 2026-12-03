@@ -40,6 +40,8 @@ class AiAssistantManagerTest {
         jdbc.execute("CREATE TABLE contest_register(cid BIGINT,uid VARCHAR(32),status INT DEFAULT 0)");
         jdbc.execute("CREATE TABLE judge(cid BIGINT,uid VARCHAR(32),submit_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE paper_run(contest_id BIGINT,uid VARCHAR(32))");
+        jdbc.execute("CREATE TABLE ai_site_policy(id TINYINT PRIMARY KEY,contest_mode BOOLEAN NOT NULL)");
+        jdbc.execute("INSERT INTO ai_site_policy VALUES(1,FALSE)");
         // H2's MySQL mode does not support a table COLLATE clause; validate the real clause separately on MySQL.
         String schema=StreamUtils.copyToString(new ClassPathResource("ai-assistant.sql").getInputStream(),java.nio.charset.StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_unicode_ci","");
         try (Connection connection = source.getConnection()) { ScriptUtils.executeSqlScript(connection, new ByteArrayResource(schema.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
@@ -81,6 +83,20 @@ class AiAssistantManagerTest {
     @Test void knowledgeWithoutExplicitConsentSearchesWithoutProviderSettingsOrKey() {
         KnowledgeDTO.Question dto=knowledgeQuestion(false);when(knowledge.search(dto.getSearch())).thenReturn(Collections.singletonMap("modelUsed",false));
         assertEquals(false,manager.answerKnowledge(dto).get("modelUsed"));verify(knowledge).search(dto.getSearch());verifyNoInteractions(provider);assertEquals(0,acquired);
+    }
+    @Test void changedPreviewCannotBeSentToTheModel() throws Exception {
+        configured();
+        KnowledgeManager.Context context = knowledgeContext();
+        KnowledgeDTO.Question dto = knowledgeQuestion(true);
+        dto.setEvidenceFingerprint("older-preview");
+        Map<String, Object> preview = new LinkedHashMap<>(knowledge.view(context));
+        preview.put("evidenceFingerprint", "current-preview");
+        when(knowledge.view(context)).thenAnswer(call -> new LinkedHashMap<>(preview));
+
+        assertEquals(409, assertThrows(ObjectiveException.class, () -> manager.answerKnowledge(dto)).getStatus());
+        verifyNoInteractions(provider);
+        assertEquals(1, released);
+
     }
     @Test void knowledgeConsentUsesOnlyRetrievedExcerptsAndServerCitations() throws Exception {
         configured();KnowledgeManager.Context context=knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(knowledgeReply("先建立前缀数组。"));
@@ -264,7 +280,7 @@ class AiAssistantManagerTest {
         fail(()->manager.chat(prompt("user","怎么学习二分")),502);assertEquals(1,released);
     }
     AiDTO.RecommendationExplanation explanationRequest() {
-        AiDTO.RecommendationExplanation dto=new AiDTO.RecommendationExplanation();dto.setModelFingerprint(confirmedModel);dto.setFilters(new AiDTO.RecommendationFilter());dto.setFingerprint(String.join("",Collections.nCopies(64,"a")));dto.setCandidateIds(Arrays.asList("PROGRAMMING:1","OBJECTIVE:2"));return dto;
+        AiDTO.RecommendationExplanation dto=new AiDTO.RecommendationExplanation();dto.setAllowSelectionBasis(true);dto.setModelFingerprint(confirmedModel);dto.setFilters(new AiDTO.RecommendationFilter());dto.setFingerprint(String.join("",Collections.nCopies(64,"a")));dto.setCandidateIds(Arrays.asList("PROGRAMMING:1","OBJECTIVE:2"));return dto;
     }
     Map<String,Object> recommendationPlan() {
         List<Map<String,Object>> items=new ArrayList<>();

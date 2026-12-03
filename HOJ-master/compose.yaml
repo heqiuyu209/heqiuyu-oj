@@ -38,11 +38,11 @@ services:
       MYSQL_PUBLIC_PORT: "3306"
       MYSQL_DATABASE_NAME: hoj
       MYSQL_USERNAME: root
-      MYSQL_ROOT_PASSWORD: hoj-local-dev
+      MYSQL_ROOT_PASSWORD: &planning_db_password hoj-local-dev
 
       REDIS_HOST: hoj-redis
       REDIS_PORT: "6379"
-      REDIS_PASSWORD: hoj-local-redis
+      REDIS_PASSWORD: &planning_redis_password hoj-local-redis
 
       OPEN_REMOTE_JUDGE: "false"
       HOJ_PERSONAL_REMOTE_ENABLED: "true"
@@ -54,6 +54,31 @@ services:
       - hoj-local-remote-secrets:/hoj/secrets/remote
     ports:
       - "127.0.0.1:6688:6688"
+
+  hoj-planning-worker:
+    image: hoj-backend:local
+    depends_on:
+      hoj-backend:
+        condition: service_started
+      hoj-mysql:
+        condition: service_healthy
+      hoj-redis:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_HOST: hoj-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE_NAME: hoj
+      MYSQL_USERNAME: root
+      MYSQL_ROOT_PASSWORD: *planning_db_password
+      REDIS_HOST: hoj-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: *planning_redis_password
+      HOJ_PROCESS: planning-worker
+      JAVA_TOOL_OPTIONS: "-Xms32m -Xmx160m -XX:ActiveProcessorCount=2"
+    mem_limit: 320m
+    volumes:
+      - hoj-local-ai-secrets:/hoj/secrets/ai:ro
 
   hoj-frontend:
     image: hoj-frontend:local
@@ -89,6 +114,10 @@ services:
       - ./sqlAndsetting/nowcoder-practice-init.sql:/docker-entrypoint-initdb.d/06-nowcoder-practice.sql:ro
       - ./sqlAndsetting/nowcoder-practice.sql:/opt/hoj/nowcoder-practice.sql:ro
       - ./sqlAndsetting/codeforces-sync.sql:/docker-entrypoint-initdb.d/07-codeforces-sync.sql:ro
+      - ./sqlAndsetting/learning-agent.sql:/docker-entrypoint-initdb.d/11-learning-agent.sql:ro
+      - ./sqlAndsetting/learning-account-todos.sql:/docker-entrypoint-initdb.d/12-learning-account-todos.sql:ro
+      - ./sqlAndsetting/learning-chat-plan.sql:/docker-entrypoint-initdb.d/13-learning-chat-plan.sql:ro
+      - ./sqlAndsetting/learning-diagram.sql:/docker-entrypoint-initdb.d/14-learning-diagram.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

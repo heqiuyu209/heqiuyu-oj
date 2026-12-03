@@ -34,7 +34,7 @@
                 >
                   <span>{{ problemData.problem.title }}</span><br />
                   <ProblemMeta :problem="problemData.problem" detail />
-                  <AiProblemHelp v-if="!loading && problemData.problem.id" :reference="{ kind: 'PROGRAMMING', problemId: String(problemID), ...(groupID ? { groupId: Number(groupID) } : {}), ...(contestID ? { contestId: Number(contestID) } : {}) }" :title="problemData.problem.title" />
+                  <AiProblemHelp v-if="!loading && problemData.problem.id" :reference="{ kind: 'PROGRAMMING', problemId: String(problemID), ...(groupID ? { groupId: Number(groupID) } : {}), ...(contestID ? { contestId: Number(contestID) } : {}) }" :title="problemData.problem.title" :read-editor="!groupID && !contestID && problemData.problem.auth === 1 && !problemData.problem.isRemote && !problemData.problem.isGroup ? readProblemEditor : undefined" />
                   <div class="problem-tag">
                     <span v-if="problemData.problem.isFileIO"
                       style="padding-right: 10px">

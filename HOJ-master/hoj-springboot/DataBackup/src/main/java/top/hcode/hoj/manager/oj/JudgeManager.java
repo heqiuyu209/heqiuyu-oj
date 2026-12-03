@@ -428,6 +428,23 @@ public class JudgeManager {
 
     }
 
+    /** Private practice-source projection for the authenticated student's own AI request. */
+    public Judge ownPracticeSubmissionForAi(String uid, Long pid, Long submitId) {
+        if (!SecurityUtils.getSubject().hasRole("root") && !SecurityUtils.getSubject().hasRole("problem_admin")) {
+            try {
+                accessValidator.validateAccess(HOJAccessEnum.HIDE_NON_CONTEST_SUBMISSION_CODE);
+            } catch (AccessException e) {
+                throw new ObjectiveException(403, "站点当前限制查看练习提交的源码");
+            }
+        }
+        QueryWrapper<Judge> query = new QueryWrapper<Judge>()
+                .select("submit_id", "code", "status", "language", "error_message")
+                .eq("uid", uid).eq("pid", pid).eq("cid", 0).isNull("gid").isNull("paper_run_id");
+        if (submitId != null) query.eq("submit_id", submitId);
+        else query.orderByDesc("submit_time", "submit_id");
+        return judgeEntityService.getOne(query.last("LIMIT 1"), false);
+    }
+
     /**
      * @MethodName updateSubmission
      * @Description 修改单个提交详情的分享权限

@@ -1,5 +1,5 @@
 <template>
-  <section v-if="owner" class="saved-training" aria-label="我的训练清单">
+  <section v-if="owner" :id="$route.name === 'UserHome' ? 'saved-training-plans' : null" class="saved-training" aria-label="我的训练清单">
     <header class="saved-training-header">
       <div><h3>我的训练清单</h3><p>把一组题练完，再开始下一组。</p></div>
       <el-button size="small" :loading="loading" :disabled="busy" @click="load">刷新进度</el-button>
@@ -51,10 +51,21 @@ export default {
   },
   watch: {
     identity: { immediate: true, handler() { this.request++; this.items = []; this.total = 0; this.error = ''; this.busy = false; this.loading = false; this.starting = null; this.startIds = {}; this.state = 'ACTIVE'; this.page = 1; if (this.owner) this.load(); } },
-    refresh() { if (this.owner) { this.state = 'ACTIVE'; this.page = 1; this.load(); } },
+    refresh() { this.refreshOwned(this.uid); },
   },
-  beforeDestroy() { this.request++; },
+  mounted() {
+    this.$root.$on('hoj:training-plans-changed',this.refreshOwned);
+    if (this.owner && this.$route.name === 'UserHome' && this.$route.hash === '#saved-training-plans')
+      this.$nextTick(() => this.$el.scrollIntoView({ block: 'start' }));
+  },
+  beforeDestroy() {
+    this.request++;
+    this.$root.$off('hoj:training-plans-changed',this.refreshOwned);
+  },
   methods: {
+    refreshOwned(uid) {
+      if (this.owner && uid === this.uid) { this.state = 'ACTIVE'; this.page = 1; this.load(); }
+    },
     sourceName(source) { return { HOJ: '本站', CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客' }[source] || source; },
     date(value) { return new Date(value).toLocaleDateString('zh-CN'); },
     switchState(state) { if (state !== this.state && !this.busy) { this.state = state; this.page = 1; this.load(); } },

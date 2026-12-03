@@ -3,8 +3,8 @@
     <el-backtop class="site-backtop" :right="24" :bottom="24" aria-label="返回顶部" title="返回顶部"></el-backtop>
     <div v-if="!isAdminView" class="full-height flex-column">
       <NavBar></NavBar>
-      <AiAssistant />
-      <div id="oj-content">
+      <AiAssistant @dock-change="aiDockOpen = $event" />
+      <div id="oj-content" :class="{ 'ai-dock-open': aiDockOpen }">
         <transition name="el-zoom-in-bottom">
           <router-view></router-view>
         </transition>
@@ -148,6 +148,7 @@ export default {
     return {
       brand: BRAND,
       isAdminView: false,
+      aiDockOpen: false,
       showFooter: true,
       languages:[],
     };

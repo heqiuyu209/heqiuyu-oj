@@ -68,17 +68,26 @@ public class ProblemTagCatalog {
     }
 
     public Map<Long, String> publicTagNamesById() {
+        return publicTagNamesById(null);
+    }
+
+    public Map<Long, String> publicTagNamesById(Collection<Long> ids) {
+        if (ids!=null && ids.isEmpty()) return Collections.emptyMap();
+        String subset=ids==null ? "" : " IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")";
+        List<Object> args=new java.util.ArrayList<>();
+        if (ids!=null) { args.addAll(ids); args.addAll(ids); }
         return jdbc.query("SELECT t.id,t.name FROM tag t WHERE t.gid IS NULL"
                         + " AND NOT EXISTS (SELECT 1 FROM problem_tag_redirect r WHERE r.old_tid=t.id)"
+                        + (ids==null?"":" AND t.id"+subset)
                         + " UNION ALL SELECT r.old_tid,t.name FROM problem_tag_redirect r"
-                        + " JOIN tag t ON t.id=r.tag_id WHERE t.gid IS NULL",
+                        + " JOIN tag t ON t.id=r.tag_id WHERE t.gid IS NULL"+(ids==null?"":" AND r.old_tid"+subset),
                 rows -> {
                     Map<Long, String> names = new HashMap<>();
                     while (rows.next()) {
                         names.put(rows.getLong(1), rows.getString(2));
                     }
                     return names;
-                });
+                },args.toArray());
     }
 
     public void addSearchMetadata(List<Tag> tags) {

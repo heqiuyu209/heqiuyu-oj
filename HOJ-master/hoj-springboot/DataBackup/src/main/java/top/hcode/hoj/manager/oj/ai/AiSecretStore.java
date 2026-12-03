@@ -27,6 +27,8 @@ public class AiSecretStore {
         if (mayCreate) Files.createDirectories(folder);
         if (!Files.isDirectory(folder)) throw new IllegalStateException("Missing secret directory");
         Path keyFile = folder.resolve("master.key");
+        // Key publication is an atomic rename. Readers also run with a read-only volume.
+        if (!mayCreate) return readKey(keyFile);
         try (FileChannel channel = FileChannel.open(folder.resolve("master.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              FileLock ignored = channel.lock()) {
             if (!Files.exists(keyFile)) {
@@ -40,10 +42,13 @@ public class AiSecretStore {
                     Files.move(temp, keyFile, StandardCopyOption.ATOMIC_MOVE);
                 } finally { Files.deleteIfExists(temp); }
             }
-            byte[] bytes = Files.readAllBytes(keyFile);
-            if (bytes.length != 16) throw new IllegalStateException("Invalid wrapping key");
-            return bytes;
+            return readKey(keyFile);
         }
+    }
+    private byte[] readKey(Path keyFile) throws java.io.IOException {
+        byte[] bytes=Files.readAllBytes(keyFile);
+        if (bytes.length!=16) throw new IllegalStateException("Invalid wrapping key");
+        return bytes;
     }
     private byte[] context(String uid, String endpoint, String model) {
         return (uid + "\n" + endpoint + "\n" + model).getBytes(StandardCharsets.UTF_8);

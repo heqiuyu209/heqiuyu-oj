@@ -389,7 +389,18 @@ public class KnowledgeManager {
             }
             if(hit.getStartMs()!=null){item.put("startMs",hit.getStartMs());item.put("endMs",hit.getEndMs());item.put("url",item.get("url")+"&t="+java.math.BigDecimal.valueOf(hit.getStartMs(),3).stripTrailingZeros().toPlainString());}
         }
-        Map<String,Object> result=new LinkedHashMap<>();result.put("items",items);result.put("modelUsed",false);result.put("content",null);return result;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("modelUsed", false);
+        result.put("content", null);
+        StringBuilder evidence = new StringBuilder(RagServiceClient.hash(context.query));
+        for (KnowledgeDTO.Hit hit : context.hits) {
+            evidence.append('\n').append(hit.getDocumentId()).append(':').append(hit.getVersion())
+                    .append(':').append(hit.getContentHash()).append(':').append(hit.getChunkId())
+                    .append(':').append(RagServiceClient.hash(hit.getExcerpt()));
+        }
+        result.put("evidenceFingerprint", RagServiceClient.hash(evidence.toString()));
+        return result;
     }
     public Map<String,Object> read(String id,Integer version) {
         String uid=uid();access.requireChat(uid);Map<String,Object> doc=document(id,false);active(doc);

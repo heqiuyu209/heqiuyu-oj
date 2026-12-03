@@ -16,6 +16,7 @@ import javax.servlet.http.HttpServletResponse;
 @RequestMapping("/api/ai")
 public class AiAssistantController {
     @Autowired private AiAssistantManager manager;
+    @Autowired private top.hcode.hoj.manager.oj.ai.AiConversationHistory history;
     @ModelAttribute public void noCache(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
     private CommonResult<Map<String, Object>> execute(Supplier<Map<String, Object>> action) {
         try { return CommonResult.successResponse(action.get()); }
@@ -28,7 +29,11 @@ public class AiAssistantController {
     @DeleteMapping("/settings") @RequiresAuthentication
     public CommonResult<Map<String, Object>> remove() { return execute(manager::remove); }
     @PostMapping("/chat") @RequiresAuthentication @RequiresPermissions("submit")
-    public CommonResult<Map<String, Object>> chat(@RequestBody AiDTO.Chat dto) { return execute(() -> manager.chat(dto)); }
+    public CommonResult<Map<String, Object>> chat(@RequestBody AiDTO.Chat dto) { return execute(() -> history.chat(dto)); }
+    @DeleteMapping("/chat/history/{token}") @RequiresAuthentication @RequiresPermissions("submit")
+    public CommonResult<Map<String,Object>> forgetHistory(@PathVariable String token) {
+        return execute(()->{ history.forget(top.hcode.hoj.utils.ShiroUtils.getProfile().getUid(),token); return java.util.Collections.emptyMap(); });
+    }
     @PostMapping("/problem-context") @RequiresAuthentication @RequiresPermissions("submit")
     public CommonResult<Map<String,Object>> problemContext(@RequestBody AiDTO.ProblemReference dto) { return execute(() -> manager.problemContext(dto)); }
     @GetMapping("/recommendations") @RequiresAuthentication @RequiresPermissions("submit")

@@ -21,6 +21,10 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 @EnableTransactionManagement
 public class DataBackupApplication {
     public static void main(String[] args) {
+        if ("planning-worker".equals(System.getenv("HOJ_PROCESS"))) {
+            top.hcode.learningworker.PlanningWorkerMain.start();
+            return;
+        }
         SpringApplication.run(DataBackupApplication.class,args);
     }
 }

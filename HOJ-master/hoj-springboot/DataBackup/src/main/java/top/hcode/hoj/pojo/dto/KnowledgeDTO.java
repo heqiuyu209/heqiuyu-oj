@@ -34,6 +34,7 @@ public final class KnowledgeDTO {
         private Search search;
         private boolean allowModelExcerpts;
         private String modelFingerprint;
+        private String evidenceFingerprint;
     }
     @Getter @Setter public static class VersionRef {
         private String documentId;

@@ -7,6 +7,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.ai.AiAccessGuard;
@@ -92,22 +94,60 @@ public class LearningTrainingPlanManager {
         Map<String,Object> previous = oldRequest(uid, dto.getRequestId(), command, false);
         if (previous != null) return requestResult(uid, previous);
         Map<String,Object> verified = recommendations.verify(uid, selection);
-        Map<String,Object> saved = new LinkedHashMap<>(); saved.put("filters", verified.get("filters")); saved.put("basis", verified.get("basis")); saved.put("items", verified.get("items"));
-        saved.put("recommendationVersion", verified.get("version")); saved.put("fingerprint", verified.get("fingerprint"));
-        List<Map<String,Object>> items = (List<Map<String,Object>>) saved.get("items");
-        if (items == null || items.isEmpty() || items.size() > 6) throw new ObjectiveException(400, "本次没有可保存的推荐题目");
-        String body = write(saved); if (body.getBytes(StandardCharsets.UTF_8).length > 65536) throw new ObjectiveException(400, "推荐清单过大，请刷新后重试");
+        String body = savedSnapshot(verified,(List<Map<String,Object>>)verified.get("items"));
         Map<String,Object> created = tx(() -> {
             lockUser(uid); Map<String,Object> old = oldRequest(uid, dto.getRequestId(), command, false); if (old != null) return old;
-            List<Map<String,Object>> rows = live(uid);
-            if (rows.size() >= 200 || rows.stream().filter(row -> "ACTIVE".equals(row.get("state"))).count() >= 20)
-                throw new ObjectiveException(409, "最多保留 20 份进行中、200 份未删除清单，请先归档或删除旧清单");
-            String id = UUID.randomUUID().toString().replace("-", ""); Timestamp time = new Timestamp(now());
-            jdbc.update("INSERT INTO learning_training_plan(id,uid,request_id,request_hash,name,state,snapshot_json,revision,created_at,updated_at) VALUES(?,?,?,?,?,'ACTIVE',?,1,?,?)",
-                        id, uid, dto.getRequestId(), command, title, body, time, time);
-            Map<String,Object> result = new LinkedHashMap<>(); result.put("id", id); result.put("state", "ACTIVE"); return result;
+            return insert(uid,dto.getRequestId(),command,title,body);
         });
         return requestResult(uid, created);
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    @SuppressWarnings("unchecked")
+    public Map<String,Object> createFromAgent(String uid,String run,String title,String group,boolean external,
+                                             String fingerprint,List<String> ids) {
+        access.requirePlanning(uid);
+        id(run);
+        String checkedName=name(title);
+        String nonce="agent_"+run, command=hash(Arrays.asList(checkedName,group,external,fingerprint,ids));
+        lockUser(uid);
+        Map<String,Object> previous=oldRequest(uid,nonce,command,false);
+        if (previous!=null) return previous;
+        Map<String,Object> verified=recommendations.agentPool(uid,group,external);
+        if (!Objects.equals(fingerprint,verified.get("fingerprint")))
+            throw new ObjectiveException(409,"候选题或练习记录已更新，请重新生成训练清单。");
+        Map<String,Map<String,Object>> choices=new HashMap<>();
+        for (Map<String,Object> item : (List<Map<String,Object>>)verified.get("items")) choices.put((String)item.get("id"),item);
+        List<Map<String,Object>> items=new ArrayList<>();
+        for (String selected : ids) {
+            Map<String,Object> item=choices.remove(selected);
+            if (item==null) throw new ObjectiveException(422,"训练清单包含无效或重复的候选题。");
+            items.add(item);
+        }
+        return insert(uid,nonce,command,checkedName,savedSnapshot(verified,items));
+    }
+
+    private String savedSnapshot(Map<String,Object> verified,List<Map<String,Object>> items) {
+        if (items==null || items.isEmpty() || items.size()>6) throw new ObjectiveException(400,"本次没有可保存的推荐题目");
+        Map<String,Object> saved=new LinkedHashMap<>();
+        saved.put("filters",verified.get("filters")); saved.put("basis",verified.get("basis")); saved.put("items",items);
+        saved.put("recommendationVersion",verified.get("version")); saved.put("fingerprint",verified.get("fingerprint"));
+        String body=write(saved);
+        if (body.getBytes(StandardCharsets.UTF_8).length>65536) throw new ObjectiveException(400,"推荐清单过大，请刷新后重试");
+        return body;
+    }
+
+    private Map<String,Object> insert(String uid,String nonce,String command,String title,String body) {
+        List<Map<String,Object>> rows=live(uid);
+        if (rows.size()>=200 || rows.stream().filter(row->"ACTIVE".equals(row.get("state"))).count()>=20)
+            throw new ObjectiveException(409,"最多保留 20 份进行中、200 份未删除清单，请先归档或删除旧清单");
+        String id=UUID.randomUUID().toString().replace("-","");
+        Timestamp time=new Timestamp(now());
+        jdbc.update("INSERT INTO learning_training_plan(id,uid,request_id,request_hash,name,state,snapshot_json,revision,created_at,updated_at) VALUES(?,?,?,?,?,'ACTIVE',?,1,?,?)",
+                id,uid,nonce,command,title,body,time,time);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("id",id); result.put("state","ACTIVE");
+        return result;
     }
     private Map<String,Object> requestResult(String uid, Map<String,Object> row) {
         access.requireChat(uid); // Fresh check outside the write transaction.
@@ -147,13 +187,26 @@ public class LearningTrainingPlanManager {
         if (rows.isEmpty()) return Collections.emptyList();
         List<Map<String,Object>> snapshots = rows.stream().map(this::snapshot).collect(Collectors.toList());
         Set<String> ids = new LinkedHashSet<>(); for (Map<String,Object> saved : snapshots) for (Map<String,Object> item : (List<Map<String,Object>>) saved.get("items")) ids.add((String) item.get("id"));
-        Map<String,LearningCandidateStore.Candidate> visible = candidates.find(uid, ids);
-        Set<String> tried = candidates.attempted(uid), solved = candidates.solved(uid), keys = new HashSet<>(tried); keys.addAll(solved); visible.values().forEach(candidate -> keys.add(candidate.key));
-        Map<String,String> identities = candidates.identities(keys);
+        Map<String,LearningCandidateStore.Candidate> visible = new HashMap<>();
+        List<String> requested = new ArrayList<>(ids);
+        for(int start=0;start<requested.size();start+=120)
+            visible.putAll(candidates.find(uid,new LinkedHashSet<>(requested.subList(start,Math.min(start+120,requested.size())))));
+        boolean legacy=snapshots.stream().anyMatch(saved->!"SCHEDULE".equals(saved.get("type")));
+        Set<String> tried = legacy?candidates.attempted(uid):Collections.emptySet(), solved = legacy?candidates.solved(uid):Collections.emptySet(), keys = new HashSet<>(tried); keys.addAll(solved); visible.values().forEach(candidate -> keys.add(candidate.key));
+        Map<String,String> identities = legacy?candidates.identities(keys):Collections.emptyMap();
         Set<String> triedIds = tried.stream().map(identities::get).filter(Objects::nonNull).collect(Collectors.toSet()), solvedIds = solved.stream().map(identities::get).filter(Objects::nonNull).collect(Collectors.toSet());
         List<Map<String,Object>> result = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             Map<String,Object> row = rows.get(i), saved = snapshots.get(i), view = new LinkedHashMap<>();
+            boolean scheduled="SCHEDULE".equals(saved.get("type"));
+            Map<String,String> progress=new HashMap<>();
+            if(scheduled) {
+                for(Map<String,Object> state:jdbc.queryForList("SELECT t.problem_id,MAX(CASE WHEN j.status=0 THEN 2 WHEN j.status IS NOT NULL THEN 1 ELSE 0 END) AS progress FROM learning_account_task t LEFT JOIN judge j ON j.uid=? AND j.pid=t.problem_id AND j.cid=0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND COALESCE(j.judger,'')<>'CodeforcesSync' AND j.status IN(-3,-2,-1,0,1,2,3,8) AND j.submit_time>=FROM_UNIXTIME(t.assigned_ms/1000.0) WHERE t.uid=? AND t.plan_id=? AND t.problem_id IS NOT NULL GROUP BY t.problem_id",uid,uid,row.get("id"))){
+                    long value=number(state.get("progress"));
+                    progress.put("PROGRAMMING:"+state.get("problem_id"),value==2?"SOLVED":value==1?"ATTEMPTED":"NO_RECORD");
+                }
+                view.put("schedule",true);
+            }
             for (String field : Arrays.asList("id", "name", "state", "revision")) view.put(field, row.get(field));
             view.put("createdAt", ((java.util.Date) row.get("created_at")).getTime()); view.put("updatedAt", ((java.util.Date) row.get("updated_at")).getTime());
             view.put("filters", saved.get("filters")); view.put("savedBasis", saved.get("basis")); view.put("progressAsOf", now());
@@ -164,7 +217,7 @@ public class LearningTrainingPlanManager {
                 else {
                     item.put("title", c.title); item.put("displayId", c.displayId); item.put("kind", c.kind); item.put("source", c.source); item.put("url", c.url); item.put("questionId", c.questionId); item.put("rating", c.rating);
                     item.put("savedReasons", original.get("reasons")); String identity = identities.get(c.key);
-                    item.put("status", solvedIds.contains(identity) ? "SOLVED" : triedIds.contains(identity) ? "ATTEMPTED" : "NO_RECORD");
+                    item.put("status", scheduled ? progress.getOrDefault(itemId,"NO_RECORD") : solvedIds.contains(identity) ? "SOLVED" : triedIds.contains(identity) ? "ATTEMPTED" : "NO_RECORD");
                 }
                 items.add(item);
             }

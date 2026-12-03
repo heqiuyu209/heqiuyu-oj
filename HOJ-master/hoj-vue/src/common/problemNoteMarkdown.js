@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { noteDiagramReferences } from './noteDiagrams';
 
 function singleLine(value) {
   return String(value || '').replace(/\s+/g, ' ').trim().replace(/[\\`*_{}\[\]()<>#!|]/g, '\\$&');
@@ -71,7 +72,24 @@ function codeLanguage(language) {
   return /^(?:java|c|go|rust|kotlin|pascal|ruby|typescript|csharp)$/i.test(language) ? language.toLowerCase() : '';
 }
 
-export function problemNoteMarkdown({ problem, problemId, url, sections, code, language, notes }) {
+function expandNoteDiagrams(markdown, diagrams) {
+  const graphs = new Map(diagrams.map(graph => [graph.id, graph]));
+  const references = new Map(noteDiagramReferences(markdown).map(reference => [reference.line, reference.id]));
+  return markdown.split('\n').map((line, index) => {
+    if (!references.has(index)) return line;
+    const graph = graphs.get(references.get(index));
+    if (!graph) return '（知识图不可用）';
+    const names = new Map(graph.nodes.map(node => [node.id, singleLine(node.label)]));
+    const relationships = graph.edges.map(edge => {
+      const relation = edge.label ? '（' + singleLine(edge.label) + '）' : '';
+      return '- ' + names.get(edge.from) + ' → ' + names.get(edge.to) + relation;
+    });
+    const details = relationships.length ? relationships : Array.from(names.values(), name => '- ' + name);
+    return ['**' + singleLine(graph.title) + '**', '', ...details].join('\n');
+  }).join('\n');
+}
+
+export function problemNoteMarkdown({ problem, problemId, url, sections, code, language, notes = '', diagrams = [] }) {
   const blocks = [
     '# ' + singleLine(problem.title),
     '- 题号：' + singleLine(problemId) + '\n- 链接：[打开题目](<' + url + '>)',
@@ -82,7 +100,7 @@ export function problemNoteMarkdown({ problem, problemId, url, sections, code, l
   if (sections.includes('code')) {
     blocks.push('## 代码\n\n' + fenced(code, codeLanguage(language || '')));
   }
-  if (sections.includes('notes')) blocks.push('## 笔记\n\n' + notes);
+  if (sections.includes('notes')) blocks.push('## 笔记\n\n' + expandNoteDiagrams(notes, diagrams));
   return blocks.join('\n\n') + '\n';
 }
 

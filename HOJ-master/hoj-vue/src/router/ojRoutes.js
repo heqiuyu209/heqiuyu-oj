@@ -45,6 +45,7 @@ import GroupRank from '@/views/oj/group/children/GroupRank.vue'
 import NotFound from "@/views/404.vue"
 
 const ojRoutes = [
+  { path: '/learning/planner', redirect: '/problem' },
   { path: '/knowledge', name: 'Knowledge', component: () => import('@/views/oj/knowledge/Knowledge'), meta: { title: 'Knowledge', requireAuth: true } },
   { path: '/knowledge/:documentID', name: 'KnowledgeDocument', component: () => import('@/views/oj/knowledge/KnowledgeDocument'), meta: { title: 'Knowledge', requireAuth: true } },
   { path: '/papers', name: 'PaperList', component: () => import('@/views/oj/problem/PaperList'), meta: { title: 'Paper Practice', requireAuth: true } },

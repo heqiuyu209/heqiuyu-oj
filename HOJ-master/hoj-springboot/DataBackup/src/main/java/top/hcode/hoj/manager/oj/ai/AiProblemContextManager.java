@@ -7,6 +7,7 @@ import top.hcode.hoj.common.exception.*;
 import top.hcode.hoj.manager.oj.*;
 import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.pojo.entity.problem.Problem;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.vo.ProblemInfoVO;
 import java.security.MessageDigest;
 import java.util.*;
@@ -25,7 +26,14 @@ public class AiProblemContextManager {
         public final AiDTO.ProblemReference reference;
         public final Map<String,Object> material;
         public final String fingerprint;
-        private Context(AiDTO.ProblemReference reference, Map<String,Object> material, String fingerprint) { this.reference=reference;this.material=material;this.fingerprint=fingerprint; }
+        final Long problemId;
+        final List<String> tags;
+        final boolean teaching;
+        private Context(AiDTO.ProblemReference reference, Map<String,Object> material, String fingerprint,
+                        Long problemId, List<String> tags, boolean teaching) {
+            this.reference=reference;this.material=material;this.fingerprint=fingerprint;
+            this.problemId=problemId;this.tags=tags;this.teaching=teaching;
+        }
         public Map<String,Object> view() { Map<String,Object> result=new LinkedHashMap<>();result.put("reference",reference);result.put("material",material);result.put("fingerprint",fingerprint);return result; }
     }
     private void require(boolean condition) { if(!condition)throw new ObjectiveException(400,"题目上下文标识无效，请重新选择题目"); }
@@ -37,9 +45,18 @@ public class AiProblemContextManager {
         target.put(key,content);
     }
     public Context read(String uid,AiDTO.ProblemReference supplied) {
+        return read(uid, supplied, false);
+    }
+    Context teaching(String uid, AiDTO.ProblemReference supplied) {
+        require(supplied != null && "PROGRAMMING".equals(supplied.getKind())
+                && supplied.getContestId() == null && supplied.getGroupId() == null);
+        return read(uid, supplied, true);
+    }
+    private Context read(String uid,AiDTO.ProblemReference supplied, boolean teaching) {
         access.requireChat(uid);require(supplied!=null);
         AiDTO.ProblemReference ref=new AiDTO.ProblemReference();ref.setKind(supplied.getKind());
         Map<String,Object> material=new LinkedHashMap<>();Long originProblemId=null;
+        List<String> tags = new ArrayList<>();
         try {
             if("PROGRAMMING".equals(ref.getKind())) {
                 require(supplied.getProblemId()!=null&&!supplied.getProblemId().trim().isEmpty()&&supplied.getProblemId().length()<=100&&supplied.getProblemId().indexOf('\0')<0);
@@ -48,9 +65,18 @@ public class AiProblemContextManager {
                 ref.setProblemId(supplied.getProblemId());ref.setGroupId(supplied.getGroupId());ref.setContestId(supplied.getContestId());
                 ProblemInfoVO view=ref.getContestId()==null?problems.getProblemInfo(ref.getProblemId(),ref.getGroupId()):contests.getContestProblemDetails(ref.getContestId(),ref.getProblemId(),true);
                 Problem p=view.getProblem();if(p.getId()==null)throw new ObjectiveException(503,"题目标识暂不可用");
+                if (teaching && (!Integer.valueOf(1).equals(p.getAuth()) || Boolean.TRUE.equals(p.getIsRemote())
+                        || Boolean.TRUE.equals(p.getIsGroup()) || p.getGid() != null)) {
+                    throw new ObjectiveException(403, "题目辅导适用于本校公开练习题");
+                }
+                if (teaching && view.getTags() != null) {
+                    for (Tag tag : view.getTags()) if (tag.getName() != null) tags.add(tag.getName());
+                    Collections.sort(tags);
+                    tags = Collections.unmodifiableList(tags);
+                }
                 originProblemId=p.getId();
-                material.put("questionType","PROGRAMMING");put(material,"title",p.getTitle());put(material,"source",p.getSource());put(material,"displayId",ref.getProblemId());
-                put(material,"stem",p.getDescription());put(material,"input",p.getInput());put(material,"output",p.getOutput());put(material,"examples",p.getExamples());
+                material.put("questionType","PROGRAMMING");material.put("title",text(p.getTitle()));material.put("source",text(p.getSource()));material.put("displayId",ref.getProblemId());
+                material.put("stem",text(p.getDescription()));material.put("input",text(p.getInput()));material.put("output",text(p.getOutput()));material.put("examples",text(p.getExamples()));
                 material.put("timeLimitMs",p.getTimeLimit());material.put("memoryLimitMiB",p.getMemoryLimit());
             } else {
                 require(Arrays.asList("OBJECTIVE_RUN","PAPER_RUN").contains(ref.getKind()));require(positive(supplied.getRunId()));
@@ -82,9 +108,9 @@ public class AiProblemContextManager {
         catch(StatusFailException e) { throw new ObjectiveException(403,"当前无法访问该题目"); }
         try {
             byte[] body=json.writeValueAsBytes(Arrays.asList(ref,material,originProblemId));
-            if(body.length>65536||json.writeValueAsString(material).length()>24000)throw new ObjectiveException(400,"题面过长，请取消附带题面，摘取需要讨论的部分后提问");
+            if(!teaching&&(body.length>65536||json.writeValueAsString(material).length()>24000))throw new ObjectiveException(400,"题面过长，请取消附带题面，摘取需要讨论的部分后提问");
             byte[] digest=MessageDigest.getInstance("SHA-256").digest(body);StringBuilder hex=new StringBuilder();for(byte value:digest)hex.append(String.format("%02x",value&255));
-            access.requireChat(uid);return new Context(ref,material,hex.toString());
+            access.requireChat(uid);return new Context(ref,material,hex.toString(),originProblemId,tags,teaching);
         } catch(ObjectiveException e) { throw e; } catch(Exception e) { throw new ObjectiveException(503,"题面上下文暂不可用"); }
     }
     public Context confirmed(String uid,AiDTO.ProblemContext dto) {
@@ -94,6 +120,7 @@ public class AiProblemContextManager {
         return context;
     }
     public void verify(String uid,Context context) {
-        if(!context.fingerprint.equals(read(uid,context.reference).fingerprint))throw new ObjectiveException(409,"题面或访问权限已变化，请刷新题面预览后重新提问");
+        Context current = read(uid, context.reference, context.teaching);
+        if(!context.fingerprint.equals(current.fingerprint) || !context.tags.equals(current.tags))throw new ObjectiveException(409,"题面或访问权限已变化，请刷新题面预览后重新提问");
     }
 }

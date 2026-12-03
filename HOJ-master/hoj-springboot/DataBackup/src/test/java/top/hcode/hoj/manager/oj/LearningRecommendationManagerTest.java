@@ -99,6 +99,17 @@ class LearningRecommendationManagerTest {
         assertNotEquals(previous.get("fingerprint"), current.get("fingerprint"));
         assertThrows(ObjectiveException.class, () -> manager.verify("alice", explanation));
     }
+    @Test @SuppressWarnings("unchecked") void localPlanningKeepsTheSameRankingWhenExternalEvidenceChanges() {
+        LearningProfileManager local=mock(LearningProfileManager.class);ReflectionTestUtils.setField(manager,"localProfiles",local);
+        Map<String,Object> localProjection=new LinkedHashMap<>(((List<Map<String,Object>>)profile.get("sources")).get(0));
+        localProjection.put("axes",((Map<String,Object>)profile.get("combined")).get("axes"));
+        when(local.profile("alice")).thenReturn(localProjection);
+        when(store.planningCandidates("alice",null)).thenReturn(pool);when(store.attemptedLocally("alice")).thenReturn(attempted);
+        candidate("PROGRAMMING:1","hoj:1",800,"PROGRAMMING","math");
+        Map<String,Object> first=manager.schedule("alice","",1);assertEquals(1,items(first).size());
+        reference("CODEFORCES",2800);((Map<String,Object>)profile.get("combined")).put("syncState","RUNNING");
+        assertEquals(first,manager.schedule("alice","",1));verifyNoInteractions(evidence);verify(store,never()).attempted("alice");
+    }
     @Test @SuppressWarnings("unchecked") void crossPlatformCoverageRefreshInvalidatesLocalAndOtherSourceRecommendations() {
         Map<String, Object> coverage = (Map<String, Object>) profile.get("combined");
         for (String source : Arrays.asList("HOJ", "CODEFORCES")) {

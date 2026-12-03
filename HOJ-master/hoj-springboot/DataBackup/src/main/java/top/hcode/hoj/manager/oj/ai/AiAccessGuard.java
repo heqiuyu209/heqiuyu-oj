@@ -19,6 +19,7 @@ public class AiAccessGuard {
             throw new ObjectiveException(403, "当前账号无法使用 AI 助教");
     }
     public boolean contestBlocked(String uid) {
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1", Boolean.class))) return true;
         Timestamp time = new Timestamp(now());
         // Membership comes from persisted server-side activity, never a browser contestId or role exemption.
         // Hiding a contest leaves the competition clock and restrictions for existing participants in effect.
@@ -41,15 +42,43 @@ public class AiAccessGuard {
         requireActiveUser(uid);
         if (contestBlocked(uid)) throw new ObjectiveException(403, "你正在参赛，所有 AI 助教入口暂时停用，比赛结束后恢复");
     }
+    void fenceContestMode() {
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1 FOR SHARE", Boolean.class)))
+            throw new ObjectiveException(403,"本站当前暂停 AI 助教");
+    }
+    @org.springframework.transaction.annotation.Transactional
     public void acquire(String uid, String requestId) {
+        acquireUntil(uid, requestId, now() + 70_000L);
+        providerSlot(uid, requestId, now()+70_000L);
+    }
+    @org.springframework.beans.factory.annotation.Value("${hoj.ai.tutoring.concurrent:12}") private int providerLimit;
+    public void providerSlot(String uid,String id,long deadline) {
+        String script="redis.call('zremrangebyscore',KEYS[1],'-inf',ARGV[1]);if redis.call('zcard',KEYS[1])>=tonumber(ARGV[2]) then return 0 end;redis.call('zadd',KEYS[1],ARGV[3],ARGV[4]);redis.call('expire',KEYS[1],180);return 1";
+        Long accepted=redis.execute(new DefaultRedisScript<>(script,Long.class),Collections.singletonList("ai:provider-slots"),
+                Long.toString(now()),Integer.toString(providerLimit),Long.toString(deadline),uid+":"+id);
+        if (!Long.valueOf(1).equals(accepted)) throw new ObjectiveException(429,"模型并发已满，可改用规则表单");
+    }
+    @org.springframework.transaction.annotation.Transactional
+    public void acquireUntil(String uid, String requestId, long deadline) {
+        int won = jdbc.update("INSERT IGNORE INTO ai_activity(uid,owner_token,deadline_ms) VALUES(?,?,?)", uid, requestId, deadline);
+        if (won == 0) won = jdbc.update("UPDATE ai_activity SET owner_token=?,deadline_ms=? WHERE uid=? AND deadline_ms<=?", requestId, deadline, uid, now());
+        if (won != 1) throw new ObjectiveException(429, "请等待当前任务结束");
         try {
-            String script = "if redis.call('exists',KEYS[1])==1 then return 0 end "
-                    + "local n=redis.call('incr',KEYS[2]);if n==1 then redis.call('expire',KEYS[2],60) end "
-                    + "if n>6 then return -1 end redis.call('set',KEYS[1],ARGV[1],'EX',90);return 1";
-            Long result = redis.execute(new DefaultRedisScript<>(script, Long.class), java.util.Arrays.asList("ai:active:" + uid, "ai:minute:" + uid), requestId);
+            String script = "local n=redis.call('incr',KEYS[2]);if n==1 then redis.call('expire',KEYS[2],60) end "
+                    + "if n>6 then return -1 end redis.call('psetex',KEYS[1],ARGV[2],ARGV[1]);return 1";
+            Long result = redis.execute(new DefaultRedisScript<>(script, Long.class), java.util.Arrays.asList("ai:active:" + uid, "ai:minute:" + uid), requestId, Long.toString(Math.max(1,deadline-now())));
             if (result == null || result != 1L) throw new ObjectiveException(429, "请等待当前回复完成，每分钟最多发送 6 次");
         } catch (ObjectiveException e) { throw e; }
         catch (Exception e) { throw new ObjectiveException(503, "AI 请求控制暂不可用，请稍后重试"); }
+    }
+    public void adjustDeadline(String uid, String token, long deadline) {
+        if (jdbc.update("UPDATE ai_activity SET deadline_ms=? WHERE uid=? AND owner_token=? AND deadline_ms>?", deadline, uid, token, now()) != 1)
+            throw new ObjectiveException(409, "当前任务已过期");
+    }
+    public void requirePlanning(String uid) {
+        requireChat(uid);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM user_role ur JOIN role_auth ra ON ra.role_id=ur.role_id JOIN auth a ON a.id=ra.auth_id WHERE ur.uid=? AND a.permission IN ('submit','*')", Integer.class, uid) == 0)
+            throw new ObjectiveException(403, "当前用户无法使用训练规划");
     }
     public void allowRecommendationRead(String uid) {
         requireChat(uid);
@@ -68,7 +97,9 @@ public class AiAccessGuard {
         catch (Exception e) { throw new ObjectiveException(503, "知识库请求控制暂不可用，请稍后重试"); }
     }
     public void release(String uid, String requestId) {
+        jdbc.update("DELETE FROM ai_activity WHERE uid=? AND owner_token=?", uid, requestId);
         try {
+            redis.opsForZSet().remove("ai:provider-slots",uid+":"+requestId);
             redis.execute(new DefaultRedisScript<>("if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end", Long.class), Collections.singletonList("ai:active:" + uid), requestId);
         } catch (Exception ignored) { /* The lock also expires; never log request bodies or keys. */ }
     }

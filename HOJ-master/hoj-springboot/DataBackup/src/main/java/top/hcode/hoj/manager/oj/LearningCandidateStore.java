@@ -14,6 +14,12 @@ import java.util.function.Consumer;
 @Component
 public class LearningCandidateStore {
     private static final int CANDIDATE_BATCH_SIZE = 400;
+    static final String PUBLIC_PROGRAMS = "SELECT p.id,p.problem_id,p.title,p.rating,p.is_remote FROM problem p JOIN user_info u ON u.uuid=?"
+            + " WHERE p.auth=1 AND (p.is_group=0 OR p.is_group IS NULL) AND p.gid IS NULL AND (p.author IS NULL OR p.author<>u.username)";
+    static final String UNRESERVED = " AND NOT EXISTS (SELECT 1 FROM learning_reserved_problem r WHERE r.pid=p.id)";
+    static final String PROGRAM_TAGS = "SELECT pt.pid,t.name FROM problem_tag pt JOIN tag t ON t.id=pt.tid WHERE t.gid IS NULL AND pt.pid IN ";
+    static final String PUBLIC_OBJECTIVES = "SELECT id,title,JSON_EXTRACT(content_json,'$.tagIds') AS tag_ids,"
+            + "JSON_EXTRACT(content_json,'$.rating') AS task_rating FROM objective_question WHERE published=1 AND practice_enabled=1 AND created_by<>?";
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
@@ -28,15 +34,15 @@ public class LearningCandidateStore {
     }
     private long number(Object value) { return ((Number) value).longValue(); }
     private boolean flag(Object value) { return Boolean.TRUE.equals(value) || value instanceof Number && number(value) != 0; }
-    private Integer rating(Object value) { return value instanceof Number && number(value) >= 0 ? ((Number) value).intValue() : null; }
-    private Integer objectiveRating(Object value) {
+    static Integer rating(Object value) { return value instanceof Number && ((Number)value).longValue() >= 0 ? ((Number) value).intValue() : null; }
+    static Integer objectiveRating(Object value,ObjectMapper json) {
         if (value == null) return null;
         try {
             JsonNode stored = json.readTree(text(value));
             return stored.isIntegralNumber() && stored.canConvertToInt() && stored.intValue() >= 0 && stored.intValue() <= 5000 ? stored.intValue() : null;
         } catch (Exception e) { throw new IllegalStateException("客观题评级数据无效", e); }
     }
-    private String text(Object value) { return value instanceof byte[] ? new String((byte[]) value, StandardCharsets.UTF_8) : value.toString(); }
+    static String text(Object value) { return value instanceof byte[] ? new String((byte[]) value, StandardCharsets.UTF_8) : value.toString(); }
     private Set<String> groups(Object value) {
         Set<String> groups = new HashSet<>();
         try {
@@ -51,7 +57,10 @@ public class LearningCandidateStore {
         catch (java.io.UnsupportedEncodingException e) { throw new IllegalStateException(e); }
     }
     public List<Candidate> pool(String uid, String source) {
-        return load(uid, source, null);
+        return load(uid, source, null, false);
+    }
+    public List<Candidate> planningCandidates(String uid, Collection<String> ids) {
+        return load(uid, "HOJ", ids, true);
     }
     private String selection(String column, Collection<?> values, List<Object> args) {
         if (values == null) return "";
@@ -81,17 +90,16 @@ public class LearningCandidateStore {
             bySource.computeIfAbsent(source, ignored -> new ArrayList<>()).add(id);
         }
         Map<String, Candidate> result = new LinkedHashMap<>();
-        bySource.forEach((source, selected) -> load(uid, source, selected).forEach(candidate -> result.put(candidate.id, candidate)));
+        bySource.forEach((source, selected) -> load(uid, source, selected, false).forEach(candidate -> result.put(candidate.id, candidate)));
         return result;
     }
-    private List<Candidate> load(String uid, String source, Collection<String> selected) {
+    private List<Candidate> load(String uid, String source, Collection<String> selected, boolean schedule) {
         List<Candidate> result = new ArrayList<>();
         if ("HOJ".equals(source)) {
             List<Object> programArgs = new ArrayList<>(Collections.singletonList(uid));
             String programSelection = selection("p.id", localIds(selected, "PROGRAMMING"), programArgs);
-            String programsQuery = "SELECT p.id,p.problem_id,p.title,p.rating,p.is_remote FROM problem p JOIN user_info u ON u.uuid=?"
-                    + " WHERE p.auth=1 AND (p.is_group=0 OR p.is_group IS NULL) AND p.gid IS NULL AND (p.author IS NULL OR p.author<>u.username)"
-                    + programSelection;
+            if (schedule) programSelection += UNRESERVED;
+            String programsQuery = PUBLIC_PROGRAMS + programSelection;
             scanByKey(programsQuery, "p.id", "id", programArgs, rows -> {
                 Map<Long, Candidate> programs = new LinkedHashMap<>();
                 for (Map<String, Object> row : rows) {
@@ -109,7 +117,7 @@ public class LearningCandidateStore {
                 }
                 String placeholders = String.join(",", Collections.nCopies(programs.size(), "?"));
                 for (Map<String, Object> row : jdbc.queryForList(
-                        "SELECT pt.pid,t.name FROM problem_tag pt JOIN tag t ON t.id=pt.tid WHERE t.gid IS NULL AND pt.pid IN (" + placeholders + ")",
+                        PROGRAM_TAGS + "(" + placeholders + ")",
                         programs.keySet().toArray())) {
                     AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name"));
                     if (topic != null) {
@@ -119,6 +127,7 @@ public class LearningCandidateStore {
                 result.addAll(programs.values());
             });
 
+            if (schedule) return result;
             Map<Long, String> tags = new HashMap<>();
             problemTagCatalog.publicTagNamesById().forEach((id, name) -> {
                 AlgorithmCatalog.Topic topic = catalog.topicForTag(name);
@@ -128,9 +137,7 @@ public class LearningCandidateStore {
             });
             List<Object> objectiveArgs = new ArrayList<>(Collections.singletonList(uid));
             String objectiveSelection = selection("id", localIds(selected, "OBJECTIVE"), objectiveArgs);
-            String objectivesQuery = "SELECT id,title,JSON_EXTRACT(content_json,'$.tagIds') AS tag_ids,"
-                    + "JSON_EXTRACT(content_json,'$.rating') AS task_rating FROM objective_question"
-                    + " WHERE published=1 AND practice_enabled=1 AND created_by<>?" + objectiveSelection;
+            String objectivesQuery = PUBLIC_OBJECTIVES + objectiveSelection;
             scanByKey(objectivesQuery, "id", "id", objectiveArgs, rows -> {
                 for (Map<String, Object> row : rows) {
                     Candidate candidate = new Candidate();
@@ -142,7 +149,7 @@ public class LearningCandidateStore {
                     candidate.title = (String) row.get("title");
                     candidate.displayId = "Q" + candidate.questionId;
                     candidate.url = "/objective";
-                    candidate.rating = objectiveRating(row.get("task_rating"));
+                    candidate.rating = objectiveRating(row.get("task_rating"),json);
                     try {
                         JsonNode values = row.get("tag_ids") == null ? json.createArrayNode() : json.readTree(text(row.get("tag_ids")));
                         if (values.isArray()) {
@@ -232,10 +239,14 @@ public class LearningCandidateStore {
         }
     }
     public Set<String> attempted(String uid) {
+        Set<String> keys = attemptedLocally(uid);
+        keys.addAll(jdbc.queryForList("SELECT DISTINCT s.problem_key FROM external_submission s JOIN external_account a ON a.id=s.account_id WHERE a.uid=? AND a.verified_identity IS NOT NULL", String.class, uid));
+        return keys;
+    }
+    public Set<String> attemptedLocally(String uid) {
         Set<String> keys = new HashSet<>();
         for (Map<String, Object> row : profiles.publicProgrammingEvidence(uid)) keys.add(ProblemIdentity.local(number(row.get("id")), (String) row.get("problem_id"), flag(row.get("is_remote"))));
         for (Map<String, Object> row : jdbc.queryForList("SELECT p.id,p.problem_id,p.is_remote FROM problem p JOIN user_info u ON u.username=p.author WHERE u.uuid=? AND p.auth=1 AND (p.is_group=0 OR p.is_group IS NULL) AND p.gid IS NULL", uid)) keys.add(ProblemIdentity.local(number(row.get("id")), (String) row.get("problem_id"), flag(row.get("is_remote"))));
-        keys.addAll(jdbc.queryForList("SELECT DISTINCT s.problem_key FROM external_submission s JOIN external_account a ON a.id=s.account_id WHERE a.uid=? AND a.verified_identity IS NOT NULL", String.class, uid));
         for (Long id : jdbc.queryForList("SELECT DISTINCT question_id FROM objective_run WHERE uid=? AND question_id IS NOT NULL AND set_id IS NULL AND mode='PRACTICE'", Long.class, uid)) keys.add("objective:" + id);
         return keys;
     }

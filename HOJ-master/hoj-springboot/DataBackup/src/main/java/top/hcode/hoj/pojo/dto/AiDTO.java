@@ -20,8 +20,42 @@ public final class AiDTO {
         private List<Message> messages;
         private String modelFingerprint;
         private ProblemContext problemContext;
+        private ProblemReference currentProblem;
+        private String turnId;
+        private String historyToken;
+        private String todoRequestId;
+        private String lastTodoRunId;
+        private String studyPlanId;
+        private Integer studyPlanRevision;
+        private boolean studyPlanJustShown;
+        private com.fasterxml.jackson.databind.JsonNode diagramContext;
+        private boolean extendDiagram;
+        private boolean editorHasCode;
+        private EditorSnapshot editorSnapshot;
+        private Integer hintLevel;
+        private boolean allowModelExcerpts;
         private boolean includeProfile;
         private boolean includeExternalProfile;
+    }
+    @Getter @Setter public static class EditorSnapshot {
+        private String problemFingerprint;
+        private String language;
+        private String code;
+    }
+    @Getter @Setter public static class ProblemHelpPublication {
+        private String problemId;
+        private String problemFingerprint;
+        private ProblemHelp material;
+    }
+    @Getter @Setter public static class ProblemHelp {
+        private String summary;
+        private List<String> hints;
+        private List<Approach> approaches;
+    }
+    @Getter @Setter public static class Approach {
+        private String name;
+        private String explanation;
+        private List<String> topics;
     }
     @Getter @Setter public static class ProblemReference {
         private String kind;
@@ -43,6 +77,8 @@ public final class AiDTO {
         private boolean includeUnrated = true;
     }
     @Getter @Setter public static class RecommendationExplanation {
+        private boolean allowSelectionBasis;
+        private boolean allowExternalSelection;
         private String modelFingerprint;
         private RecommendationFilter filters;
         private String fingerprint;

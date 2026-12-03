@@ -12,11 +12,12 @@ import java.time.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** Reproducible candidate selection. A model may explain this list, never create its task identities. */
+/** Reproducible candidate selection. Model choices use identities assigned by HOJ. */
 @Component
 public class LearningRecommendationManager {
     @Autowired private LearningCandidateStore candidates;
     @Autowired private LearningEvidenceManager evidence;
+    @Autowired private LearningProfileManager localProfiles;
     @Autowired private AlgorithmCatalog catalog;
     @Autowired private AiAccessGuard access;
     @Autowired private ObjectMapper json;
@@ -50,15 +51,52 @@ public class LearningRecommendationManager {
     }
     @SuppressWarnings("unchecked")
     public Map<String, Object> plan(String uid, AiDTO.RecommendationFilter dto) {
-        access.requireChat(uid); Map<String, Object> query = filters(dto), profile = evidence.profile(uid);
+        return plan(uid,dto,6);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> plan(String uid,AiDTO.RecommendationFilter dto,int limit) {
+        access.requireChat(uid);
+        Map<String,Object> query = filters(dto), profile = evidence.profile(uid);
         Map<String, Object> source = ((List<Map<String, Object>>) profile.get("sources")).stream().filter(item -> dto.getSource().equals(item.get("source"))).findFirst().get();
+        return rank(uid, dto, query, source, (Map<String,Object>) profile.get("combined"), false, limit);
+    }
+
+    public Map<String,Object> agentPool(String uid,String group,boolean external) {
+        if (!external) return schedule(uid,group,12);
+        AiDTO.RecommendationFilter filter=new AiDTO.RecommendationFilter();
+        filter.setGroupCode(group);
+        if (!planningSlots.tryAcquire()) throw new ObjectiveException(429,"选题服务繁忙，请稍后重试。");
+        try { return plan(uid,filter,12); }
+        finally { planningSlots.release(); }
+    }
+
+    public Map<String,Object> schedule(String uid, String group, int limit) {
+        access.requireChat(uid);
+        AiDTO.RecommendationFilter filter = new AiDTO.RecommendationFilter();
+        filter.setSource("HOJ");
+        filter.setGroupCode(group);
+        if(!planningSlots.tryAcquire()) throw new ObjectiveException(429,"选题服务繁忙，请稍后重试。");
+        try {
+            Map<String,Object> local = localProfiles.profile(uid);
+            return rank(uid, filter, filters(filter), local, local, true, limit);
+        } finally { planningSlots.release(); }
+    }
+    private final java.util.concurrent.Semaphore planningSlots = new java.util.concurrent.Semaphore(2);
+
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> rank(String uid, AiDTO.RecommendationFilter dto, Map<String,Object> query, Map<String,Object> source,
+                                    Map<String,Object> coverage, boolean localOnly, int limit) {
         Map<String, Object> sourceOverall = (Map<String, Object>) source.get("overall");
         Map<String, Map<String, Object>> axes = new HashMap<>();
-        for (Map<String, Object> axis : (List<Map<String, Object>>) ((Map<String, Object>) profile.get("combined")).get("axes")) axes.put((String) axis.get("code"), axis);
-        List<LearningCandidateStore.Candidate> pool = candidates.pool(uid, dto.getSource());
-        Set<String> attempted = candidates.attempted(uid), keys = new HashSet<>(attempted); pool.forEach(c -> keys.add(c.key));
-        Map<String, String> identities = candidates.identities(keys); Set<String> tried = attempted.stream().map(identities::get).collect(Collectors.toSet());
+        for (Map<String, Object> axis : (List<Map<String, Object>>) coverage.get("axes")) axes.put((String) axis.get("code"), axis);
+        List<LearningCandidateStore.Candidate> pool = localOnly ? candidates.planningCandidates(uid, null) : candidates.pool(uid, dto.getSource());
+        Set<String> attempted = localOnly ? candidates.attemptedLocally(uid) : candidates.attempted(uid), keys = new HashSet<>(attempted);
+        pool.forEach(c -> keys.add(c.key));
+        Map<String, String> identities = localOnly ? keys.stream().collect(Collectors.toMap(k -> k, k -> k)) : candidates.identities(keys);
+        Set<String> tried = attempted.stream().map(identities::get).collect(Collectors.toSet());
         List<LearningCandidateStore.Candidate> unseen = pool.stream().filter(c -> !tried.contains(identities.get(c.key)))
+                .filter(c -> !localOnly || "PROGRAMMING".equals(c.kind))
                 .filter(c -> dto.getGroupCode() == null || dto.getGroupCode().isEmpty() || c.groups.contains(dto.getGroupCode())).collect(Collectors.toList());
         Integer reference = (Integer) sourceOverall.get("representativeRating");
         Integer lowest = unseen.stream().filter(c -> c.rating != null).map(c -> c.rating).min(Integer::compare).orElse(null);
@@ -88,9 +126,9 @@ public class LearningRecommendationManager {
         ranked.sort(Comparator.comparingInt((Ranked r) -> r.priority).thenComparingLong(r -> r.solved).thenComparingLong(r -> r.distance).thenComparing(r -> r.tie));
         List<Ranked> selected = new ArrayList<>(); Set<String> used = new HashSet<>(); Map<String, Integer> groupCounts = new HashMap<>();
         int concepts = 0, conceptLimit = ranked.stream().anyMatch(r -> !"OBJECTIVE".equals(r.candidate.kind)) ? 2 : 6;
-        for (int pass = 0; pass < 2 && selected.size() < 6; pass++) for (Ranked r : ranked) {
+        for (int pass = 0; pass < 2 && selected.size() < limit; pass++) for (Ranked r : ranked) {
             String identity = identities.get(r.candidate.key); boolean concept = "OBJECTIVE".equals(r.candidate.kind);
-            if (selected.size() == 6) break;
+            if (selected.size() == limit) break;
             if (used.contains(identity) || concept && concepts >= conceptLimit || pass == 0 && !r.group.isEmpty() && groupCounts.getOrDefault(r.group, 0) >= 2) continue;
             selected.add(r); used.add(identity); groupCounts.put(r.group, groupCounts.getOrDefault(r.group, 0) + 1); if (concept) concepts++;
         }
@@ -104,7 +142,7 @@ public class LearningRecommendationManager {
         Map<String, Object> basis = new LinkedHashMap<>(); basis.put("difficultyMetric", source.get("difficultyMetric")); basis.put("representativeRating", reference); basis.put("ratedSolved", sourceOverall.get("ratedSolved"));
         basis.put("automaticRange", automatic); basis.put("minRating", minimum); basis.put("maxRating", maximum); basis.put("historyComplete", source.get("historyComplete")); basis.put("stale", source.get("stale"));
         basis.put("syncState", source.get("syncState"));
-        Map<String, Object> coverage = (Map<String, Object>) profile.get("combined");
+        if (localOnly) basis.put("attempted", dto.getGroupCode() == null || dto.getGroupCode().isEmpty() ? sourceOverall.get("attempted") : axes.get(dto.getGroupCode()).get("attempted"));
         basis.put("coverageSyncState", coverage.get("syncState")); basis.put("coverageStale", coverage.get("stale"));
         basis.put("classificationAvailable", pool.stream().anyMatch(c -> !c.groups.isEmpty())); basis.put("assistanceTracked", false); basis.put("selection", "UNATTEMPTED_PUBLIC_EVIDENCE");
         Map<String, Object> result = new LinkedHashMap<>(); result.put("filters", query); result.put("basis", basis); result.put("items", items); result.put("groups", catalog.groups()); result.put("version", "coverage-distance-v1");

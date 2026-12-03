@@ -44,11 +44,27 @@ public class LearningProfileManager {
 
     public Map<Long, Set<String>> publicProgrammingGroups(String uid) {
         Map<Long, Set<String>> groups = new HashMap<>();
-        for (Map<String, Object> row : jdbc.queryForList("SELECT DISTINCT pt.pid,t.name FROM judge j JOIN problem_tag pt ON pt.pid=j.pid JOIN tag t ON t.id=pt.tid WHERE j.uid=? AND t.gid IS NULL", uid)) {
+        for (Map<String, Object> row : programmingTags(uid)) {
             AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name"));
             if (topic != null) groups.computeIfAbsent(((Number) row.get("pid")).longValue(), key -> new HashSet<>()).add(topic.getGroupCode());
         }
         return groups;
+    }
+
+    public Set<String> solvedPracticeTags(String uid) {
+        Set<Long> solved = new HashSet<>();
+        for (Map<String, Object> row : publicProgrammingEvidence(uid)) {
+            if (((Number) row.get("solved")).intValue() == 1) solved.add(((Number) row.get("id")).longValue());
+        }
+        Set<String> tags = new HashSet<>();
+        for (Map<String, Object> row : programmingTags(uid)) {
+            if (solved.contains(((Number) row.get("pid")).longValue())) tags.add((String) row.get("name"));
+        }
+        return tags;
+    }
+
+    private List<Map<String, Object>> programmingTags(String uid) {
+        return jdbc.queryForList("SELECT DISTINCT pt.pid,t.name FROM judge j JOIN problem_tag pt ON pt.pid=j.pid JOIN tag t ON t.id=pt.tid WHERE j.uid=? AND t.gid IS NULL", uid);
     }
 
     public Map<String, Object> profile(String uid) {

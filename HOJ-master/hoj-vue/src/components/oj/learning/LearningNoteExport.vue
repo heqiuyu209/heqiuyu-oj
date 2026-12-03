@@ -31,6 +31,7 @@ export default {
     problem: Object,
     readCode: Function,
     notes: { type: String, default: '' },
+    diagrams: { type: Array, default: () => [] },
   },
   data: () => ({ visible: false, busy: false, sections: ['notes'], error: '' }),
   computed: {
@@ -54,7 +55,7 @@ export default {
         const editor = sections.includes('code') ? this.readCode() : {};
         const href = this.$router.resolve({ path: this.$route.path }).href;
         const url = new URL(href, window.location.href).href;
-        const input = { ...editor, problem: this.problem, problemId: this.problemId, url, sections, notes: this.notes };
+        const input = { ...editor, problem: this.problem, problemId: this.problemId, url, sections, notes: this.notes, diagrams: this.diagrams };
         if (chooseFile) {
           const file = await window.showSaveFilePicker({
             id: 'hoj-problem-note',

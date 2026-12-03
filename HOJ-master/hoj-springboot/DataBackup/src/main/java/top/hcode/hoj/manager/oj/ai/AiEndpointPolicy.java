@@ -38,8 +38,12 @@ public class AiEndpointPolicy {
     public InetAddress[] resolve(String host) throws UnknownHostException {
         InetAddress[] addresses = lookup(host);
         if (addresses.length == 0) throw new UnknownHostException("Unavailable API endpoint");
-        for (InetAddress address : addresses) if (!isPublic(address)) throw new UnknownHostException("Non-public API endpoint");
+        for (InetAddress address : addresses) if (!isPublic(address)) throw new NonPublicAddressException();
         return addresses;
+    }
+    static final class NonPublicAddressException extends UnknownHostException {
+        private static final long serialVersionUID = 1L;
+        NonPublicAddressException() { super("Non-public API endpoint"); }
     }
     public boolean isPublic(InetAddress address) {
         if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isSiteLocalAddress() || address.isMulticastAddress()) return false;

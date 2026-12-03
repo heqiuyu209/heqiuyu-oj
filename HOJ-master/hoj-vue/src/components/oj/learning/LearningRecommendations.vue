@@ -36,7 +36,7 @@
         </form>
         <el-alert v-if="saveError" :title="saveError" type="info" :closable="false" />
         <div class="recommendation-model">
-          <div><el-checkbox v-model="includeProfile" :disabled="pending">向模型附带我的站内公开画像</el-checkbox><el-checkbox v-if="includeProfile" v-model="includeExternalProfile" :disabled="pending">同时附带已验证外部画像</el-checkbox><p>点击解释时，候选题和推荐依据将发送至你配置的模型服务。画像仅在勾选后附带；没有模型时仍可直接练习。</p></div>
+          <div><el-checkbox v-model="includeProfile" :disabled="pending">另附我的站内公开画像</el-checkbox><el-checkbox v-if="includeProfile" v-model="includeExternalProfile" :disabled="pending">另附已验证外部画像</el-checkbox><p>解释会使用当前候选题、个性化排序和推荐依据。发送前可以查看具体内容。</p></div>
           <el-button :loading="pending" :disabled="loading" @click="explain">让 AI 解释推荐</el-button>
         </div>
         <el-alert v-if="aiError" :title="aiError" type="info" :closable="false" />
@@ -49,7 +49,6 @@
 import api from '@/common/api';
 import { responseData, errorMessage, requestId } from '@/common/objective';
 import SavedTrainingPlans from './SavedTrainingPlans';
-import { readAiModel } from '@/common/aiModelConsent';
 const defaultFilters = () => ({ source: 'HOJ', groupCode: '', minRating: undefined, maxRating: undefined, includeUnrated: true });
 // Keep read timing across profile remounts; never cache a user's recommendations or credentials.
 const nextReadAt = new Map();
@@ -113,9 +112,20 @@ export default {
       if (!this.owner || !this.plan || !this.plan.items.length || this.pending) return;
       const token = ++this.explainRequest, request = this.request, plan = this.plan; this.pending = true; this.aiError = '';
       try {
-        const modelFingerprint = await readAiModel(() => token === this.explainRequest && request === this.request && this.owner && this.plan === plan);
-        if (!modelFingerprint) return;
-        const reply = responseData(await api.aiExplainRecommendations({ filters: plan.filters, fingerprint: plan.fingerprint, candidateIds: plan.items.map(row => row.id), modelFingerprint, includeProfile: this.includeProfile, includeExternalProfile: this.includeProfile && this.includeExternalProfile }));
+        const settings = responseData(await api.aiSettings());
+        if (!settings.configured || settings.contestBlocked) { this.aiError = '请检查模型配置与参赛状态'; return; }
+        const current = () => token === this.explainRequest && request === this.request && this.owner && this.plan === plan;
+        if (!current()) return;
+        const external = !!plan.basis.coverageSyncState && plan.basis.coverageSyncState !== 'UNLINKED';
+        const details = [settings.model + ' · ' + settings.baseUrl, '候选题、顺序与理由',
+          ...plan.items.map(row => row.title + ' — ' + (row.reasons || []).join('，')),
+          '选题依据 ' + JSON.stringify(plan.basis), external ? '本次个性化排序包含外部平台证据。' : '',
+          this.includeProfile ? '附带本人站内画像' : '', this.includeProfile && this.includeExternalProfile ? '附带已验证外部画像' : ''].filter(Boolean);
+        try { await this.$confirm(this.$createElement('div', { style: { maxHeight: '52vh', overflowY: 'auto' } },
+          details.map(line => this.$createElement('p', line))), '本次发送范围', { confirmButtonText: '同意并发送', cancelButtonText: '返回' }); }
+        catch (_) { return; }
+        if (!current()) return;
+        const reply = responseData(await api.aiExplainRecommendations({ filters: plan.filters, fingerprint: plan.fingerprint, candidateIds: plan.items.map(row => row.id), modelFingerprint: settings.fingerprint, allowSelectionBasis: true, allowExternalSelection: external, includeProfile: this.includeProfile, includeExternalProfile: this.includeProfile && this.includeExternalProfile }));
         if (token !== this.explainRequest || request !== this.request || !this.owner || this.plan !== plan) return;
         if (reply.fingerprint !== plan.fingerprint) { this.aiError = '推荐已更新，请重新获取候选题'; return; }
         this.explanation = reply;

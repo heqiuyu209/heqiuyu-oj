@@ -40,29 +40,13 @@
 </template>
 
 <script>
-import { readPreference, savePreference } from '@/common/appearance';
+import { MODES, MINUTE, MAX_MINUTES, DEFAULT_MINUTES, POMODORO_CHANGE,
+  validMinutes, validDurations, freshTimer, readPomodoro, savePomodoro, announcePomodoro } from '@/common/pomodoro';
 
-const MODES = { focus: '专注', rest: '休息' };
-const MINUTE = 60000;
-const MAX_MINUTES = 24 * 60;
-const DEFAULT_MINUTES = { focus: 25, rest: 5 };
 const PRESETS = [DEFAULT_MINUTES, { focus: 50, rest: 10 }];
-
-function validMinutes(value) {
-  return Number.isInteger(value) && value >= 1 && value <= MAX_MINUTES;
-}
 
 function parseMinutes(value) {
   return /^\d+$/.test(value) ? Number(value) : NaN;
-}
-
-function validDurations(value) {
-  return value && validMinutes(value.focus) && validMinutes(value.rest);
-}
-
-function freshTimer(mode, minutes) {
-  const duration = minutes[mode] * MINUTE;
-  return { mode, duration, remaining: duration, deadline: null };
 }
 
 export default {
@@ -110,21 +94,18 @@ export default {
   mounted() {
     this.clock = window.setInterval(this.tick, 250);
     window.addEventListener('storage', this.syncStorage);
+    window.addEventListener(POMODORO_CHANGE, this.syncCurrentTab);
   },
   beforeDestroy() {
     window.clearInterval(this.clock);
     window.removeEventListener('storage', this.syncStorage);
+    window.removeEventListener(POMODORO_CHANGE, this.syncCurrentTab);
   },
   methods: {
     load() {
-      const saved = readPreference(this.storageKey, null);
-      const valid = saved && Object.prototype.hasOwnProperty.call(MODES, saved.mode) &&
-        Number.isFinite(saved.remaining) && (saved.deadline === null || Number.isFinite(saved.deadline));
-      this.minutes = validDurations(saved && saved.minutes) ? { ...saved.minutes } : { ...DEFAULT_MINUTES };
-      this.timer = valid ? {
-        mode: saved.mode, remaining: saved.remaining, deadline: saved.deadline,
-        duration: validMinutes(saved.duration / MINUTE) ? saved.duration : DEFAULT_MINUTES[saved.mode] * MINUTE,
-      } : freshTimer('focus', this.minutes);
+      const { timer, minutes } = readPomodoro(this.storageKey);
+      this.timer = timer;
+      this.minutes = minutes;
       this.durationOpen = false;
       this.now = Date.now();
       this.saved = true;
@@ -132,10 +113,11 @@ export default {
     syncStorage(event) {
       if (event.key === 'cdutetc:' + this.storageKey || event.key === null) this.load();
     },
+    syncCurrentTab(event) { if (event.detail === this.storageKey) this.load(); },
     persist(timer, now = Date.now()) {
       this.timer = timer;
       this.now = now;
-      this.saved = savePreference(this.storageKey, { ...timer, minutes: this.minutes });
+      this.saved = savePomodoro(this.storageKey, timer, this.minutes);
     },
     modeMinutes(mode) {
       return mode === this.timer.mode ? this.duration / MINUTE : this.minutes[mode];
@@ -175,7 +157,7 @@ export default {
     tick() {
       if (!this.running) return;
       this.now = Date.now();
-      if (this.finished) this.$message.success(this.completedLabel);
+      if (this.finished && announcePomodoro(this.storageKey, this.timer.deadline)) this.$message.success(this.completedLabel);
     },
   },
 };

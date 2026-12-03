@@ -63,8 +63,20 @@ const path = require("path");
   );
   assert.notEqual(key, draftKey("alice", { ...base, groupID: "3" }, "C++ 17"));
   assert.notEqual(key, draftKey("alice", base, "Python3"));
+  const diagramSource = fs.readFileSync(path.join(__dirname, "../src/common/noteDiagrams.js"), "utf8");
+  const { noteDiagramLink, noteDiagramReferences, noteDiagramInsertion, readNoteDocument } =
+    await import("data:text/javascript;base64," + Buffer.from(diagramSource).toString("base64"));
+  const diagramId = "b".repeat(32);
+  const marker = noteDiagramLink(diagramId);
+  assert.equal(noteDiagramInsertion("开头\n结尾\n", 0, diagramId), "开头\n\n" + marker + "\n\n结尾\n");
+  assert.equal(noteDiagramInsertion("", null, diagramId), marker);
+  assert.deepEqual(noteDiagramReferences("~~~md\n" + marker + "\n~~~\n" + marker), [{ line: 3, id: diagramId }]);
+  assert.deepEqual(noteDiagramReferences("    " + marker), []);
+  assert.throws(() => noteDiagramInsertion("~~~js\nconst x = 1;\n~~~", 1, diagramId), /代码块外/);
+  assert.equal(readNoteDocument("旧版笔记").notes, "旧版笔记");
+  assert.deepEqual(readNoteDocument({ notes: "原文", diagrams: [null] }).diagrams, []);
   console.log(
-    "UI contracts: 26 assertions passed (station ratings, missing ratings, source provenance, safe links, draft isolation)."
+    "UI contracts: 33 assertions passed (ratings, sources, safe links, draft isolation, note placement and Markdown literals)."
   );
 })().catch((error) => {
   console.error(error);

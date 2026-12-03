@@ -1,11 +1,18 @@
-<template><el-button class="ai-problem-help" size="mini" icon="el-icon-chat-dot-round" @click="open">问助教</el-button></template>
+<template><el-button v-if="!contextOnly" class="ai-problem-help" size="mini" icon="el-icon-chat-dot-round" @click="open">问助教</el-button></template>
 <script>
 import { publishAiProblem } from '@/common/aiProblemContext';
 export default {
   name: 'AiProblemHelp',
-  props: { reference: { type: Object, required: true }, title: { type: String, default: '' } },
+  props: { reference: { type: Object, required: true }, title: { type: String, default: '' }, readEditor: Function, contextOnly: Boolean },
   computed: {
-    descriptor() { return { reference: this.reference, title: this.title, route: this.$route.fullPath, uid: this.$store.getters.userInfo.uid || '', authEpoch: this.$store.getters.authEpoch }; },
+    descriptor() {
+      const descriptor = { reference: this.reference, title: this.title, route: this.$route.fullPath, uid: this.$store.getters.userInfo.uid || '', authEpoch: this.$store.getters.authEpoch };
+      if (this.readEditor) {
+        descriptor.hasEditor = true;
+        descriptor.readEditor = this.readEditor;
+      }
+      return descriptor;
+    },
   },
   watch: { descriptor: { immediate: true, deep: true, handler(value) { publishAiProblem(this._uid, value); } } },
   activated() { publishAiProblem(this._uid, this.descriptor); },

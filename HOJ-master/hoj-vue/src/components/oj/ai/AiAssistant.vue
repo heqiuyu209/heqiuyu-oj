@@ -1,223 +1,999 @@
 <template>
   <div class="ai-assistant">
-    <el-button v-show="!open" class="ai-launcher" type="primary" round @click="show" aria-label="打开 AI 助教"><i class="el-icon-chat-dot-round" /> AI 助教</el-button>
-    <section v-if="open" class="ai-popup" role="dialog" aria-label="AI 助教" @keydown.esc="close" :style="position">
-      <header @pointerdown="startDrag"><span><i class="el-icon-chat-dot-round" /> AI 助教</span><button @click="close" aria-label="关闭 AI 助教">×</button></header>
-      <div class="ai-popup-body">
-        <template v-if="!authenticated"><h3>从你卡住的地方开始</h3><p class="muted">登录后配置自己的模型服务，逐步理解题意、推导思路和分析代码。</p><el-button type="primary" @click="login">登录后使用</el-button></template>
-        <template v-else>
-          <nav class="ai-tabs" aria-label="助教操作"><button type="button" :aria-current="tab === 'chat' ? 'page' : null" @click="tab='chat'">学习对话</button><button type="button" :aria-current="tab === 'settings' ? 'page' : null" @click="tab='settings'">模型设置</button><button type="button" :aria-current="tab === 'knowledge' ? 'page' : null" :disabled="blocked || pending" @click="tab='knowledge'">查站内知识</button><button type="button" :disabled="blocked" @click="$router.push('/knowledge');close()">知识库</button></nav>
-          <el-alert v-if="settings.contestBlocked" title="你正在参赛，比赛结束后恢复 AI 助教" type="info" :closable="false" show-icon />
-          <el-alert v-if="error" :title="error" type="error" :closable="false"><el-button v-if="!ready" type="text" @click="loadSettings()">重新加载</el-button></el-alert>
-          <div v-if="!ready && !error" class="ai-loading" role="status"><i class="el-icon-loading" /> 正在读取模型设置</div>
-          <form v-if="tab === 'settings' && ready" class="ai-settings" @submit.prevent="saveSettings">
-            <p class="muted">使用你自己的 OpenAI 兼容服务。保存配置不会调用模型或产生费用。</p>
-            <label for="ai-base-url">API 基础地址</label><el-input id="ai-base-url" v-model="form.baseUrl" :disabled="saving || pending" placeholder="https://服务域名/v1" autocomplete="off" :maxlength="512" />
-            <small>填写 HTTPS 基础地址，端口为 443 或 8443，不含 chat/completions。</small>
-            <label for="ai-model">模型名称</label><el-input id="ai-model" v-model="form.model" :disabled="saving || pending" placeholder="填写服务商提供的完整模型名" autocomplete="off" :maxlength="120" />
-            <label for="ai-key">API Key</label><el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending" :placeholder="settings.hasKey ? '已保存，留空保留；更换地址需重新输入' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
-            <small>密钥由后端加密保存，浏览器不保存，之后也无法查看原文。更换地址时请填写对应的密钥。</small>
-            <div class="ai-settings-actions"><el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存设置</el-button><el-button v-if="settings.configured" size="small" :disabled="saving || pending" @click="removeSettings">删除配置</el-button></div>
-          </form>
-          <form v-if="tab === 'knowledge' && ready" class="ai-settings" @submit.prevent="searchKnowledge">
-            <KnowledgeDocumentPicker :key="identity" v-model="knowledgeDocumentIds" :disabled="blocked || knowledgePending" />
-            <el-input v-model="knowledgeQuery" type="textarea" :rows="2" :maxlength="2000" :disabled="blocked || knowledgePending"
-              placeholder="比如，二分是什么？" aria-label="知识库问题" @keydown.ctrl.enter.native.prevent="searchKnowledge" />
-            <el-button native-type="submit" size="small" type="primary" :loading="knowledgePending"
-              :disabled="blocked || knowledgePending || !knowledgeQuery.trim()">查知识</el-button>
-            <p v-if="knowledgeError" role="alert">{{ knowledgeError }}</p>
-            <div v-if="knowledgeResult" aria-live="polite">
-              <p v-if="knowledgeResult.content">{{ knowledgeResult.content }}</p>
-              <p v-else-if="!knowledgeResult.items.length" class="muted">当前范围没有找到相关资料。</p>
-              <article v-for="item in knowledgeResult.items" :key="item.chunkId" class="ai-message">
-                <router-link :to="citationRoute(item)">{{ item.title }}</router-link>
-                <p>{{ item.excerpt }}</p>
-              </article>
-            </div>
-          </form>
-          <template v-if="tab === 'chat' && ready">
-            <div v-if="!settings.configured" class="ai-empty"><h3>先连接你的模型服务</h3><p class="muted">填写 API 地址、模型名和 API Key 后即可提问。</p><el-button size="small" type="primary" @click="tab='settings'">配置模型</el-button></div>
-            <template v-else>
-              <p class="ai-context">{{ settings.model }}<el-button type="text" :disabled="pending || !messages.length" @click="clearChat">清空对话</el-button></p>
-              <div ref="history" class="ai-history" role="log" aria-live="polite" aria-label="学习对话">
-                <div v-if="!messages.length" class="ai-empty"><h3>从你卡住的地方开始</h3><p>写下题意、你的思路或代码，先获取下一步提示。</p></div>
-                <article v-for="(message, index) in messages" :key="index" :class="'ai-message ai-message-' + message.role"><strong>{{ message.role === 'user' ? '你' : '助教' }}</strong><p>{{ message.content }}</p></article>
-                <div v-if="pending" role="status" class="muted"><i class="el-icon-loading" /> 正在思考，请稍候</div>
-              </div>
-              <div class="ai-prompts"><el-button v-for="text in prompts" :key="text" size="mini" :disabled="blocked || pending" @click="question=text;focusQuestion()">{{ text }}</el-button></div>
-              <form @submit.prevent="send">
-                <el-input ref="input" v-model="question" type="textarea" :rows="3" :disabled="blocked || pending" :maxlength="8000" placeholder="写下你的疑问，可粘贴题面或自己的代码" aria-label="向 AI 助教提问" @keydown.ctrl.enter.native.prevent="send" />
-                <div v-if="availableProblem" class="ai-problem-context">
-                  <el-checkbox :value="includeProblem" :disabled="blocked || pending" @change="setIncludeProblem">附带当前题面</el-checkbox>
-                  <el-button v-if="includeProblem" class="ai-context-refresh" type="text" size="mini" :disabled="blocked || pending || contextLoading" @click="setIncludeProblem(true)">刷新题面</el-button>
-                  <p>{{ availableProblem.title }}<br><small>{{ availableProblem.reference.kind === 'PROGRAMMING' ? '使用题库原始题面。' : '使用本次答卷的冻结题面。' }}发送时附带题干、选项或输入输出样例，可在下方预览。</small></p>
-                  <p v-if="contextLoading" role="status"><i class="el-icon-loading" /> 正在核验题面与访问权限</p>
-                  <details v-if="contextPreview" @toggle="$nextTick(clamp)"><summary>查看将发送的题面</summary><strong>{{ contextPreview.material.title }}</strong><p>{{ contextPreview.material.source }}</p><div v-for="field in ['stem', 'input', 'output', 'examples']" v-show="contextPreview.material[field]" :key="field"><small>{{ { stem: '题干', input: '输入', output: '输出', examples: '样例' }[field] }}</small><pre>{{ contextPreview.material[field] }}</pre></div><p v-for="option in contextPreview.material.options || []" :key="'option-'+option.id">{{ option.id }}. {{ option.text }}</p><p v-for="blank in contextPreview.material.blanks || []" :key="'blank-'+blank.id">填空 {{ blank.id }}：{{ blank.label }}</p></details>
-                </div>
-                <el-checkbox v-model="includeProfile" :disabled="blocked || pending" class="ai-profile-toggle">附带我的站内能力画像</el-checkbox>
-                <el-checkbox v-if="includeProfile" v-model="includeExternalProfile" :disabled="blocked || pending" class="ai-profile-toggle">同时附带已验证的外部画像</el-checkbox>
-                <div class="ai-send"><small>发送至你配置的模型服务</small><el-button native-type="submit" size="small" type="primary" :loading="pending" :disabled="blocked || pending || !question.trim() || includeProblem && (contextLoading || !contextPreview)">发送</el-button></div>
-              </form>
-              <p class="ai-privacy">发送本次对话及勾选的题面、画像。最近 7 轮保留在当前页面；刷新、换题或更换附带题面选项时清除历史。AI 回复需要自行验证。</p>
-            </template>
-          </template>
-        </template>
+    <el-button v-show="!open" ref="launcher" class="ai-launcher" type="primary" round @click="show" aria-label="打开 AI 助教">
+      <i class="el-icon-chat-dot-round" aria-hidden="true" /> AI 助教
+    </el-button>
+    <section v-if="open" ref="panel" class="ai-popup" role="dialog" aria-label="AI 助教" tabindex="-1" @keydown.esc.stop="escapePanel">
+      <header class="ai-header">
+        <h2>AI 助教</h2>
+        <div class="ai-header-actions">
+          <button v-if="authenticated && ready" class="ai-text-button ai-settings-toggle" type="button"
+            :disabled="saving || testing" @click="selectTab(tab === 'settings' ? 'chat' : 'settings')">
+            {{ tab === 'settings' ? '返回对话' : '模型设置' }}
+          </button>
+          <button class="ai-close" type="button" aria-label="关闭 AI 助教" @click="close">
+            <i class="el-icon-close" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      <div v-if="!authenticated" class="ai-panel-state">
+        <h3>登录后向助教提问</h3>
+        <el-button type="primary" size="small" @click="login">登录</el-button>
       </div>
+      <div v-else-if="!ready" class="ai-panel-state">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon>
+          <el-button type="text" @click="loadSettings()">重新加载</el-button>
+        </el-alert>
+        <p v-else role="status"><i class="el-icon-loading" aria-hidden="true" /> 正在读取模型设置</p>
+      </div>
+      <template v-else>
+        <el-alert v-if="settings.contestBlocked" class="ai-contest-alert" title="比赛结束后恢复 AI 助教"
+          type="info" :closable="false" show-icon />
+        <form v-if="tab === 'settings'" class="ai-settings" @submit.prevent="saveSettings">
+          <p class="ai-settings-intro">配置一个 OpenAI 兼容的服务，用于生成回答。</p>
+          <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+          <label for="ai-base-url">API 基础地址</label>
+          <el-input id="ai-base-url" v-model="form.baseUrl" :disabled="saving || pending"
+            placeholder="https://服务域名/v1" autocomplete="off" :maxlength="512" />
+          <small>使用 HTTPS 基础地址及端口 443 或 8443，省略 chat/completions。</small>
+          <label for="ai-model">模型名称</label>
+          <el-input id="ai-model" v-model="form.model" :disabled="saving || pending"
+            placeholder="填写服务商提供的完整模型名" autocomplete="off" :maxlength="120" />
+          <label for="ai-key">API Key</label>
+          <el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending"
+            :placeholder="settings.hasKey ? '已保存，留空保留' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
+          <small>密钥由后端加密保存。更换地址时请填写对应的密钥。</small>
+          <div class="ai-settings-actions">
+            <el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存设置</el-button>
+            <el-button v-if="settings.configured" size="small" :loading="testing"
+              :disabled="blocked || saving || pending || settingsDirty" @click="testSettings">测试连接</el-button>
+            <el-button v-if="settings.configured" type="text" size="small" :disabled="saving || pending" @click="removeSettings">删除配置</el-button>
+          </div>
+          <small v-if="settings.configured">测试会发送一条短消息，可能产生少量费用。</small>
+          <el-alert v-if="diagnostic && !settingsDirty" :title="diagnostic.text" :type="diagnostic.ok ? 'success' : 'error'" :closable="false" show-icon />
+        </form>
+        <div v-else class="ai-chat">
+          <div v-if="availableProblem && !knowledgeOnly || messages.length" class="ai-context">
+            <div v-if="availableProblem && !knowledgeOnly" class="ai-topic">
+              <span>当前题</span>
+              <strong :title="problemTitle">{{ problemTitle }}</strong>
+            </div>
+            <button v-if="messages.length" class="ai-text-button ai-clear" type="button" :disabled="pending" @click="clearChat()">
+              清空对话
+            </button>
+          </div>
+          <template>
+            <div ref="history" class="ai-history" role="log" aria-live="polite" aria-label="学习对话" tabindex="0">
+              <div v-if="!messages.length && !blocked" class="ai-empty">
+                <h3>{{ knowledgeOnly ? '想查什么？' : '你卡在哪一步？' }}</h3>
+                <div v-if="!knowledgeOnly" class="ai-prompts">
+                  <button v-for="prompt in prompts" :key="prompt.label" type="button" :disabled="pending"
+                    @click="question = prompt.question; focusQuestion()">{{ prompt.label }}</button>
+                </div>
+              </div>
+              <article v-for="(message, index) in messages" :key="index" class="ai-message" :class="'ai-message-' + message.role">
+                <strong class="ai-message-speaker">{{ message.role === 'user' ? '你' : '助教' }}</strong>
+                <p v-if="message.role === 'user'" class="ai-user-text">{{ message.content }}</p>
+                <template v-else>
+                  <div v-if="message.knowledge && message.knowledge.generationFailed" role="alert" class="ai-reply-error">
+                    {{ message.knowledge.generationError || message.content || '模型回答未完成，可查看检索到的原文。' }}
+                  </div>
+                  <KnowledgeAnswer v-if="message.knowledge && message.knowledge.claims && message.knowledge.claims.length"
+                    :claims="message.knowledge.claims" :citations="message.knowledge.citations" :citation-route="citationRoute" />
+                  <KnowledgeText v-else-if="message.content && !message.diagram" class="ai-message-prose" :content="message.content"
+                    :format="message.todo || message.knowledgeSearch && !message.knowledge.modelUsed ? 'text' : 'markdown'" />
+                  <section v-if="message.studyPlan" class="ai-study-plan" aria-label="学习方案">
+                    <strong>学习方案</strong>
+                    <ul>
+                      <li v-for="slot in message.studyPlan.slots" :key="slot.slotId">
+                        <time :datetime="slot.date">{{ slot.date }}</time>
+                        <span>{{ slot.title }}</span>
+                        <small>{{ slot.minutes }} 分钟</small>
+                      </li>
+                    </ul>
+                    <el-button v-if="isCurrentStudyPlan(message.studyPlan)" size="small" type="primary"
+                      :disabled="blocked || pending" @click="saveStudyPlan">保存到待办</el-button>
+                  </section>
+                  <section v-if="message.diagram && !blocked" class="ai-diagram-result">
+                    <KnowledgeDiagram :diagram="message.diagram" />
+                    <div v-if="message.diagramRunId === activeDiagramRunId" class="ai-diagram-actions">
+                      <small v-if="message.diagramSaved" role="status">{{ message.diagramSaved }}</small>
+                      <template v-else>
+                        <select v-if="!message.diagramOrigin && message.diagram.nodes.length > 1" v-model="message.diagramNode"
+                          :disabled="pending" aria-label="选择续画节点">
+                          <option value="">按描述选择起点</option>
+                          <option v-for="node in message.diagram.nodes" :key="node.id" :value="node.id">{{ node.label }}</option>
+                        </select>
+                        <el-button size="small" :disabled="pending" @click="extendPreview(message)">续画</el-button>
+                        <el-button v-if="destinationForDiagram(message)" size="small" type="primary" :disabled="pending"
+                          @click="saveDiagram(message)">{{ diagramSaveLabel(message) }}</el-button>
+                      </template>
+                    </div>
+                  </section>
+                  <LearningPomodoro v-if="message === latestPomodoro && !blocked" :storage-key="timerKey" />
+                  <router-link v-if="message.trainingPlan" :to="trainingListRoute" @click.native="close">查看我的训练清单</router-link>
+                  <template v-if="message.knowledge">
+                    <div v-if="message.knowledge.unansweredQuestions && message.knowledge.unansweredQuestions.length" class="ai-unanswered">
+                      <strong>暂缺依据的问题</strong>
+                      <ul><li v-for="(item, n) in message.knowledge.unansweredQuestions" :key="n">{{ item }}</li></ul>
+                    </div>
+                    <details v-if="message.knowledge.items && message.knowledge.items.length" class="ai-reply-sources">
+                      <summary>站内讲义（{{ message.knowledge.items.length }} 条）</summary>
+                      <div v-for="item in message.knowledge.items" :key="item.chunkId" class="ai-source">
+                        <router-link :to="citationRoute(item)">{{ item.title }}</router-link>
+                        <p>{{ item.excerpt }}</p>
+                      </div>
+                    </details>
+                    <div v-if="message.knowledgeSearch && message.knowledge.items.length && !message.knowledge.modelUsed"
+                      class="ai-source-actions">
+                      <small v-if="settings.configured">仅发送本次问题和参考片段。</small>
+                      <el-button type="text" :disabled="blocked || pending" @click="explainKnowledge(message, index)">
+                        {{ settings.configured ? '用我的模型继续解释' : '配置模型以继续解释' }}
+                      </el-button>
+                    </div>
+                  </template>
+                  <small v-if="message.codeReceipt" class="ai-code-receipt">
+                    <i class="el-icon-document" aria-hidden="true" />{{ message.codeReceipt }}
+                  </small>
+                </template>
+              </article>
+              <p v-if="pending && !testing" class="ai-pending" role="status">
+                <i class="el-icon-loading" aria-hidden="true" /> {{ pendingText }}
+              </p>
+            </div>
+            <form class="ai-compose" @submit.prevent="send">
+              <el-alert v-if="error" class="ai-compose-error" :title="error" type="error" :closable="false" show-icon>
+                <el-button v-if="modelSettingsError" type="text" @click="selectTab('settings')">打开模型设置</el-button>
+              </el-alert>
+              <div v-if="diagramTarget && !knowledgeOnly" class="ai-diagram-target">
+                <span>续画 {{ diagramTarget.source.title }}<template v-if="diagramTargetLabel"> · {{ diagramTargetLabel }}</template></span>
+                <button type="button" class="ai-text-button" :disabled="pending" @click="diagramTarget = null">取消</button>
+              </div>
+              <div class="ai-compose-input">
+                <el-input ref="input" v-model="question" type="textarea" :rows="2" resize="none"
+                  :disabled="blocked || pending" :maxlength="knowledgeOnly ? 2000 : 8000"
+                  :placeholder="knowledgeOnly ? '比如，二分是什么？' : diagramTarget ? '描述想补充的知识点…' : '提问，或请助教画一张知识图…'"
+                  aria-label="向 AI 助教提问" @focus="closeScope" @keydown.ctrl.enter.native.prevent="send" />
+                <el-button native-type="submit" size="small" type="primary" :loading="pending"
+                  :disabled="blocked || pending || !question.trim() || !knowledgeOnly && includeProblem && (contextLoading || !contextPreview)">{{ knowledgeOnly ? '查知识' : '发送' }}</el-button>
+              </div>
+              <div class="ai-compose-tools">
+                <details v-if="!knowledgeOnly" ref="scope" class="ai-scope">
+                  <summary>发送范围</summary>
+                  <div class="ai-scope-content">
+                    <div v-if="availableProblem && !knowledgeOnly" class="ai-problem-context">
+                      <p v-if="programmingProblem">
+                        {{ tutoringProblem ? '自动使用当前题面。需要分析代码时，使用点击发送时的编辑器内容。' : '自动核验并附带当前题面。' }}
+                      </p>
+                      <template v-else>
+                        <el-checkbox :value="includeProblem" :disabled="blocked || pending" @change="setIncludeProblem">附带当前题面</el-checkbox>
+                        <el-button v-if="includeProblem" class="ai-context-refresh" type="text" size="mini"
+                          :disabled="blocked || pending || contextLoading" @click="setIncludeProblem(true)">刷新题面</el-button>
+                        <p v-if="contextLoading" role="status"><i class="el-icon-loading" aria-hidden="true" /> 正在核验题面</p>
+                        <details v-if="contextPreview" class="ai-context-preview">
+                          <summary>查看将发送的题面</summary>
+                          <strong>{{ contextPreview.material.title }}</strong>
+                          <p>{{ contextPreview.material.source }}</p>
+                          <div v-for="field in ['stem', 'input', 'output', 'examples']" v-show="contextPreview.material[field]" :key="field">
+                            <small>{{ { stem: '题干', input: '输入', output: '输出', examples: '样例' }[field] }}</small>
+                            <pre>{{ contextPreview.material[field] }}</pre>
+                          </div>
+                          <p v-for="option in contextPreview.material.options || []" :key="'option-'+option.id">{{ option.id }}. {{ option.text }}</p>
+                          <p v-for="blank in contextPreview.material.blanks || []" :key="'blank-'+blank.id">填空 {{ blank.id }}　{{ blank.label }}</p>
+                        </details>
+                      </template>
+                    </div>
+                    <div v-if="tutoringProblem" class="ai-scope-option">
+                      <el-checkbox :value="useKnowledge" :disabled="blocked || pending || !settings.configured" @change="setKnowledge">
+                        允许把命中的讲义片段发给回答模型
+                      </el-checkbox>
+                      <small>助教会自动检索可见的讲义。</small>
+                    </div>
+                    <el-checkbox v-if="!knowledgeOnly" v-model="includeProfile" :disabled="blocked || pending">附带我的站内能力画像</el-checkbox>
+                    <el-checkbox v-if="includeProfile && !tutoringProblem" v-model="includeExternalProfile" :disabled="blocked || pending">同时附带已验证的外部画像</el-checkbox>
+                    <small v-if="includeProfile && settings.configured">创建训练清单时，会向模型发送按所选画像范围筛出的题目标题、分类和难度。</small>
+                  </div>
+                </details>
+                <KnowledgeDocumentPicker v-if="knowledgeOnly" :key="identity" v-model="knowledgeDocumentIds"
+                  :disabled="blocked || pending" />
+                <button v-if="settings.configured || tutoringProblem" class="ai-text-button ai-knowledge-toggle" type="button"
+                  :disabled="blocked || pending" @click="toggleKnowledgeLookup">{{ knowledgeOnly ? '返回对话' : '查站内知识' }}</button>
+                <small class="ai-current-model" :title="knowledgeOnly ? '' : settings.model">{{ knowledgeOnly ? '站内知识' : settings.model || '本站题目提示' }}</small>
+              </div>
+            </form>
+          </template>
+        </div>
+      </template>
     </section>
   </div>
 </template>
 <script>
 import api from '@/common/api';
+import { aiRequestError, aiErrorStatus, needsAiModelSettings } from '@/common/aiDiagnostics';
+import KnowledgeAnswer from '@/components/oj/learning/KnowledgeAnswer';
 import KnowledgeDocumentPicker from '@/components/oj/learning/KnowledgeDocumentPicker';
+import KnowledgeText from '@/components/oj/learning/KnowledgeText';
+import LearningPomodoro from '@/components/oj/learning/LearningPomodoro';
+import KnowledgeDiagram from '@/components/oj/learning/KnowledgeDiagram';
+import { applyPomodoroAction, pomodoroKey, readPomodoro } from '@/common/pomodoro';
 import { citationRoute } from '@/common/knowledgeCitation';
-import { responseData, errorMessage } from '@/common/objective';
+import { responseData, errorMessage, requestId } from '@/common/objective';
 import { currentAiProblem, subscribeAiProblem } from '@/common/aiProblemContext';
+import { problemWorkspaceKey } from '@/common/learning';
+import { diagramDestination, publishNoteDiagramPreview } from '@/common/diagramBoard';
+import { diagramSnapshot } from '@/common/knowledgeDiagram';
 const emptySettings = () => ({ configured: false, hasKey: false, baseUrl: '', model: '', contestBlocked: false });
+const inlineErrors = { hojInlineError: true };
 export default {
   name: 'AiAssistant',
-  components: { KnowledgeDocumentPicker },
+  components: { KnowledgeAnswer, KnowledgeText, KnowledgeDocumentPicker, LearningPomodoro, KnowledgeDiagram },
   data: () => ({
-    knowledgeDocumentIds: [], knowledgeQuery: '', knowledgeResult: null, knowledgeError: '', knowledgePending: false, knowledgeRequest: 0,
-    open: false, question: '', messages: [], includeProfile: false, includeExternalProfile: false, problemDescriptor: null, contextPreview: null, contextLoading: false, includeProblem: false, contextRequest: 0, x: null, y: null, tab: 'chat', settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' }, ready: false, error: '', saving: false, pending: false, epoch: 0, settingsRequest: 0, chatRequest: 0, prompts: ['帮我理解题意', '提示下一步思路', '分析复杂度'] }),
+    open: false, tab: 'chat', ready: false, settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' },
+    question: '', messages: [], hintLevel: 0, error: '', modelSettingsError: false, pending: false, pendingText: '',
+    historyToken: null, lastTodoRunId: null, todoAttempt: null, activeStudyPlan: null,
+    diagramTarget: null, activeDiagramRunId: null,
+    knowledgeLookup: false, useKnowledge: false, includeProfile: false, includeExternalProfile: false, includeProblem: false,
+    knowledgeDocumentIds: [],
+    problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
+    saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0,
+  }),
   computed: {
+    settingsDirty() { return !!this.form.apiKey || this.form.baseUrl !== this.settings.baseUrl || this.form.model !== this.settings.model; },
     authenticated() { return this.$store.getters.isAuthenticated; },
+    timerKey() { return pomodoroKey(this.$store.getters.userInfo.uid); },
+    latestPomodoro() { return this.messages.slice().reverse().find(message => message.pomodoro); },
+    diagramWorkspace() { return 'sketch:' + problemWorkspaceKey(this.$store.getters.userInfo.uid, this.$route); },
+    diagramNoteWorkspace() { return 'notes:' + problemWorkspaceKey(this.$store.getters.userInfo.uid, this.$route); },
+    diagramTargetLabel() {
+      const graph = this.diagramTarget && this.diagramTarget.source;
+      const node = graph && graph.nodes.find(item => item.id === graph.anchorId);
+      return node ? node.label : '';
+    },
+    trainingListRoute() {
+      return { name: 'UserHome', query: { username: this.$store.getters.userInfo.username }, hash: '#saved-training-plans' };
+    },
     identity() { return [(this.$store.getters.userInfo.uid || ''), this.authenticated, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
     blocked() { return !this.ready || this.settings.contestBlocked; },
     availableProblem() { const value=this.problemDescriptor; return value && value.route===this.$route.fullPath && value.uid===(this.$store.getters.userInfo.uid || '') && value.authEpoch===this.$store.getters.authEpoch ? value : null; },
-    position() { return this.x === null ? {} : { left: this.x + 'px', top: this.y + 'px', right: 'auto', bottom: 'auto' }; },
+    programmingProblem() { return this.availableProblem && this.availableProblem.reference.kind === 'PROGRAMMING' ? this.availableProblem : null; },
+    tutoringProblem() { return this.settings.problemTutoring && this.programmingProblem && this.programmingProblem.hasEditor ? this.programmingProblem : null; },
+    knowledgeOnly() { return this.knowledgeLookup || !this.settings.configured && !this.tutoringProblem; },
+    dockRequested() { return this.open && !!this.programmingProblem; },
+    problemTitle() {
+      const { reference, title } = this.availableProblem;
+      return this.programmingProblem ? '#' + reference.problemId + ' ' + title : title;
+    },
+    prompts() {
+      if (this.tutoringProblem) return [
+        { label: '帮我读题', question: '帮我理解题意' },
+        { label: '看看我的代码', question: '看看我的代码，帮我找出问题' },
+        { label: '我该先学什么', question: '根据这题，我该先学什么？' },
+      ];
+      return ['帮我理解题意', '提示下一步思路', '分析复杂度'].map(question => ({ label: question, question }));
+    },
   },
   watch: {
-    '$route.fullPath'() { this.epoch++; this.settingsRequest++; this.clearChat(); this.acceptProblem(currentAiProblem()); this.saving=false; this.form.apiKey=''; if (this.open && this.authenticated) this.loadSettings(); },
+    '$route.fullPath'() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.clearChat(); this.acceptProblem(currentAiProblem()); this.saving=false; this.form.apiKey=''; if (this.open && this.authenticated) this.loadSettings(); },
     identity() { this.reset(); this.open=false; },
     'settings.contestBlocked'(value) { if (value) this.clearChat(); },
-    includeProfile(value) { if (!value) this.includeExternalProfile=false; },
+    includeProfile(value) { this.forgetHistory(); if (!value) this.includeExternalProfile=false; },
+    includeExternalProfile() { this.forgetHistory(); },
+    useKnowledge() { this.forgetHistory(); },
+    dockRequested(value) { this.$emit('dock-change', value); },
   },
-  mounted() { this.unsubscribeProblem=subscribeAiProblem(this.acceptProblem); window.addEventListener('hoj-ai-open-problem', this.openProblem); window.addEventListener('resize', this.clamp); window.addEventListener('hoj-ai-access-changed', this.refreshPolicy); window.addEventListener('hoj-ai-open-settings', this.openSettings); this.timer=window.setInterval(() => { if (this.open && this.authenticated && this.ready && !this.saving) this.loadSettings(true); }, 20000); },
-  beforeDestroy() { this.reset(); this.stopDrag(); if(this.unsubscribeProblem)this.unsubscribeProblem();window.removeEventListener('hoj-ai-open-problem',this.openProblem);window.removeEventListener('resize', this.clamp); window.removeEventListener('hoj-ai-access-changed', this.refreshPolicy); window.removeEventListener('hoj-ai-open-settings', this.openSettings); window.clearInterval(this.timer); },
+  mounted() {
+    this.unsubscribeProblem = subscribeAiProblem(this.acceptProblem);
+    this.$root.$on('hoj:extend-knowledge-diagram', this.extendSavedDiagram);
+    window.addEventListener('hoj-ai-open-problem', this.openProblem);
+    window.addEventListener('hoj-ai-access-changed', this.refreshPolicy);
+    window.addEventListener('hoj-ai-open-settings', this.openSettings);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this.updateViewport);
+      window.visualViewport.addEventListener('scroll', this.updateViewport);
+    }
+    this.timer = window.setInterval(() => {
+      if (this.open && this.authenticated && this.ready && !this.saving) this.loadSettings(true);
+    }, 20000);
+  },
+  beforeDestroy() {
+    this.reset();
+    if (this.dockRequested) this.$emit('dock-change', false);
+    this.unsubscribeProblem();
+    this.$root.$off('hoj:extend-knowledge-diagram', this.extendSavedDiagram);
+    window.removeEventListener('hoj-ai-open-problem', this.openProblem);
+    window.removeEventListener('hoj-ai-access-changed', this.refreshPolicy);
+    window.removeEventListener('hoj-ai-open-settings', this.openSettings);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', this.updateViewport);
+      window.visualViewport.removeEventListener('scroll', this.updateViewport);
+    }
+    window.clearInterval(this.timer);
+  },
   methods: {
-    citationRoute,
-    clearKnowledgeSearch() {
-      this.knowledgeRequest++;
-      this.knowledgeQuery = '';
-      this.knowledgeResult = null;
-      this.knowledgeError = '';
-      this.knowledgePending = false;
+    forgetHistory() {
+      const token=this.historyToken;
+      this.historyToken=null;
+      this.activeStudyPlan=null;
+      this.activeDiagramRunId=null;
+      this.diagramTarget=null;
+      publishNoteDiagramPreview(this);
+      if(token) api.forgetAiHistory(token).catch(() => {});
     },
-    async searchKnowledge() {
-      const query = this.knowledgeQuery.trim();
-      if (this.blocked || this.knowledgePending || !query || query.length > 2000) return;
-      const search = { query, topK: 5 };
-      if (this.knowledgeDocumentIds.length) search.documentIds = this.knowledgeDocumentIds.slice();
-      const request = ++this.knowledgeRequest;
+    isCurrentStudyPlan(plan) {
+      const active=this.activeStudyPlan;
+      return !!active && !!plan && active.id===plan.id && active.revision===plan.revision;
+    },
+    saveStudyPlan() {
+      if (this.blocked || this.pending || !this.activeStudyPlan) return;
+      this.question='执行';
+      this.send();
+    },
+    isDiagramWorkspace(key) {
+      return key === this.diagramWorkspace || key === this.diagramNoteWorkspace;
+    },
+    async extendSavedDiagram(target) {
+      if (this.pending || !this.authenticated || !this.isDiagramWorkspace(target.key) || this.$route.params.contestID) return;
+      if (this.knowledgeLookup) this.toggleKnowledgeLookup();
+      this.tab = 'chat';
       const epoch = this.epoch;
-      const current = () => request === this.knowledgeRequest && epoch === this.epoch;
-      this.knowledgeResult = null;
-      this.knowledgeError = '';
-      this.knowledgePending = true;
+      await this.show();
+      if (epoch !== this.epoch || this.blocked || !this.isDiagramWorkspace(target.key)) return;
+      if (!this.settings.configured) {
+        this.selectTab('settings');
+        return;
+      }
+      this.diagramTarget = { source: target.graph, origin: target };
+      this.focusQuestion();
+    },
+    previewSource(message) {
+      const origin = message.diagramOrigin;
+      const anchor = origin ? origin.graph.anchorId : message.diagramNode;
+      return { source: diagramSnapshot(message.diagram, anchor || null), origin };
+    },
+    extendPreview(message) {
+      if (this.blocked || this.pending || message.diagramSaved || message.diagramRunId !== this.activeDiagramRunId) return;
+      this.diagramTarget = this.previewSource(message);
+      this.clearError();
+      this.focusQuestion();
+    },
+    destinationForDiagram(message) {
+      const key = message.diagramOrigin ? message.diagramOrigin.key : this.diagramWorkspace;
+      return this.authenticated && !this.$route.params.contestID && this.isDiagramWorkspace(key) ? diagramDestination(key) : null;
+    },
+    diagramSaveLabel(message) {
+      if (!message.diagramOrigin) return '加入草稿板';
+      return message.diagramOrigin.key === this.diagramNoteWorkspace ? '更新笔记中的图' : '把新分支加入草稿板';
+    },
+    async saveDiagram(message) {
+      const destination = this.destinationForDiagram(message);
+      if (!destination || this.blocked || this.pending || message.diagramSaved || message.diagramRunId !== this.activeDiagramRunId) return;
+      const epoch = this.epoch, request = ++this.chatRequest;
+      const current = () => epoch === this.epoch && request === this.chatRequest && !this.blocked
+        && destination === this.destinationForDiagram(message) && message.diagramRunId === this.activeDiagramRunId;
+      this.pending = true;
+      this.pendingText = '正在保存知识图';
+      this.clearError();
       try {
-        const result = responseData(await api.knowledgeAnswer({ search, allowModelExcerpts: false }));
-        if (current() && !this.blocked) this.knowledgeResult = result;
+        const status = responseData(await api.aiLearningRun(message.diagramRunId));
+        if (!current()) return;
+        if (status.state !== 'SUCCEEDED' || !status.diagram) throw new Error('绘图结果不可用，请重新生成。');
+        const saved = await destination.apply(status.diagram, message.diagramOrigin, message.diagramRunId, current);
+        if (current()) {
+          message.diagramSaved = saved;
+          this.diagramTarget = null;
+        }
       } catch (error) {
-        if (current()) this.knowledgeError = errorMessage(error);
+        if (current()) this.error = aiErrorStatus(error) ? aiRequestError(error, '保存知识图') : error.message;
       } finally {
-        if (current()) this.knowledgePending = false;
+        if (epoch === this.epoch && request === this.chatRequest) {
+          this.pending = false;
+          this.pendingText = '';
+        }
       }
     },
-    acceptProblem(descriptor) { if(JSON.stringify(descriptor)===JSON.stringify(this.problemDescriptor))return;this.clearChat();this.problemDescriptor=descriptor; },
-    openProblem() { this.tab='chat';this.show(); },
-    setIncludeProblem(value) { const draft=this.question;this.clearChat();this.question=draft;this.includeProblem=value===true;if(this.includeProblem)this.loadProblemContext(); },
+    acceptProblem(descriptor) { if(JSON.stringify(descriptor)===JSON.stringify(this.problemDescriptor))return;this.closeScope();this.clearChat();this.problemDescriptor=descriptor; },
+    openProblem() { if (this.knowledgeLookup) this.toggleKnowledgeLookup(); this.tab='chat';this.show(); },
+    setIncludeProblem(value) { this.clearChat(true);this.includeProblem=value===true;if(this.includeProblem)this.loadProblemContext(); },
     async loadProblemContext() {
       if(!this.availableProblem||!this.includeProblem||this.blocked)return;
-      const epoch=this.epoch, request=++this.contextRequest, descriptor=this.availableProblem;this.contextLoading=true;this.error='';
-      try { const context=responseData(await api.aiProblemContext(descriptor.reference));if(epoch!==this.epoch||request!==this.contextRequest||descriptor!==this.availableProblem||!this.includeProblem)return;this.contextPreview=context;this.$nextTick(this.clamp); }
-      catch(error) { if(epoch===this.epoch&&request===this.contextRequest){this.includeProblem=false;this.contextPreview=null;this.error=errorMessage(error);} }
+      const epoch=this.epoch, request=++this.contextRequest, descriptor=this.availableProblem;this.contextLoading=true;this.clearError();
+      try { const context=responseData(await api.aiProblemContext(descriptor.reference, inlineErrors));if(epoch!==this.epoch||request!==this.contextRequest||descriptor!==this.availableProblem||!this.includeProblem)return;this.contextPreview=context; }
+      catch(error) { if(epoch===this.epoch&&request===this.contextRequest){this.includeProblem=false;this.contextPreview=null;this.closeScope();this.error=errorMessage(error);} }
       finally { if(epoch===this.epoch&&request===this.contextRequest)this.contextLoading=false; }
     },
-    async openSettings() { this.open=true; this.tab='settings'; const epoch=this.epoch; if(this.authenticated) await this.loadSettings(); if(epoch===this.epoch) this.tab='settings'; this.$nextTick(this.clamp); },
+    openSettings() { this.tab = 'settings'; return this.show(); },
     refreshPolicy() { this.epoch++; this.settingsRequest++; this.clearChat(); this.form.apiKey=''; this.saving=false; this.ready=false; if (this.open && this.authenticated) this.loadSettings(true); },
-    reset() { this.epoch++; this.settingsRequest++; this.knowledgeDocumentIds = []; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
-    clearChat() { this.clearKnowledgeSearch(); this.chatRequest++; this.messages=[]; this.question=''; this.pending=false; this.includeProfile=false; this.includeExternalProfile=false;this.contextRequest++;this.includeProblem=false;this.contextPreview=null;this.contextLoading=false; },
+    reset() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.knowledgeDocumentIds=[]; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
+    clearError() { this.error = ''; this.modelSettingsError = false; },
+    clearChat(keepDraft = false) {
+      this.forgetHistory();
+      this.lastTodoRunId = null;
+      this.todoAttempt = null;
+      this.useKnowledge = false;
+      this.testing = false;
+      this.diagnostic = null;
+      this.chatRequest++;
+      this.messages = [];
+      this.hintLevel = 0;
+      if (!keepDraft) this.question = '';
+      this.pending = false;
+      this.pendingText = '';
+      this.includeProfile = false;
+      this.includeExternalProfile = false;
+      this.contextRequest++;
+      this.includeProblem = false;
+      this.contextPreview = null;
+      this.contextLoading = false;
+      this.clearError();
+    },
     login() { this.$store.commit('changeModalStatus', { mode:'Login',visible:true }); },
-    show() { this.open=true; if (this.authenticated) this.loadSettings(); this.$nextTick(() => { this.clamp(); this.focusQuestion(); }); },
-    close() { this.open=false; this.form.apiKey=''; this.stopDrag(); this.$nextTick(() => { const button=this.$el.querySelector('.ai-launcher'); if (button) button.focus(); }); },
+    async show() {
+      if (!this.open) this.returnFocus = document.activeElement;
+      this.open = true;
+      this.$nextTick(() => {
+        this.updateViewport();
+        if (this.$refs.panel) this.$refs.panel.focus({ preventScroll: true });
+      });
+      const epoch = this.epoch;
+      if (this.authenticated) await this.loadSettings();
+      if (epoch === this.epoch && this.open) this.focusPanel();
+    },
+    close() {
+      if (this.knowledgeOnly || this.testing) this.clearChat();
+      this.open = false;
+      this.form.apiKey = '';
+      this.$nextTick(() => {
+        const previous = this.returnFocus;
+        const launcher = this.$refs.launcher;
+        const target = previous && previous !== document.body && previous.isConnected && previous.getClientRects().length
+          ? previous : launcher && launcher.$el;
+        if (target) target.focus({ preventScroll: true });
+      });
+    },
+    closeScope() {
+      if (this.$refs.scope) this.$refs.scope.open = false;
+    },
+    escapePanel() {
+      const scope = this.$refs.scope;
+      if (scope && scope.open) {
+        this.closeScope();
+        scope.querySelector('summary').focus();
+      } else {
+        this.close();
+      }
+    },
+    selectTab(tab) {
+      this.clearError();
+      this.tab = tab;
+      this.focusPanel();
+    },
+    focusPanel() {
+      this.$nextTick(() => {
+        if (!this.$refs.panel) return;
+        this.scrollHistory();
+        if (this.$refs.input && !this.blocked && !this.pending && !window.matchMedia('(max-width: 600px)').matches) {
+          this.$refs.input.focus();
+        } else {
+          this.$refs.panel.focus({ preventScroll: true });
+        }
+      });
+    },
     focusQuestion() { this.$nextTick(() => { if (this.$refs.input && !this.blocked) this.$refs.input.focus(); }); },
+    scrollHistory() {
+      const history = this.$refs.history;
+      if (history) history.scrollTop = history.scrollHeight;
+    },
+    updateViewport() {
+      const panel = this.$refs.panel;
+      const viewport = window.visualViewport;
+      if (!panel || !viewport) return;
+      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      panel.style.setProperty('--ai-visible-height', viewport.height + 'px');
+      panel.style.setProperty('--ai-viewport-bottom', bottom + 'px');
+    },
     async loadSettings(quiet=false) {
       const epoch=this.epoch, request=++this.settingsRequest, previous=this.settings, hadSettings=this.ready || !!this.settings.fingerprint;
-      if (!quiet) { this.ready=false; this.error=''; }
+      if (!quiet) { this.ready=false; this.clearError(); }
       try {
-        const settings=responseData(await api.aiSettings());
+        const settings=responseData(await api.aiSettings(inlineErrors));
+        if (!settings || typeof settings.contestBlocked !== 'boolean') throw new Error('Invalid model settings response');
         if (epoch!==this.epoch || request!==this.settingsRequest) return;
-        const modelChanged=hadSettings && (previous.configured !== settings.configured || previous.fingerprint !== settings.fingerprint);
+        const modelChanged=hadSettings && (previous.configured !== settings.configured || previous.fingerprint !== settings.fingerprint || previous.problemTutoring !== settings.problemTutoring);
         if (modelChanged) { this.clearChat(); this.error='模型配置已更新，旧对话已清空，请核对设置后重新提问'; }
         this.settings=settings; this.ready=true;
-        if (!quiet || modelChanged) { this.form={baseUrl:settings.baseUrl,model:settings.model,apiKey:''}; if (!settings.configured) this.tab='settings'; }
-      } catch (error) { if (epoch===this.epoch && request===this.settingsRequest) { this.ready=false; this.clearChat(); this.error=errorMessage(error); } }
+        if (!quiet || modelChanged) this.form={baseUrl:settings.baseUrl,model:settings.model,apiKey:''};
+      } catch (error) { if (epoch===this.epoch && request===this.settingsRequest) { this.ready=false; this.clearChat(); this.error=aiRequestError(error, '读取模型设置'); } }
     },
     async saveSettings() {
       if (this.saving || this.pending) return;
-      const epoch=this.epoch; this.saving=true; this.error=''; this.settingsRequest++;
+      const keepKnowledge = !this.settings.configured && this.knowledgeLookup;
+      const epoch=this.epoch; this.saving=true; this.clearError(); this.settingsRequest++;
       try {
-        const settings=responseData(await api.saveAiSettings({...this.form}));
+        const settings=responseData(await api.saveAiSettings({...this.form}, inlineErrors));
         if (epoch!==this.epoch) return;
-        this.settings=settings; this.form={baseUrl:settings.baseUrl,model:settings.model,apiKey:''}; this.clearChat(); this.tab='chat'; this.$emit('settings-changed'); this.$message.success('模型设置已保存');
-      } catch (error) { if (epoch===this.epoch) this.error=errorMessage(error); }
+        this.settings = settings;
+        this.form = { baseUrl: settings.baseUrl, model: settings.model, apiKey: '' };
+        if (!keepKnowledge) this.clearChat(true);
+        this.selectTab('chat');
+        this.$emit('settings-changed');
+        this.$message.success('模型设置已保存');
+      } catch (error) { if (epoch===this.epoch) this.error=aiRequestError(error, '保存模型设置'); }
       finally { if (epoch===this.epoch) this.saving=false; }
     },
     async removeSettings() {
       const epoch=this.epoch;
-      try { await this.$confirm('删除后需重新填写 API Key 才能使用助教。', '删除模型配置', {type:'warning'}); } catch (_) { return; }
+      try { await this.$confirm('删除后，使用外部模型前需要重新填写 API Key。', '删除模型配置', {type:'warning'}); } catch (_) { return; }
       if (epoch!==this.epoch || this.saving || this.pending) return;
-      this.saving=true; this.error=''; this.settingsRequest++;
+      this.saving=true; this.clearError(); this.settingsRequest++;
       try {
-        const settings=responseData(await api.removeAiSettings());
+        const settings=responseData(await api.removeAiSettings(inlineErrors));
         if (epoch!==this.epoch) return;
-        this.settings=settings; this.form={baseUrl:'',model:'',apiKey:''}; this.clearChat(); this.$emit('settings-changed'); this.$message.success('模型配置已删除');
-      } catch (error) { if (epoch===this.epoch) this.error=errorMessage(error); }
+        this.settings=settings; this.form={baseUrl:'',model:'',apiKey:''}; this.clearChat(true); this.$emit('settings-changed'); this.$message.success('模型配置已删除');
+      } catch (error) { if (epoch===this.epoch) this.error=aiRequestError(error, '删除模型设置'); }
       finally { if (epoch===this.epoch) this.saving=false; }
     },
-    async send() {
-      const content=this.question.trim(); if (!content || this.pending || this.blocked || !this.settings.configured) return;
-      if(this.includeProblem&&(this.contextLoading||!this.contextPreview||!this.availableProblem))return;
-      const context=this.includeProblem?this.contextPreview:null;
-      const epoch=this.epoch, request=++this.chatRequest, history=this.messages.slice(-14).map(message => ({...message}));
-      while (history.length && history.reduce((sum,message)=>sum+message.content.length,content.length)>32000) history.splice(0,2);
-      const sent=[...history,{role:'user',content}]; this.messages=sent; this.pending=true; this.error='';
+    citationRoute,
+    setKnowledge(enabled) {
+      this.useKnowledge = enabled;
+    },
+    toggleKnowledgeLookup() {
+      const enabled = !this.knowledgeOnly;
+      this.closeScope();
+      this.clearChat(true);
+      this.knowledgeLookup = enabled;
+      this.focusQuestion();
+    },
+    knowledgeReply(search, result) {
+      const fallback = result.generationFailed ? '' : result.items.length
+        ? '找到了一些相关资料。' : '当前可见资料中没有找到相关内容。';
+      return { role: 'assistant', content: result.content || fallback, knowledge: result, knowledgeSearch: search };
+    },
+    async explainKnowledge(message, index) {
+      if (this.blocked || this.pending || !message.knowledgeSearch) return;
+      if (!this.settings.configured) {
+        this.selectTab('settings');
+        return;
+      }
+      const epoch = this.epoch, request = ++this.chatRequest, modelFingerprint = this.settings.fingerprint;
+      const current = () => epoch === this.epoch && request === this.chatRequest && !this.settings.contestBlocked;
+      this.pending = true;
+      this.pendingText = '正在用模型解释';
+      this.clearError();
       try {
-        const reply=responseData(await api.aiChat({messages:sent,modelFingerprint:this.settings.fingerprint,problemContext:context?{reference:context.reference,fingerprint:context.fingerprint}:undefined,includeProfile:this.includeProfile,includeExternalProfile:this.includeProfile && this.includeExternalProfile}));
+        const result = responseData(await api.knowledgeAnswer({
+          search: message.knowledgeSearch, allowModelExcerpts: true, modelFingerprint,
+          evidenceFingerprint: message.knowledge.evidenceFingerprint,
+        }, inlineErrors));
+        if (!current()) return;
+        if (modelFingerprint !== this.settings.fingerprint
+            || (result.modelUsed || result.excerptsSent) && result.modelFingerprint !== modelFingerprint) {
+          this.error = '模型配置已变化，请重新确认后继续解释';
+          this.loadSettings(true);
+          return;
+        }
+        this.$set(this.messages, index, this.knowledgeReply(message.knowledgeSearch, result));
+      } catch (error) {
+        if (!current()) return;
+        if ([401, 403].includes(aiErrorStatus(error))) this.clearChat();
+        this.error = aiRequestError(error, '生成资料解释');
+        this.modelSettingsError = needsAiModelSettings(error);
+        this.loadSettings(true);
+      } finally {
+        if (epoch === this.epoch && request === this.chatRequest) {
+          this.pending = false;
+          this.pendingText = '';
+          this.$nextTick(this.scrollHistory);
+        }
+      }
+    },
+    async testSettings() {
+      if (!this.settings.configured || this.blocked || this.saving || this.pending || this.settingsDirty) return;
+      const request = ++this.chatRequest, fingerprint = this.settings.fingerprint;
+      this.pending = true; this.testing = true; this.diagnostic = null; this.clearError();
+      try {
+        const reply = responseData(await api.aiChat({ messages: [{ role: 'user', content: '请只回复 OK。' }], modelFingerprint: fingerprint }, inlineErrors));
+        if (request !== this.chatRequest || this.blocked) return;
+        const ok = reply.modelFingerprint === fingerprint && !!(reply.content || '').trim();
+        this.diagnostic = { ok, text: ok ? '连接成功，已保存的模型返回了文字回复。' : '测试结果与当前配置不一致，请重新加载设置。' };
+      } catch (error) {
+        if (request === this.chatRequest && !this.blocked) this.diagnostic = { ok: false, text: aiRequestError(error, '测试模型连接') };
+      } finally {
+        if (request === this.chatRequest) { this.testing = false; this.pending = false; }
+      }
+    },
+    async waitForLearningAction(run, current) {
+      const until = Date.now() + 65000;
+      while (['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(run.state)) {
+        await new Promise(resolve => window.setTimeout(resolve, 1200));
+        if (!current()) return null;
+        if (Date.now() >= until) throw new Error('学习操作等待超时。');
+        run = responseData(await api.aiLearningRun(run.runId));
+      }
+      return current() ? run : null;
+    },
+    async send() {
+      const content=this.question.trim(), pageProblem=this.programmingProblem, problem=this.tutoringProblem;
+      const knowledge = this.knowledgeOnly, fingerprint = this.settings.fingerprint;
+      if (!content || this.pending || this.blocked) return;
+      if(!knowledge&&this.includeProblem&&(this.contextLoading||!this.contextPreview||!this.availableProblem))return;
+      let context=!knowledge&&this.includeProblem?this.contextPreview:null;
+      if (knowledge && content.length > 2000) { this.error = '知识库问题最多 2000 字符，请缩短后发送。'; return; }
+      if (this.activeStudyPlan && this.activeStudyPlan.expiresAt <= Date.now()) this.activeStudyPlan=null;
+      const studyPlan=this.activeStudyPlan;
+      const epoch=this.epoch, request=++this.chatRequest, history=this.messages.slice(-14);
+      const current = () => epoch === this.epoch && request === this.chatRequest && !this.settings.contestBlocked;
+      while (history.length && history.reduce((sum,message)=>sum+message.content.length,content.length)>32000) history.splice(0,2);
+      const studyPlanJustShown=!!studyPlan && history.length>0 && this.isCurrentStudyPlan(history[history.length-1].studyPlan);
+      const last = history[history.length-1];
+      const shownDiagram = last && last.diagram && !last.diagramSaved && last.diagramRunId === this.activeDiagramRunId;
+      const diagram = this.diagramTarget || (shownDiagram ? this.previewSource(last) : null);
+      const sent = [...history, { role: 'user', content }];
+      this.messages = sent;
+      this.pending = true;
+      this.pendingText = knowledge ? '正在检索讲义' : problem ? '正在判断问题并准备回答' : '正在准备回答';
+      this.clearError();
+      this.closeScope();
+      this.$nextTick(this.scrollHistory);
+      let awaitingAction = false;
+      try {
+        if (knowledge) {
+          this.knowledgeLookup = true;
+          const search = { query: content, topK: 5 };
+          if (this.knowledgeDocumentIds.length) search.documentIds = this.knowledgeDocumentIds.slice();
+          const result = responseData(await api.knowledgeAnswer({ search, allowModelExcerpts: false }, inlineErrors));
+          if (epoch !== this.epoch || request !== this.chatRequest || this.settings.contestBlocked) return;
+          this.messages = [...sent, this.knowledgeReply(search, result)].slice(-14);
+          this.question = ''; return;
+        }
+        const snapshot = problem ? problem.readEditor() : null;
+        if (pageProblem && !problem && !context) {
+          context = responseData(await api.aiProblemContext(pageProblem.reference, inlineErrors));
+          if (epoch !== this.epoch || request !== this.chatRequest || pageProblem !== this.programmingProblem || this.settings.contestBlocked) return;
+          if (!context || !/^[0-9a-f]{64}$/.test(context.fingerprint)) throw new Error('无法确认当前题面');
+        }
+        if (this.settings.configured) {
+          const key = JSON.stringify([content, fingerprint, this.historyToken, this.lastTodoRunId, this.includeProfile,
+            this.includeExternalProfile, studyPlan && studyPlan.id, studyPlan && studyPlan.revision, diagram,
+            !!this.diagramTarget]);
+          if (!this.todoAttempt || this.todoAttempt.key !== key)
+            this.todoAttempt = { key, id: requestId(), timerRevision: readPomodoro(this.timerKey).revision };
+        }
+        const payload = {
+          messages: [{ role: 'user', content }], historyToken: this.historyToken,
+          todoRequestId: this.settings.configured ? this.todoAttempt.id : undefined,
+          lastTodoRunId: this.lastTodoRunId || undefined,
+          studyPlanId: studyPlan ? studyPlan.id : undefined,
+          studyPlanRevision: studyPlan ? studyPlan.revision : undefined,
+          studyPlanJustShown,
+          diagramContext: diagram ? diagram.source : undefined,
+          extendDiagram: !!this.diagramTarget,
+          modelFingerprint: fingerprint,
+          problemContext: context ? {reference:context.reference, fingerprint:context.fingerprint} : undefined,
+          currentProblem: problem ? problem.reference : undefined,
+          turnId: problem ? requestId().slice('obj_'.length) : undefined,
+          editorHasCode: problem ? !!(snapshot && snapshot.code.trim()) : undefined,
+          hintLevel: problem ? this.hintLevel + 1 : undefined,
+          allowModelExcerpts: problem ? this.useKnowledge : undefined,
+          includeProfile: this.includeProfile,
+          includeExternalProfile: !problem && this.includeProfile && this.includeExternalProfile,
+        };
+        let reply = responseData(await api.aiChat(payload, inlineErrors));
+        if (reply.studyPlanApplied) {
+          if (!current()) return;
+          this.activeStudyPlan=null;
+          this.todoAttempt=null;
+          this.historyToken=reply.historyToken || null;
+          this.$root.$emit('hoj:account-tasks-changed',this.$store.getters.userInfo.uid);
+          this.messages=[...sent,{ role: 'assistant', todo: true, content: reply.studyPlanApplied.message }].slice(-14);
+          this.question='';
+          return;
+        }
+        const learningRun = reply.learningRun || reply.todoRun;
+        if (learningRun) {
+          if (!current()) return;
+          awaitingAction = true;
+          this.pendingText = learningRun.purpose === 'DIAGRAM' ? '正在整理知识图'
+            : learningRun.purpose === 'TRAINING_LIST' ? '正在为你选题' : '正在处理学习安排';
+          const completed = await this.waitForLearningAction(learningRun, current);
+          if (!completed) return;
+          const timerRevision = this.todoAttempt.timerRevision;
+          this.todoAttempt = null;
+          this.historyToken = reply.historyToken || null;
+          if (completed.state === 'SUCCEEDED') {
+            this.lastTodoRunId = completed.recentTask ? completed.runId : null;
+            const uid=this.$store.getters.userInfo.uid;
+            const answer = { role: 'assistant', todo: true, content: completed.message };
+            if (completed.timerAction) {
+              const updated=applyPomodoroAction(this.timerKey,completed.timerAction,completed.runId,timerRevision);
+              if (updated.error) { this.messages=history; this.error=updated.error; return; }
+              answer.content=updated.message;
+              answer.pomodoro=true;
+            } else if (completed.diagram) {
+              answer.diagramRunId = completed.runId;
+              answer.diagramNode = '';
+              answer.diagramOrigin = diagram && completed.diagram.id === diagram.source.id ? diagram.origin : null;
+              if (answer.diagramOrigin) {
+                const existing = new Set(answer.diagramOrigin.graph.nodes.map(node => node.id));
+                const added = completed.diagram.nodes.filter(node => !existing.has(node.id)).map(node => node.id);
+                answer.diagram = { ...completed.diagram, addedNodeIds: added };
+              } else answer.diagram = completed.diagram;
+              answer.diagramSaved = '';
+              this.activeDiagramRunId = completed.runId;
+              this.diagramTarget = null;
+              publishNoteDiagramPreview(this, this.diagramNoteWorkspace, {
+                runId: completed.runId,
+                title: completed.diagram.title,
+                expiresAt: Date.now() + 30 * 60 * 1000,
+              });
+            } else if (completed.studyPlan) {
+              answer.studyPlan=completed.studyPlan;
+              this.activeStudyPlan=completed.studyPlan.confirmed ? null : completed.studyPlan;
+            } else if (completed.trainingPlanId) {
+              this.$root.$emit('hoj:training-plans-changed',uid);
+              answer.trainingPlan=true;
+            } else this.$root.$emit('hoj:account-tasks-changed',uid);
+            this.messages = [...sent,answer].slice(-14);
+            this.question = '';
+          } else {
+            this.messages = history;
+            this.error = completed.message || '学习操作未完成，请重试。';
+          }
+          return;
+        }
+        if (reply.needsEditorSnapshot) {
+          if (epoch !== this.epoch || request !== this.chatRequest || this.settings.contestBlocked) return;
+          if (!problem || problem !== this.tutoringProblem || reply.modelFingerprint !== this.settings.fingerprint
+              || (reply.turnId != null && reply.turnId !== payload.turnId) || !/^[0-9a-f]{64}$/.test(reply.problemFingerprint)) {
+            this.clearChat(); this.error='题目或模型配置已变化，请重新提问'; return;
+          }
+          this.pendingText = '正在等待代码分析';
+          reply = responseData(await api.aiChat({
+            ...payload, editorSnapshot: { ...snapshot, problemFingerprint: reply.problemFingerprint },
+          }, inlineErrors));
+        }
         // A foreground settings read pauses new sends; it need not discard an already authorized reply.
         if (epoch!==this.epoch || request!==this.chatRequest || this.settings.contestBlocked) return;
-        if (reply.modelFingerprint !== this.settings.fingerprint) { this.clearChat(); this.error='模型配置已变化，请核对设置后重新提问'; this.loadSettings(true); return; }
-        if(context&&(reply.problemContextIncluded!==true||reply.problemFingerprint!==context.fingerprint)) { this.clearChat();this.error='题面已变化，请重新核验后提问';return; }
-        this.messages=[...sent,{role:'assistant',content:reply.content}].slice(-14); this.question='';
+        if (reply.modelUsed !== false && reply.modelFingerprint !== this.settings.fingerprint) { this.clearChat(); this.error='模型配置已变化，请核对设置后重新提问'; this.loadSettings(true); return; }
+        if (context && (reply.problemFingerprint !== context.fingerprint || reply.modelUsed !== false && reply.problemContextIncluded !== true)) {
+          this.clearChat(); this.error='题面已变化，请重新核验后提问'; return;
+        }
+        if (Number.isInteger(reply.hintLevel)) this.hintLevel = reply.hintLevel;
+        this.todoAttempt = null;
+        this.lastTodoRunId = null;
+        this.historyToken = reply.historyToken || null;
+        const answer = { role: 'assistant', content: [reply.content, reply.sourcesMessage].filter(Boolean).join('\n') };
+        if (reply.sourceItems && reply.sourceItems.length) {
+          const { sourceItems, claims, citations, unansweredQuestions, generationFailed } = reply;
+          answer.knowledge = { items: sourceItems, claims, citations, unansweredQuestions, generationFailed };
+        }
+        if (reply.modelUsed && Number.isInteger(reply.codeLines) && reply.codeLines > 0 && ['EDITOR', 'SUBMISSION'].includes(reply.codeSource)) {
+          const source = reply.codeSource === 'SUBMISSION' ? '本人提交' : '发送时的编辑器';
+          answer.codeReceipt = `本轮已附带${source}代码（${reply.codeLines} 行）`;
+        }
+        this.messages=[...sent,answer].slice(-14); this.question='';
       } catch (error) {
         if (epoch!==this.epoch || request!==this.chatRequest) return;
-        const status=error && (error.data && error.data.status || error.response && error.response.data && error.response.data.status);
-        if(context && [403,404,409].includes(status)) { this.clearChat();this.question=content; }
+        if (awaitingAction) {
+          this.messages = history;
+          this.error = aiErrorStatus(error) ? aiRequestError(error, '查询学习操作结果')
+            : '暂时无法收到执行结果，重新发送这句话可查询原请求。';
+          return;
+        }
+        const status = aiErrorStatus(error);
+        if ((context || pageProblem) && [403, 404, 409].includes(status)) { this.clearChat(); this.question = content; }
         else this.messages=history;
-        this.error=errorMessage(error); this.loadSettings(true);
-      } finally { if (epoch===this.epoch && request===this.chatRequest) { this.pending=false; this.$nextTick(() => { if (this.$refs.history) this.$refs.history.scrollTop=this.$refs.history.scrollHeight; }); } }
+        this.error = aiRequestError(error, knowledge ? '查询知识库' : '发送对话');
+        this.modelSettingsError = needsAiModelSettings(error);
+        this.loadSettings(true);
+      } finally {
+        if (epoch === this.epoch && request === this.chatRequest) {
+          this.pending = false;
+          this.pendingText = '';
+          this.$nextTick(this.scrollHistory);
+        }
+      }
     },
-    startDrag(event) { if (event.button !== 0 || event.target.closest('button')) return; const rect = event.currentTarget.parentElement.getBoundingClientRect(); this.drag = { x: event.clientX - rect.left, y: event.clientY - rect.top }; window.addEventListener('pointermove', this.move); window.addEventListener('pointerup', this.stopDrag); window.addEventListener('pointercancel', this.stopDrag); },
-    move(event) { if (!this.drag) return; this.x = event.clientX - this.drag.x; this.y = event.clientY - this.drag.y; this.clamp(); },
-    clamp() { if (this.x === null) return; const popup = this.$el.querySelector('.ai-popup'); if (!popup) return; const top=window.innerWidth<=600?88:8;this.x = Math.max(8, Math.min(this.x, window.innerWidth - popup.offsetWidth - 8)); this.y = Math.max(top, Math.min(this.y, window.innerHeight - popup.offsetHeight - 8)); },
-    stopDrag() { this.drag = null; window.removeEventListener('pointermove', this.move); window.removeEventListener('pointerup', this.stopDrag); window.removeEventListener('pointercancel', this.stopDrag); },
   },
 };
 </script>
 <style scoped>
-.ai-context-refresh { float: right; padding: 2px 0; }
-.ai-problem-context { padding: 12px 0; margin-top: 10px; border-bottom: 1px solid var(--line); font-size: 12px; }.ai-problem-context>p { margin: 6px 0; overflow-wrap: anywhere; }.ai-problem-context small { color: var(--muted); line-height: 1.8; }.ai-problem-context .el-checkbox { white-space: normal; }.ai-problem-context details { max-height: 190px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }.ai-problem-context summary { cursor: pointer; color: var(--accent); padding-bottom: 6px; }.ai-problem-context pre { font: inherit; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
-.ai-launcher { position: fixed; right: 24px; bottom: 80px; z-index: 2001; box-shadow: 0 6px 24px #17465a24; }
-.ai-popup { position: fixed; right: 24px; bottom: 80px; width: 430px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 104px); overflow: auto; z-index: 2002; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: 0 16px 64px #102a4433; }
-.ai-popup header { display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; border-bottom: 1px solid var(--line); font-weight: 600; cursor: move; touch-action: none; }
-.ai-popup header button { border: 0; background: transparent; font-size: 23px; color: var(--muted); cursor: pointer; }
-.ai-popup-body { padding: 18px; }
-.ai-popup-body p { line-height: 1.8; }
-.ai-context { font-size: 12px; color: var(--accent); }
-.ai-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin: 16px 0; }
-.ai-prompts .el-button { margin: 0; }
-.ai-send { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
-.ai-tabs { display:flex; gap:20px; margin-bottom:16px; border-bottom:1px solid var(--line); }.ai-tabs button { padding:0 0 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--muted); font:inherit; cursor:pointer; }.ai-tabs button[aria-current] { color:var(--accent); border-color:var(--accent); }.ai-tabs button:focus-visible,.ai-popup header button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.ai-loading { padding:20px 0; }.ai-settings label { display:block; margin:18px 0 8px; font-weight:600; font-size:13px; }.ai-settings small,.ai-send small,.ai-privacy { color:var(--muted); font-size:11px; line-height:1.8; }.ai-settings small { display:block; margin-top:6px; }.ai-settings-actions { display:flex; gap:12px; margin-top:20px; }.ai-settings-actions .el-button { margin:0; }.ai-context { display:flex; gap:12px; justify-content:space-between; align-items:center; margin:8px 0; overflow-wrap:anywhere; }.ai-context .el-button { flex-shrink:0; }.ai-history { max-height:35dvh; min-height:140px; overflow-y:auto; padding:4px 2px 12px; }.ai-empty { padding:16px 0; }.ai-empty p { color:var(--muted); font-size:13px; }.ai-message { padding:10px 12px; margin:0 0 12px; border-radius:8px; background:var(--soft); }.ai-message-assistant { background:transparent; border-left:2px solid var(--accent); border-radius:0; }.ai-message strong { font-size:12px; color:var(--muted); }.ai-message p { font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0 0; }.ai-profile-toggle { margin-top:12px; }.ai-privacy { margin:12px 0 0; }.ai-popup .el-alert + .el-alert { margin-top:10px; }
-@media(max-width:600px) { .ai-launcher { right:16px; }.ai-popup { right:16px; max-height:calc(100dvh - 184px); }.ai-popup-body { padding:14px; } }
+.ai-launcher {
+  position: fixed;
+  right: 24px;
+  bottom: 80px;
+  z-index: 2001;
+  box-shadow: 0 6px 24px #17465a24;
+}
+.ai-popup {
+  position: fixed;
+  box-sizing: border-box;
+  inset: 104px 24px 24px auto;
+  z-index: 2002;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--ai-drawer-width, 400px), calc(100vw - 48px));
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px #102a4424;
+}
+.ai-header, .ai-header-actions, .ai-context, .ai-topic {
+  display: flex;
+  align-items: center;
+}
+.ai-header {
+  flex-shrink: 0;
+  justify-content: space-between;
+  padding: 10px 14px 10px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-header h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.ai-header-actions { gap: 5px; }
+.ai-text-button, .ai-close, .ai-prompts button {
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.ai-text-button, .ai-close { background: transparent; border: 0; border-radius: 6px; }
+.ai-text-button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
+.ai-close { width: 34px; height: 34px; font-size: 17px; color: var(--muted); }
+.ai-text-button:not(:disabled):hover, .ai-close:hover { background: var(--soft); }
+.ai-text-button:disabled, .ai-prompts button:disabled { color: var(--muted); cursor: default; opacity: .65; }
+.ai-panel-state { padding: 18px; color: var(--muted); line-height: 1.7; }
+.ai-panel-state h3, .ai-empty h3 { margin: 0 0 12px; color: var(--text); font-size: 16px; font-weight: 600; }
+.ai-panel-state p { margin: 0 0 12px; }
+.ai-contest-alert { flex-shrink: 0; width: auto; margin: 10px 16px 0; }
+.ai-chat {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.ai-context {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  min-height: 42px;
+  padding: 4px 14px 4px 18px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-topic { flex: 1 1 auto; gap: 8px; min-width: 0; font-size: 13px; }
+.ai-topic span { flex-shrink: 0; color: var(--muted); }
+.ai-topic strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-clear { flex-shrink: 0; font-size: 12px; }
+.ai-history {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  padding: 20px 18px 12px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.ai-history:focus-visible { outline-offset: -3px; }
+.ai-empty { padding: 4px 0 18px; }
+.ai-prompts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-prompts button {
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.ai-prompts button:not(:disabled):hover { border-color: var(--accent); background: var(--soft); }
+.ai-message { width: 100%; min-width: 0; margin: 0 0 18px; overflow-wrap: anywhere; }
+.ai-message-user { box-sizing: border-box; width: fit-content; max-width: 100%; margin-left: auto; padding: 8px 12px; border-radius: 10px; background: var(--soft); }
+.ai-message-speaker { display: block; margin-bottom: 3px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ai-message-assistant .ai-message-speaker { color: var(--accent); }
+.ai-user-text { margin: 0; white-space: pre-wrap; }
+.ai-message-prose /deep/ p { margin: 0 0 .65em; }
+.ai-message-prose /deep/ ul, .ai-message-prose /deep/ ol,
+.ai-unanswered ul { margin: .5em 0; padding-left: 1.7em; }
+.ai-message-prose /deep/ pre { margin: .6em 0; padding: 9px 11px; }
+.ai-message-prose /deep/ :not(pre) > code { padding: 2px 4px; border-radius: 3px; background: var(--soft); }
+.ai-reply-error { color: var(--muted); }
+.ai-study-plan { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ai-study-plan ul { list-style: none; padding: 0; margin: 8px 0; }
+.ai-study-plan li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.ai-study-plan li span { flex: 1 1 120px; }
+.ai-study-plan time, .ai-study-plan small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ai-diagram-actions, .ai-diagram-target { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.ai-diagram-actions { margin-top: 8px; }
+.ai-diagram-actions .el-button { margin-left: 0; }
+.ai-diagram-actions select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--surface); color: var(--text); }
+.ai-diagram-actions small, .ai-diagram-target { color: var(--muted); font-size: 12px; }
+.ai-diagram-target { margin-bottom: 6px; justify-content: space-between; }
+.ai-unanswered { margin-top: 10px; font-size: 13px; }
+.ai-reply-sources { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ai-reply-sources summary, .ai-context-preview summary { color: var(--accent); font-size: 13px; cursor: pointer; }
+.ai-source { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line); font-size: 13px; }
+.ai-source p { margin: 1px 0 0; color: var(--muted); white-space: pre-wrap; }
+.ai-code-receipt { display: flex; align-items: baseline; gap: 5px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.ai-pending { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.ai-compose {
+  flex: 0 0 auto;
+  padding: 12px 14px 9px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.ai-compose-error { margin-bottom: 10px; }
+.ai-compose-error /deep/ .el-alert__description { margin: 3px 0 0; }
+.ai-compose-error .el-button { padding: 4px 0; }
+.ai-compose-input { display: flex; align-items: flex-end; gap: 8px; }
+.ai-compose-input .el-textarea { flex: 1 1 auto; min-width: 0; }
+.ai-compose-input /deep/ .el-textarea__inner { min-height: 60px; padding: 8px 10px; font-size: 14px; }
+.ai-compose-input .el-button { min-width: 60px; min-height: 34px; flex-shrink: 0; }
+.ai-compose-tools { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 28px; gap: 8px; margin-top: 5px; }
+.ai-current-model { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
+.ai-knowledge-toggle { flex-shrink: 0; color: var(--accent); font-size: 12px; }
+.ai-source-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.ai-source-actions small { color: var(--muted); }
+.ai-source-actions .el-button { padding: 8px 0; }
+.ai-scope { flex-shrink: 0; }
+.ai-scope > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  list-style: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-scope > summary::-webkit-details-marker { display: none; }
+.ai-scope > summary::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.ai-scope[open] > summary::after { transform: rotate(225deg); }
+.ai-scope > summary:hover, .ai-scope[open] > summary { background: var(--soft); }
+.ai-scope-content {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 calc(100% + 7px);
+  max-height: min(340px, 48dvh, calc(var(--ai-visible-height, 100dvh) - 150px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #102a4424;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.ai-scope-content > * + * { margin-top: 9px; }
+.ai-scope-content .el-checkbox { display: block; margin-right: 0; white-space: normal; }
+.ai-scope-content /deep/ .el-checkbox__label { padding-left: 7px; font-size: 13px; }
+.ai-scope-option small { display: block; margin: 2px 0 0 21px; color: var(--muted); }
+.ai-problem-context p { margin: 0; overflow-wrap: anywhere; color: var(--muted); }
+.ai-context-refresh { margin: 0 0 2px 21px; padding: 2px 0; }
+.ai-context-preview { margin-top: 7px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.ai-context-preview pre { margin: 4px 0 9px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-settings { flex: 1 1 auto; min-height: 0; padding: 18px; overflow-y: auto; }
+.ai-settings-intro { margin: 0 0 14px; color: var(--muted); line-height: 1.65; }
+.ai-settings label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+.ai-settings small { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.ai-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.ai-settings-actions .el-button { margin: 0; }
+.ai-settings .el-alert { margin-top: 8px; }
+@media (max-height: 600px) and (min-width: 601px) {
+  .ai-popup { top: 80px; bottom: 12px; }
+}
+@media (max-width: 600px) {
+  .ai-launcher { right: 16px; }
+  .ai-popup {
+    inset: auto 0 var(--ai-viewport-bottom, 0px);
+    width: 100%;
+    height: min(86dvh, calc(var(--ai-visible-height, 100dvh) - 6px));
+    border-radius: 14px 14px 0 0;
+  }
+  .ai-history { padding: 16px 16px 10px; }
+  .ai-compose { padding-bottom: max(9px, env(safe-area-inset-bottom)); }
+}
 </style>

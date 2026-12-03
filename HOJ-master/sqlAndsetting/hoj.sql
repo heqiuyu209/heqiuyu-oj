@@ -2228,6 +2228,15 @@ CREATE TABLE IF NOT EXISTS ai_contest_entry (
   CONSTRAINT fk_ai_entry_contest FOREIGN KEY (cid) REFERENCES contest(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS ai_problem_help (
+  pid BIGINT NOT NULL,
+  statement_hash CHAR(64) NOT NULL,
+  revision BIGINT NOT NULL DEFAULT 1,
+  published TINYINT NOT NULL DEFAULT 1,
+  material_json TEXT NOT NULL,
+  PRIMARY KEY (pid, statement_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Server-timed virtual practice; existing installations use virtual-contests.sql.
 CREATE TABLE IF NOT EXISTS contest_virtual_run (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

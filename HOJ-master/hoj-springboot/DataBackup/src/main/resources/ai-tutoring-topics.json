@@ -1,0 +1,11 @@
+[
+  {"code":"input-output","name":"基本输入输出","aliases":["输入输出","读入","cin","cout"],"requires":[],"exercise":"读入两个整数，再原样输出，确认两次读入都成功。"},
+  {"code":"loops","name":"for 循环","aliases":["for","for循环","循环"],"requires":[],"exercise":"用一个 for 循环依次输出 1、2、3，手算每轮的循环变量。"},
+  {"code":"addition","name":"变量相加","aliases":["加法","相加","A+B"],"requires":["input-output"],"exercise":"读入 1 和 2，把两个变量的和保存后输出。"},
+  {"code":"arrays","name":"数组","aliases":["一维数组","数组遍历"],"requires":["loops"],"exercise":"把 3 个整数存进数组，用 for 循环逐项读出。"},
+  {"code":"basics.binary-search","name":"二分查找","aliases":["二分","binary search"],"requires":["arrays"],"exercise":"在有序数组 [1, 4, 7, 9] 里找 7，每次写下排除的那一半。"},
+  {"code":"graph.general","name":"图的表示与邻接表","aliases":["图论基础","邻接表","图的表示","graphs"],"requires":["arrays"],"exercise":"记下 A→B、A→C、C→B 三条边，用循环找出从 A 出发能到达哪些点。"},
+  {"code":"graph.shortest-path","name":"带权路径与距离更新","aliases":["最短路","最短路径","松弛","更新距离","shortest paths"],"requires":["graph.general"],"exercise":"比较 A→B 花 5 与 A→C→B 各花 1 的路线，写下发现短路线后 B 的新距离。"},
+  {"code":"data-structure.heap","name":"优先队列","aliases":["堆与优先队列","堆","priority queue"],"requires":["arrays"],"exercise":"把距离 5、1、3 放进最小优先队列，预测每次取出的值。"},
+  {"code":"dijkstra","name":"Dijkstra 最短路","aliases":["Dijkstra"],"requires":["graph.shortest-path","data-structure.heap"],"exercise":"在三点小图上，每轮先取当前距离最小的点，再尝试更新它的邻居。"}
+]
