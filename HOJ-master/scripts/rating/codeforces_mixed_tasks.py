@@ -4,6 +4,7 @@ Requires numpy. Reuses Codeforces attempt/cohort features from codeforces_precis
 and split definitions from codeforces_mixed without modifying frozen v1 artifacts.
 """
 import argparse
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
@@ -20,14 +21,20 @@ from rating_model import digest, load_observations, timestamp, write_json
 
 def load_mixed_task_inputs(inputs, start=None, end=None):
     """Load and validate mixed Div.2/Div.3 contests, problems, attempts, and rated people."""
+    inputs = tuple(inputs)
     people, contests, sources = load_mixed(inputs)
     people, contests = select_period(people, contests, start, end)
     items = []
     catalog = {}
     seen_observations = set()
-    for source in inputs:
-        raw_items, _ = load_observations(source / 'events.csv', 'contest')
-        source_problems = json.loads((source / 'problems.json').read_text(encoding='utf-8'))
+    for source, fingerprint in zip(inputs, sources):
+        events_path = source / 'events.csv'
+        events_bytes = events_path.read_bytes()
+        problem_bytes = (source / 'problems.json').read_bytes()
+        raw_items, _ = load_observations(events_path, 'contest', source_bytes=events_bytes)
+        source_problems = json.loads(problem_bytes)
+        fingerprint.update(events_sha256=hashlib.sha256(events_bytes).hexdigest(),
+                           problems_sha256=hashlib.sha256(problem_bytes).hexdigest())
         for pid, problem in source_problems.items():
             cid = str(problem['contest_id'])
             if cid not in contests:
@@ -388,11 +395,8 @@ def run(args):
     if set(contests) & set(rep_contests):
         raise ValueError('primary and replication contests overlap')
     split = split_ids(contests, timestamp(args.validation_start), timestamp(args.test_start))
-    base_task_model = (
-        json.loads(args.base_task_model.read_text(encoding='utf-8'))['model']
-        if args.base_task_model is not None
-        else None
-    )
+    base_model_bytes = args.base_task_model.read_bytes() if args.base_task_model is not None else None
+    base_task_model = json.loads(base_model_bytes)['model'] if base_model_bytes is not None else None
 
     args.out.mkdir(parents=True, exist_ok=True)
     plan = {
@@ -406,7 +410,7 @@ def run(args):
         'replication_test_start': args.replication_test_start,
         'primary_period': [args.period_start, args.period_end],
         'replication_period': [args.replication_start, args.replication_end],
-        'base_task_model_sha256': digest(args.base_task_model) if args.base_task_model else None,
+        'base_task_model_sha256': hashlib.sha256(base_model_bytes).hexdigest() if base_model_bytes is not None else None,
         'numpy_version': np.__version__,
         'code_hashes': {
             name: digest(Path(__file__).parent / name)

@@ -1,19 +1,23 @@
+import json
+import tempfile
 import unittest
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 
 try:
     import numpy as np
 except ImportError:
     np = None
 
-from rating_model import Parameters, Player, contest_delta, timestamp
+from rating_model import Parameters, Player, contest_delta, digest, timestamp
 
 if np is not None:
     from codeforces_newcomer import (
         evaluate_newcomer_candidates,
         format_returning_newcomer_loss,
         fast_contest_delta_with_rates,
+        load_cached_with_newcomers,
         newcomer_replay,
         sample_subset_pair_scores,
         sample_unique_indices,
@@ -22,6 +26,38 @@ if np is not None:
 
 @unittest.skipIf(np is None, 'numpy required for newcomer tests')
 class NewcomerTest(unittest.TestCase):
+    def test_snapshot_provenance_hashes_consumed_bytes_and_checks_saved_pin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / 'cache').mkdir()
+            snapshot = source / 'cache' / 'contest.ratingChanges-contestId-17.json'
+            event = {'contestId':17,'handle':'first','rank':1,'oldRating':0}
+            snapshot.write_text(json.dumps({'status':'OK','result':[event]}),encoding='utf-8')
+            original_hash = digest(snapshot)
+            metadata_path = source / 'export-metadata.json'
+            metadata = {'data_origin':'codeforces-public-api','rating_assumed':False,
+                        'contests':[{'contest_id':17,'division':'div2','start':'2026-01-01T00:00:00Z',
+                                     'end':'2026-01-01T02:00:00Z'}],
+                        'sources':[{'contest_id':17,'rating_changes_sha256':original_hash}]}
+            metadata_path.write_text(json.dumps(metadata),encoding='utf-8')
+            people, _, sources = load_cached_with_newcomers([source])
+            self.assertEqual(0,people[0]['old_rating'])
+            self.assertEqual({'17':original_hash},sources[0]['rating_changes_sha256_by_contest'])
+
+            event['oldRating'] = 1430
+            snapshot.write_text(json.dumps({'status':'OK','result':[event]}),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'hash does not match export metadata for contest 17'):
+                load_cached_with_newcomers([source])
+
+            # Legacy exports may lack the saved pin. Even then the plan records
+            # the bytes actually consumed so replacing the file is observable.
+            del metadata['sources']
+            metadata_path.write_text(json.dumps(metadata),encoding='utf-8')
+            people, _, sources = load_cached_with_newcomers([source])
+            self.assertEqual(1430,people[0]['old_rating'])
+            self.assertNotEqual(original_hash,sources[0]['rating_changes_sha256_by_contest']['17'])
+            self.assertEqual(digest(snapshot),sources[0]['rating_changes_sha256_by_contest']['17'])
+
     def test_vector_rate_histogram_delta_matches_scalar_reference(self):
         rng = np.random.default_rng(2026)
         params = Parameters(initial_rating=1400, scale=1000, learning_rate=0.5, newcomer_multiplier=1.5, newcomer_contests=3)

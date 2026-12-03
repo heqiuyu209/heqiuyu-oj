@@ -3,11 +3,13 @@ import argparse
 import csv
 import gzip
 import json
+import os
 import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -48,6 +50,33 @@ def official_submission_time(submission,contest):
     return creation
 
 
+def api_list_result(method, data):
+    if not isinstance(data, dict):
+        raise ValueError(f'{method}: invalid API response')
+    if data.get('status') != 'OK':
+        raise ValueError(f"{method}: {data.get('comment', 'API failed')}")
+    result = data.get('result')
+    if not isinstance(result, list) or any(not isinstance(row, dict) for row in result):
+        raise ValueError(f'{method}: missing or invalid API result list')
+    return result
+
+
+def write_cache(path, data):
+    # A partial write must never replace a previously complete snapshot.
+    temp = None
+    try:
+        with NamedTemporaryFile(mode='w', encoding='utf-8',
+                                dir=path.parent, suffix='.tmp', delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        temp.replace(path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 class CodeforcesApi:
     """Sequential, cached reads; at most one network request per 2.2 seconds."""
     def __init__(self,cache: Path):
@@ -58,10 +87,12 @@ class CodeforcesApi:
     def get(self,method,parameters):
         key=method+'-'+('-'.join(f'{name}-{value}' for name,value in sorted(parameters.items())) or 'all')+'.json'
         path=self.cache/key
-        if path.is_file():
+        try:
             data=json.loads(path.read_text(encoding='utf-8-sig'))
-            if data.get('status')=='OK':
-                return data['result'],path
+            return api_list_result(method,data),path
+        except (FileNotFoundError,ValueError):
+            # Keep damaged data in place until a validated replacement is ready.
+            pass
         url=API+method+('?' + urlencode(parameters) if parameters else '')
         for attempt in range(3):
             remaining=2.2-(time.monotonic()-self.last_request)
@@ -73,11 +104,10 @@ class CodeforcesApi:
                     if response.headers.get('Content-Encoding','').lower()=='gzip':
                         with gzip.GzipFile(fileobj=response) as decoded:data=json.load(decoded)
                     else:data=json.load(response)
-                if data.get('status')!='OK':
-                    raise ValueError(f"{method}: {data.get('comment','API failed')}")
-                write_json(path,data)
-                return data['result'],path
-            except (OSError,ValueError) as error:
+                result=api_list_result(method,data)
+                write_cache(path,data)
+                return result,path
+            except (OSError,ValueError,EOFError) as error:
                 if attempt==2:raise
                 print(f'API retry {attempt+1}: {method}: {error}',flush=True)
                 time.sleep(2.2*(attempt+1))

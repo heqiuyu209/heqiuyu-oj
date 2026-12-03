@@ -8,7 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from codeforces_data import CodeforcesApi, extract_contest
+from codeforces_data import CodeforcesApi, extract_contest, write_cache
 from rating_model import Observation, probability, timestamp
 from train_codeforces import chronological_contest_split, fit_contest_scale, fit_problem_model, sample_pair_scores, user_bucket
 
@@ -52,6 +52,41 @@ class CodeforcesDataTest(unittest.TestCase):
             self.assertEqual(payload,json.loads(path.read_text(encoding='utf-8')))
             with patch('codeforces_data.urlopen',side_effect=AssertionError('cache should avoid request')):
                 self.assertEqual(data,api.get('contest.list',{'gym':'false'})[0])
+
+    def test_damaged_cache_is_downloaded_and_replaced(self):
+        class Response(io.BytesIO):
+            headers = {}
+        payload = {'status':'OK','result':[{'id':17}]}
+        for bad in (b'{"status":"OK",', b'{"status":"OK"}', b'{"status":"OK","result":null}',
+                    b'{"status":"OK","result":[0]}', b'\xff'):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                cache = root / 'contest.list-gym-false.json'
+                cache.write_bytes(bad)
+                api = CodeforcesApi(root)
+                with patch('codeforces_data.urlopen',return_value=Response(json.dumps(payload).encode())) as request:
+                    result, path = api.get('contest.list', {'gym':'false'})
+                request.assert_called_once()
+                self.assertEqual((payload['result'], cache),(result, path))
+                self.assertEqual(payload,json.loads(cache.read_bytes()))
+                self.assertEqual([cache],list(root.iterdir()))
+
+    def test_interrupted_cache_write_preserves_previous_response(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / 'contest.list-gym-false.json'
+            original = {'status':'OK','result':[{'id':17}]}
+            write_cache(cache, original)
+            original_bytes = cache.read_bytes()
+
+            def interrupt(_):
+                self.assertEqual(original_bytes, cache.read_bytes())
+                raise OSError('interrupted write')
+
+            with patch('codeforces_data.os.fsync',side_effect=interrupt), self.assertRaisesRegex(OSError,'interrupted write'):
+                write_cache(cache, {'status':'OK','result':[{'id':23}]})
+            self.assertEqual(original_bytes, cache.read_bytes())
+            self.assertEqual([cache],list(root.iterdir()))
 
     def test_real_old_rating_dedup_and_official_time(self):
         changes=[change('Alice',1700),change('Bob',0,2)]

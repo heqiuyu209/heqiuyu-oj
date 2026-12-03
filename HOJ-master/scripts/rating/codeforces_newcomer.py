@@ -5,6 +5,7 @@ oldRating == 0 first-time entrants excluded from established-only benchmarks)
 to measure returning-newcomer convergence and overall mixed Div.2/Div.3 accuracy.
 """
 import argparse
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
@@ -13,10 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
-from codeforces_data import contest_division, utc
+from codeforces_data import api_list_result, contest_division, utc
 from codeforces_mixed import compare_models, select_period, split_ids, summarize_scores
 from codeforces_precision import canonical_places, seed_table
-from rating_model import digest, metrics, probability, timestamp, write_json
+from rating_model import metrics, probability, timestamp, write_json
 
 
 def fast_contest_delta_with_rates(rows, scale, rates):
@@ -62,10 +63,18 @@ def load_cached_with_newcomers(inputs):
     contests = {}
     sources = []
     for source in inputs:
-        metadata = json.loads((source / 'export-metadata.json').read_text(encoding='utf-8'))
+        metadata_bytes = (source / 'export-metadata.json').read_bytes()
+        metadata = json.loads(metadata_bytes)
         if metadata.get('data_origin') != 'codeforces-public-api' or metadata.get('rating_assumed') is not False:
             raise ValueError('verified Codeforces historical ratings required')
         cache_dir = source / 'cache'
+        pinned = {}
+        for entry in metadata.get('sources', []):
+            cid = str(entry['contest_id'])
+            if cid in pinned:
+                raise ValueError(f'duplicate snapshot metadata for contest {cid}')
+            pinned[cid] = entry
+        snapshots = {}
         for contest in metadata['contests']:
             cid = str(contest['contest_id'])
             if cid in contests:
@@ -74,14 +83,21 @@ def load_cached_with_newcomers(inputs):
             if division not in ('div2', 'div3'):
                 raise ValueError(f'unsupported division {division} for contest {cid}')
             rc_path = cache_dir / f'contest.ratingChanges-contestId-{cid}.json'
-            if not rc_path.is_file():
-                raise ValueError(f'missing cached ratingChanges for contest {cid}')
-            payload = json.loads(rc_path.read_text(encoding='utf-8-sig'))
-            if payload.get('status') != 'OK':
-                raise ValueError(f'invalid cached ratingChanges for contest {cid}')
+            try:
+                snapshot = rc_path.read_bytes()
+            except FileNotFoundError as error:
+                raise ValueError(f'missing cached ratingChanges for contest {cid}') from error
+            sha256 = hashlib.sha256(snapshot).hexdigest()
+            entry = pinned.get(cid, {})
+            if 'rating_changes_sha256' in entry and sha256 != entry['rating_changes_sha256']:
+                raise ValueError(f'cached ratingChanges hash does not match export metadata for contest {cid}')
+            snapshots[cid] = sha256
+            events = api_list_result(f'cached ratingChanges for contest {cid}', json.loads(snapshot))
             contests[cid] = {**contest, 'division': division}
             seen_handles = set()
-            for event in payload['result']:
+            for event in events:
+                if str(event['contestId']) != cid:
+                    raise ValueError(f'cached ratingChanges event belongs to another contest: expected {cid}')
                 handle = event['handle'].casefold()
                 if handle in seen_handles:
                     raise ValueError(f'duplicate handle {handle} in contest {cid}')
@@ -95,7 +111,8 @@ def load_cached_with_newcomers(inputs):
                     'official_rank': int(event['rank']),
                     'old_rating': int(event['oldRating']),
                 })
-        sources.append({'directory': str(source.resolve()), 'metadata_sha256': digest(source / 'export-metadata.json')})
+        sources.append({'directory': str(source.resolve()), 'metadata_sha256': hashlib.sha256(metadata_bytes).hexdigest(),
+                        'rating_changes_sha256_by_contest': dict(sorted(snapshots.items()))})
     ordered = sorted(contests, key=lambda cid: (timestamp(contests[cid]['start']), cid))
     for earlier, later in zip(ordered, ordered[1:]):
         if timestamp(contests[earlier]['end']) > timestamp(contests[later]['start']):

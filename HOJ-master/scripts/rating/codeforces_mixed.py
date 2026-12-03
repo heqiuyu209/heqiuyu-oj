@@ -4,6 +4,7 @@ Both divisions share each user's causal rating history. Evaluation uses equal
 division weighting, not the much larger count of Div.2 contests or player pairs.
 """
 import argparse
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
@@ -23,7 +24,8 @@ def load_mixed(inputs):
     contests={}
     sources=[]
     for source in inputs:
-        metadata=json.loads((source/'export-metadata.json').read_text(encoding='utf-8'))
+        metadata_bytes=(source/'export-metadata.json').read_bytes()
+        metadata=json.loads(metadata_bytes)
         if metadata.get('data_origin')!='codeforces-public-api' or metadata.get('rating_assumed') is not False:
             raise ValueError('verified Codeforces historical ratings required')
         local={}
@@ -34,7 +36,9 @@ def load_mixed(inputs):
             cid=str(contest['contest_id'])
             if cid in contests:raise ValueError('duplicate contest across input directories')
             local[cid]={**contest,'division':division}
-        raw=read_csv(source/'rated-contestants.csv',{'cid','uid','old_rating','official_rank','started_at','ended_at'})
+        people_path=source/'rated-contestants.csv'
+        people_bytes=people_path.read_bytes()
+        raw=read_csv(people_path,{'cid','uid','old_rating','official_rank','started_at','ended_at'},source_bytes=people_bytes)
         coverage=Counter()
         for row in raw:
             if row['cid'] not in local:raise ValueError('unknown contest in rated population')
@@ -48,8 +52,8 @@ def load_mixed(inputs):
         for cid,contest in local.items():
             if coverage[cid]!=contest['participants_with_known_old_rating']:raise ValueError('rated population coverage differs from export')
         contests.update(local)
-        sources.append({'directory':str(source.resolve()),'metadata_sha256':digest(source/'export-metadata.json'),
-            'rated_people_sha256':digest(source/'rated-contestants.csv')})
+        sources.append({'directory':str(source.resolve()),'metadata_sha256':hashlib.sha256(metadata_bytes).hexdigest(),
+            'rated_people_sha256':hashlib.sha256(people_bytes).hexdigest()})
     ordered=sorted(contests,key=lambda cid:(timestamp(contests[cid]['start']),cid))
     if len({(row['cid'],row['uid']) for row in people})!=len(people):raise ValueError('duplicate rated contestant')
     for earlier,later in zip(ordered,ordered[1:]):

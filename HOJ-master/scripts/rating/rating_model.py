@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import math
 from collections import defaultdict
@@ -53,8 +54,10 @@ def data_origin(path: Path) -> str:
     return "user-csv"
 
 
-def read_csv(path: Path, required: set[str]) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
+def read_csv(path: Path, required: set[str], *, source_bytes: bytes | None = None) -> list[dict[str, str]]:
+    stream = (path.open(encoding="utf-8-sig", newline="") if source_bytes is None
+              else io.TextIOWrapper(io.BytesIO(source_bytes), encoding="utf-8-sig", newline=""))
+    with stream as handle:
         reader = csv.DictReader(handle)
         if not required.issubset(reader.fieldnames or []):
             raise ValueError(f"{path.name}: required columns: {', '.join(sorted(required))}")
@@ -73,10 +76,10 @@ class Observation:
     context: str
 
 
-def load_observations(path: Path, context: str) -> tuple[list[Observation], dict]:
+def load_observations(path: Path, context: str, *, source_bytes: bytes | None = None) -> tuple[list[Observation], dict]:
     fields = {"uid", "pid", "session_id", "started_at", "ended_at", "rating_at_start", "solved", "context"}
     merged: dict[tuple[str, str, str], Observation] = {}
-    raw = read_csv(path, fields)
+    raw = read_csv(path, fields, source_bytes=source_bytes)
     for number, row in enumerate(raw, 2):
         if row["context"] != context:
             continue

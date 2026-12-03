@@ -1,5 +1,10 @@
+import json
+import tempfile
 import unittest
 from copy import deepcopy
+from pathlib import Path
+
+from rating_model import digest
 
 try:
     import numpy as np
@@ -9,6 +14,7 @@ except ImportError:
 if np is not None:
     from codeforces_mixed_tasks import (
         evaluate_frozen_replication,
+        load_mixed_task_inputs,
         mixed_task_calibration,
         mixed_task_readiness,
     )
@@ -16,6 +22,41 @@ if np is not None:
 
 @unittest.skipIf(np is None, 'numpy required for mixed task calibration tests')
 class MixedTaskCalibrationTest(unittest.TestCase):
+    def test_input_fingerprint_covers_observations_and_problem_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            start, end = '2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'
+            (source/'export-metadata.json').write_text(json.dumps({
+                'data_origin':'codeforces-public-api','rating_assumed':False,
+                'contests':[{'contest_id':17,'name':'Codeforces Round (Div. 2)','start':start,
+                             'end':end,'participants_with_known_old_rating':1}],
+            }),encoding='utf-8')
+            (source/'rated-contestants.csv').write_text(
+                'cid,uid,old_rating,official_rank,started_at,ended_at\n'
+                f'17,a,1400,1,{start},{end}\n',encoding='utf-8')
+            events = source/'events.csv'
+            catalog = source/'problems.json'
+            for label, reference in ((0,1400),(1,1400),(1,1500)):
+                events.write_text('uid,pid,session_id,started_at,ended_at,rating_at_start,solved,context\n'
+                                  f'a,cf:17:A,cf-contest:17,{start},{end},1400,{label},contest\n',encoding='utf-8')
+                catalog.write_text(json.dumps({'cf:17:A':{'contest_id':17,'reference_rating':reference}}),
+                                   encoding='utf-8')
+                items, problems, _, _, sources = load_mixed_task_inputs([source])
+                self.assertEqual(label,items[0].solved)
+                self.assertEqual(reference,problems['cf:17:A']['reference_rating'])
+                row = sources[0]
+                self.assertEqual(digest(events),row['events_sha256'])
+                self.assertEqual(digest(catalog),row['problems_sha256'])
+                if label == 0:
+                    baseline = row
+                elif reference == 1400:
+                    self.assertNotEqual(baseline['events_sha256'],row['events_sha256'])
+                    self.assertEqual(baseline['problems_sha256'],row['problems_sha256'])
+                    changed_events = row
+                else:
+                    self.assertEqual(changed_events['events_sha256'],row['events_sha256'])
+                    self.assertNotEqual(changed_events['problems_sha256'],row['problems_sha256'])
+
     def sample_rows(self):
         rows = []
         for cid_num in range(1, 7):
