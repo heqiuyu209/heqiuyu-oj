@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -94,7 +95,7 @@ def unpack(args):
             except FileExistsError as error:
                 raise ValueError(f'an import is already in progress or left a lock at {lock}') from error
             locks.callback(lock.rmdir)
-        for target,names in targets.items():
+        for target in targets:
             if target.is_symlink() or (target.exists() and (not target.is_dir() or target.resolve()!=target)):
                 raise ValueError(f'expected a regular output directory: {target}')
         roots={}; backups={}
@@ -140,7 +141,10 @@ def unpack(args):
         finally:
             for directory in roots.values():
                 if not any(path.parent==directory for path in backups.values()):
-                    shutil.rmtree(directory)
+                    try:
+                        shutil.rmtree(directory)
+                    except OSError as error:
+                        print(f'bundle import: could not clean temporary files at {directory}: {error}', file=sys.stderr)
     return {'contest_id':cid,'summary':report['official_summary'],'extended_rank_verified':report['extended_rank_verified'],
             'data_directory':str(args.data_root/f'contest-{cid}'/'official')}
 

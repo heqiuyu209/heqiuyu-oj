@@ -35,6 +35,15 @@
   const cutoff = start + durationMs;
   if (cutoff > end) throw new Error("原正式截止不能晚于比赛配置的结束时间。");
   if (cutoff > now) throw new Error("原正式截止尚未到达，请在结束后导出。");
+  function checkRankVisibility(snapshot) {
+    if (snapshot.sealRank !== true) return;
+    const sealStart = Date.parse(snapshot.sealRankTime);
+    if ((!Number.isFinite(sealStart) || sealStart < cutoff) &&
+        !(snapshot.autoRealRank === true && Date.parse(snapshot.now) > end)) {
+      throw new Error("接口可能隐藏正赛提交。请使用已确认完整的服务端数据，或在确认解封后导出。");
+    }
+  }
+  checkRankVisibility(info);
   const officialCutoff = {
     contest_id: cid, authority: "user-confirmed original duration entered in browser exporter",
     start: new Date(start).toISOString(), official_duration_seconds: durationMs / 1000,
@@ -108,10 +117,12 @@
     concernedList: [], keyword: null, containsEnd: true,
   }), ["rank", "uid", "username", "totalTime", "total", "ac", "submissionInfo"], { allowSingleDuplicate: true });
   const after = await request(`/api/get-contest-info?cid=${cid}`);
-  for (const key of ["id", "type", "startTime", "endTime"]) {
+  for (const key of ["id", "type", "startTime", "endTime", "sealRank", "sealRankTime", "autoRealRank", "allowEndSubmit"]) {
     if (after.data[key] !== info[key]) throw new Error("导出期间比赛配置发生变化，请重新导出。");
   }
-  const infoFields = ["id", "title", "author", "type", "status", "startTime", "endTime", "duration", "now", "count", "gid", "rated"];
+  checkRankVisibility(after.data);
+  const infoFields = ["id", "title", "author", "type", "status", "startTime", "endTime", "duration", "now", "count", "gid", "rated",
+    "sealRank", "sealRankTime", "autoRealRank", "allowEndSubmit"];
   const selectedInfo = {};
   for (const key of infoFields) if (Object.hasOwn(after.data, key)) selectedInfo[key] = after.data[key];
   const payload = {

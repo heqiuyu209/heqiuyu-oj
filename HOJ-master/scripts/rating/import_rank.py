@@ -26,6 +26,7 @@ def inspect_contest_info(path: Path | None, cid: str) -> dict:
             "snapshot_at": now.isoformat(), "start": start.isoformat(), "end": end.isoformat(),
             "duration_seconds": actual_duration, "duration_matches_config": info.get("duration") == actual_duration,
             "registered_count": info.get("count"), "rule_type": info.get("type"),
+            "seal_rank": info.get("sealRank"), "seal_rank_time": info.get("sealRankTime"), "auto_real_rank": info.get("autoRealRank"),
             "completed_by_snapshot": now >= end, "rated_flag": info.get("rated"),
             "eligible_for_training": False,
             "reason": "contest is still open" if now < end else "final standings, judging completion and rating eligibility still require verification",

@@ -3,6 +3,8 @@ import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -81,6 +83,18 @@ class BundleTest(unittest.TestCase):
             with patch.object(Path,'rename',fail_install),self.assertRaisesRegex(PermissionError,'simulated replace failure'):
                 self.run_bundle(root,self.valid_payload())
             self.assertEqual(previous,self.snapshot(root))
+
+    def test_cleanup_failure_does_not_report_successful_reimport_as_failed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            self.run_bundle(root,self.valid_payload())
+            payload=self.valid_payload()
+            payload['submission_pages'][0]['data']['records'][0]['submitId']=42
+            warnings=StringIO()
+            with redirect_stderr(warnings), patch('import_bundle.shutil.rmtree',side_effect=PermissionError('read-only backup')):
+                result=self.run_bundle(root,payload)
+            self.assertIn('could not clean temporary files',warnings.getvalue())
+            self.assertIn(b'42,',(Path(result['data_directory'])/'all-submissions.csv').read_bytes())
 
     def test_merge_rank_pages_before_delegating_to_validated_import(self):
         with tempfile.TemporaryDirectory() as root,patch('import_bundle.import_data') as importer:

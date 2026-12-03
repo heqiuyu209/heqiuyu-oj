@@ -131,6 +131,23 @@ class SubmissionImportTest(unittest.TestCase):
                 import_data(args)
             self.assertFalse(args.data_out.exists())
 
+    def test_active_or_unconfirmed_rank_seal_cannot_hide_official_submissions(self):
+        cases=[('2026-11-22T13:00:00Z',None,False),
+               ('2026-11-22T13:00:00Z',True,True),
+               (CUTOFF.isoformat(),None,True)]
+        for seal_time, auto_unseal, expected in cases:
+            with self.subTest(seal_time=seal_time,auto_unseal=auto_unseal), tempfile.TemporaryDirectory() as root:
+                args=self.single_rank_import(root,[])
+                info=json.loads(args.contest_info.read_bytes())
+                info['data'].update(sealRank=True,sealRankTime=seal_time,autoRealRank=auto_unseal)
+                args.contest_info.write_text(json.dumps(info),encoding='utf-8')
+                if expected:
+                    self.assertEqual(1,import_data(args)['official_summary']['participants'])
+                else:
+                    with self.assertRaisesRegex(ValueError,'sealed standings'):
+                        import_data(args)
+                    self.assertFalse(args.data_out.exists())
+
     def test_end_to_end_exports_trials_and_excludes_late_only_user(self):
         with tempfile.TemporaryDirectory() as root:
             base=Path(root)

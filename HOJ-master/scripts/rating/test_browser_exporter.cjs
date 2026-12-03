@@ -5,7 +5,8 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 async function main() {
-  const info={id:1258,type:0,startTime:'2026-11-22T11:00:00Z',endTime:'2030-11-28T13:00:00Z',now:'2026-11-24T00:00:00Z'};
+  const info={id:1258,type:0,startTime:'2026-11-22T11:00:00Z',endTime:'2030-11-28T13:00:00Z',now:'2026-11-24T00:00:00Z',
+    sealRank:true,sealRankTime:'2030-11-28T12:30:00Z'};
   const page=(records,total=records.length,size=100,current=1,pages=1)=>({status:200,data:{total,size,current,pages,records}});
   const calls=[],errors=[];let exported,downloaded=false;
   const fakeToken='fixture-only-login-token';
@@ -39,6 +40,7 @@ async function main() {
   const data=JSON.parse(exported);
   assert.equal(data.official_cutoff.official_duration_seconds,9000);
   assert.equal(data.official_cutoff.official_cutoff,'2026-11-22T13:30:00.000Z');
+  assert.equal(data.contest_info.data.sealRankTime,info.sealRankTime);
   assert.equal(data.submission_pages[0].data.records[0].submitId,1);
   assert.equal(data.rank_pages[0].data.total,501);
   assert.equal(data.rank_pages.length,2);
@@ -72,6 +74,19 @@ async function main() {
       assert.equal(calls.length,1);
       assert.equal(errors.length,1);assert.match(errors[0],/晚于比赛配置的结束时间/);
       assert.ok(!downloaded);
+    }
+  }
+  info.sealRankTime='2026-11-22T13:00:00Z';
+  context.prompt=()=> '150';
+  for (const autoUnseal of [undefined,true]) {
+    info.autoRealRank=autoUnseal;
+    calls.length=0;errors.length=0;downloaded=false;
+    await vm.runInNewContext(fs.readFileSync(path.join(__dirname,'export_contest_browser.js'),'utf8'),context);
+    if(autoUnseal) {
+      assert.deepEqual(errors,[]);assert.ok(downloaded);
+    } else {
+      assert.equal(calls.length,1);assert.ok(!downloaded);
+      assert.equal(errors.length,1);assert.match(errors[0],/可能隐藏正赛提交/);
     }
   }
   console.log('Browser exporter simulated: same-site calls, cutoff, pagination, pinned-self de-duplication, download, token/code/private-field exclusion passed.');

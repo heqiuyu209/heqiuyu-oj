@@ -182,12 +182,18 @@ def import_data(args) -> dict:
     start,cutoff=timestamp(info["start"]),timestamp(cutoff_info["official_cutoff"])
     if timestamp(cutoff_info["start"]) != start or cutoff<=start or cutoff>timestamp(info["snapshot_at"]):
         raise ValueError("official interval does not match contest start or is unfinished")
-    if cutoff>timestamp(info["end"]):
+    configured_end=timestamp(info["end"])
+    if cutoff>configured_end:
         raise ValueError("official cutoff cannot follow the configured contest end")
     if (cutoff-start).total_seconds()!=cutoff_info["official_duration_seconds"]:
         raise ValueError("official cutoff duration disagrees with its timestamps")
     if info["rule_type"]!=0:
         raise ValueError("submission reconstruction supports individual ACM contests only")
+    if info["seal_rank"] is True:
+        seal_start=timestamp(info["seal_rank_time"]) if info["seal_rank_time"] else None
+        auto_unsealed=info["auto_real_rank"] is True and timestamp(info["snapshot_at"])>configured_end
+        if (seal_start is None or seal_start<cutoff) and not auto_unsealed:
+            raise ValueError("sealed standings may hide official submissions; need a snapshot with verified complete visibility")
     rows,page_info=read_pages(args.pages,args.cid)
     # A user with only unfinished submissions may have no visible rank row yet.
     # Validate the official window before using the scoreboard population as a filter.
