@@ -42,8 +42,12 @@ class BundleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             self.run_bundle(root,self.valid_payload())
-            previous=self.snapshot(root)
             raw=root/'data/contest-123/bundle'
+            model=root/'out/contest-123/official/model/problem-model.json'
+            model.parent.mkdir()
+            model.write_bytes(b'trained separately')
+            (raw/'submissions-page-2.json').write_bytes(b'old extra page')
+            previous=self.snapshot(root)
             metadata=raw/'bundle-metadata.json'
             self.assertEqual(hashlib.sha256((root/'bundle.json').read_bytes()).hexdigest(),json.loads(metadata.read_bytes())['bundle_sha256'])
             bad=self.valid_payload()
@@ -58,6 +62,8 @@ class BundleTest(unittest.TestCase):
             self.assertIn(b'42,', (root/'data/contest-123/official/all-submissions.csv').read_bytes())
             self.assertEqual(hashlib.sha256((root/'bundle.json').read_bytes()).hexdigest(),json.loads(metadata.read_bytes())['bundle_sha256'])
             self.assertNotEqual(previous,self.snapshot(root))
+            self.assertEqual(b'trained separately',model.read_bytes())
+            self.assertFalse((raw/'submissions-page-2.json').exists())
 
     def test_install_failure_rolls_back_directories_already_replaced(self):
         with tempfile.TemporaryDirectory() as directory:

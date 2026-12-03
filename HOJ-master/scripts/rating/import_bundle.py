@@ -97,11 +97,6 @@ def unpack(args):
         for target,names in targets.items():
             if target.is_symlink() or (target.exists() and (not target.is_dir() or target.resolve()!=target)):
                 raise ValueError(f'expected a regular output directory: {target}')
-            if target.exists():
-                for item in target.iterdir():
-                    managed=item.name in names or (target==raw and re.fullmatch(r'submissions-page-[1-9][0-9]*\.json',item.name))
-                    if not managed or not item.is_file() or item.is_symlink():
-                        raise ValueError(f'generated output folder contains an unmanaged entry: {item}')
         roots={}; backups={}
         try:
             for parent in parents:
@@ -122,6 +117,20 @@ def unpack(args):
                 data_out=staged[data],out=staged[output]))
             write_json(source/'bundle-metadata.json',{'bundle_sha256':hashlib.sha256(bundle_bytes).hexdigest(),
                 'source_origin':payload['source_origin'],'captured_at':payload['captured_at'],'contest_id':cid,'scope':scope})
+            for target,names in targets.items():
+                if not target.is_dir():
+                    continue
+                for item in target.iterdir():
+                    managed=item.name in names or (target==raw and re.fullmatch(r'submissions-page-[1-9][0-9]*\.json',item.name))
+                    if managed:
+                        if not item.is_file() or item.is_symlink():
+                            raise ValueError(f'expected a regular generated file: {item}')
+                        continue
+                    destination=staged[target]/item.name
+                    if item.is_dir() and not item.is_symlink():
+                        shutil.copytree(item,destination,symlinks=True)
+                    else:
+                        shutil.copy2(item,destination,follow_symlinks=False)
             previous={target:source.with_name(f'previous-{source.name}') for target,source in staged.items()}
             try:
                 replace_outputs(staged,previous)
