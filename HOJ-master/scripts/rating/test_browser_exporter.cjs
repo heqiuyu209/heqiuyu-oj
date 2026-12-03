@@ -55,13 +55,19 @@ async function main() {
   assert.ok(!exported.includes(fakeToken));assert.ok(!exported.includes('not-exported'));
   assert.equal(calls.length,5);
   info.endTime='2026-11-22T13:30:00Z';
-  for (const duration of ['150','180']) {
+  for (const [duration, seconds, cutoff] of [
+    ['150',9000,'2026-11-22T13:30:00.000Z'],
+    ['2.333',139.98,'2026-11-22T11:02:19.980Z'],
+    ['180',null,null],
+  ]) {
     calls.length=0;errors.length=0;downloaded=false;
     context.prompt=()=>duration;
     await vm.runInNewContext(fs.readFileSync(path.join(__dirname,'export_contest_browser.js'),'utf8'),context);
-    if(duration==='150') {
+    if(cutoff!==null) {
       assert.deepEqual(errors,[]);assert.ok(downloaded);
-      assert.equal(JSON.parse(exported).official_cutoff.official_cutoff,'2026-11-22T13:30:00.000Z');
+      const value=JSON.parse(exported).official_cutoff;
+      assert.equal(value.official_cutoff,cutoff);
+      assert.equal(value.official_duration_seconds,seconds);
     } else {
       assert.equal(calls.length,1);
       assert.equal(errors.length,1);assert.match(errors[0],/晚于比赛配置的结束时间/);
