@@ -118,6 +118,7 @@ services:
       - ./sqlAndsetting/learning-account-todos.sql:/docker-entrypoint-initdb.d/12-learning-account-todos.sql:ro
       - ./sqlAndsetting/learning-chat-plan.sql:/docker-entrypoint-initdb.d/13-learning-chat-plan.sql:ro
       - ./sqlAndsetting/learning-diagram.sql:/docker-entrypoint-initdb.d/14-learning-diagram.sql:ro
+      - ./sqlAndsetting/learning-resume.sql:/docker-entrypoint-initdb.d/15-learning-resume.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

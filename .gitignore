@@ -20,3 +20,13 @@ dist/
 !.env.example
 
 docs
+!/HOJ-master/docs/
+/HOJ-master/docs/*
+!/HOJ-master/docs/docs/
+/HOJ-master/docs/docs/*
+!/HOJ-master/docs/docs/ai/
+/HOJ-master/docs/docs/ai/*
+!/HOJ-master/docs/docs/ai/memory-system/
+/HOJ-master/docs/docs/ai/memory-system/*
+!/HOJ-master/docs/docs/ai/memory-system/DECISIONS.md
+!/HOJ-master/docs/docs/ai/memory-system/RUN-REPORT.md
