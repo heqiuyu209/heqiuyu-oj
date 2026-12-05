@@ -8,6 +8,7 @@
         :storage-key="todoKey" :legacy-plan-key="legacyPlanKey" :active="active" />
     </template>
     <LearningPomodoro v-else-if="kind === 'timer'" :storage-key="timerKey" />
+    <LearningClaimList v-else-if="kind === 'claims'" :active="active || standalone" />
     <template v-else-if="kind === 'recommend'">
       <LearningRecommendations v-if="viewerUid" :uid="viewerUid" compact />
       <el-button v-else type="text" @click="login">登录查看推荐</el-button>
@@ -23,9 +24,13 @@ import LearningTodoList from './LearningTodoList';
 import LearningPomodoro from './LearningPomodoro';
 import { pomodoroKey } from '@/common/pomodoro';
 import LearningRecommendations from './LearningRecommendations';
+import LearningClaimList from './LearningClaimList';
 
 export default {
-  components: { ProblemScratchpad, LearningProblemNotes, LearningTodoList, LearningPomodoro, LearningRecommendations },
+  components: {
+    ProblemScratchpad, LearningProblemNotes, LearningTodoList, LearningPomodoro, LearningRecommendations,
+    LearningClaimList,
+  },
   props: {
     kind: { type: String, required: true }, active: Boolean, standalone: Boolean, tiled: Boolean,
     exportProblem: Object, readCode: Function,
