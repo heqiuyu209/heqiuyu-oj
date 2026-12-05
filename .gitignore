@@ -29,4 +29,5 @@ docs
 !/HOJ-master/docs/docs/ai/memory-system/
 /HOJ-master/docs/docs/ai/memory-system/*
 !/HOJ-master/docs/docs/ai/memory-system/DECISIONS.md
-!/HOJ-master/docs/docs/ai/memory-system/RUN-REPORT.md
+!/HOJ-master/docs/docs/ai/memory-system/read-path.md
+!/HOJ-master/docs/docs/ai/memory-system/*.sql
