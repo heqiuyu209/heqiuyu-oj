@@ -3,10 +3,12 @@ package top.hcode.hoj.manager.oj;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.judge.learning.LearningClaimProgress;
 import top.hcode.hoj.manager.oj.StudyResumeStore.Snapshot;
 import top.hcode.hoj.manager.oj.StudyResumeTargets.Action;
 import top.hcode.hoj.manager.oj.StudyResumeTargets.Submission;
@@ -26,6 +28,8 @@ public class LearningResumeManager {
     private final StudyResumeStore store;
     private final StudyResumeTargets targets;
     private final AiAccessGuard access;
+    @Autowired
+    private LearningClaimProgress claimProgress;
 
     public Map<String, Object> resume(String uid, TargetQuery query) {
         access.requirePlanning(uid);
@@ -71,7 +75,11 @@ public class LearningResumeManager {
         Submission submission = target.submission;
         Map<String, Object> liveStatus = visible && submission != null
                 ? fields("submitId", submission.id, "status", submission.status, "submitTime", submission.time) : null;
-        return card(targetCard, lastAction, liveStatus, stale ? "STALE_TARGET" : false);
+        Map<String, Object> response = card(targetCard, lastAction, liveStatus, stale ? "STALE_TARGET" : false);
+        if (visible && target.kind == StudyResumeTargets.PROBLEM && claimProgress != null) {
+            response.put("claims", claimProgress.resumeCandidates(uid, target.storageId));
+        }
+        return response;
     }
 
     public Map<String, Object> state(String uid) {

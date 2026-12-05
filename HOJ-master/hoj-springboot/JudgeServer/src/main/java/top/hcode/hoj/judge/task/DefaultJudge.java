@@ -68,15 +68,19 @@ public class DefaultJudge extends AbstractJudge {
         } else if (sandBoxRes.getExitCode() != 0) {
             result.set("status", Constants.Judge.STATUS_RUNTIME_ERROR.getStatus());
             if (sandBoxRes.getExitCode() < 32) {
-                errMsg.append(String.format("The program return exit status code: %s (%s)\n", sandBoxRes.getExitCode(), SandboxRun.signals.get(sandBoxRes.getExitCode().intValue())));
+                errMsg.append(String.format("The program return exit status code: %s (%s) [%s]\n",
+                        sandBoxRes.getExitCode(), SandboxRun.signals.get(sandBoxRes.getExitCode().intValue()),
+                        sandBoxRes.getOriginalStatus()));
             } else {
-                errMsg.append(String.format("The program return exit status code: %s\n", sandBoxRes.getExitCode()));
+                errMsg.append(String.format("The program return exit status code: %s [%s]\n",
+                        sandBoxRes.getExitCode(), sandBoxRes.getOriginalStatus()));
             }
         } else {
             result.set("status", sandBoxRes.getStatus());
             // 输出超限的特别提示
             if ("Output Limit Exceeded".equals(sandBoxRes.getOriginalStatus())){
-                errMsg.append("The output character length of the program exceeds the limit");
+                errMsg.append(String.format("The output character length of the program exceeds the limit [%s]",
+                        sandBoxRes.getOriginalStatus()));
             }
         }
 

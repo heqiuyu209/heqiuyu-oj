@@ -1,0 +1,31 @@
+services:
+  hoj-judge-replay:
+    extends:
+      file: compose.yaml
+      service: hoj-judgeserver
+    environment:
+      HOJ_LEARNING_REPLAY_ONLY: "true"
+      HOJ_PERSONAL_REMOTE_ENABLED: "false"
+      SPRING_CLOUD_NACOS_DISCOVERY_REGISTER_ENABLED: "false"
+      SPRING_CLOUD_SERVICE_REGISTRY_AUTO_REGISTRATION_ENABLED: "false"
+      JUDGE_SERVER_NAME: learning-replay
+      JAVA_OPTS: "-Xms64m -Xmx384m"
+    cpu_shares: 128
+    cpus: 2.0
+    mem_limit: 1g
+    volumes: !override
+      - hoj-local-testcases:/judge/test_case:ro
+      - hoj-replay-run:/judge/run
+      - hoj-replay-spj:/judge/spj
+      - hoj-replay-interactive:/judge/interactive
+      - hoj-replay-logs:/judge/log
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "curl -fsS http://127.0.0.1:8088/internal/learning/replay/health > /dev/null"
+
+volumes:
+  hoj-replay-run:
+  hoj-replay-spj:
+  hoj-replay-interactive:
+  hoj-replay-logs:

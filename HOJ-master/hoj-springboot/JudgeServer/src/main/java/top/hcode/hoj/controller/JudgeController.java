@@ -1,5 +1,7 @@
 package top.hcode.hoj.controller;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.Objects;
 
 @RestController
+@ConditionalOnProperty(name = "hoj.learning.replay.only", havingValue = "false", matchIfMissing = true)
 @RefreshScope
 public class JudgeController {
 
