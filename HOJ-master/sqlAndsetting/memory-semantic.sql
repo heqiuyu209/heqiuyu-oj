@@ -158,15 +158,92 @@ CREATE TABLE IF NOT EXISTS `memory_event_consumed` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消费去重；与业务更新同事务';
 
 
+-- ------------------------------------------------------------
+-- B8 裁决修订状态（D7 实现层）
+-- 只设一份当前有效裁决：current_* = 最后发布的有效裁决，撤回后置 NULL
+-- revision 为提交级单调递增计数器：供 outbox 幂等与取消请求 expected_revision 校验
+-- current_revision 供证据翻转比对；取消校验不得用它（可空且在 NULL↔有值间来回跳）
+-- 上一有效裁决由判题源端保存，不由卡点证据反推
+-- 不修改 judge / judge_case 结构
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `judge_verdict_state` (
+  `submit_id`               BIGINT UNSIGNED NOT NULL,
+  `revision`                BIGINT UNSIGNED NOT NULL DEFAULT 0
+                            COMMENT '已分配最大修订号；仅语义事件+1',
+  `attempt_id`              VARCHAR(64) NULL COMMENT '当前逻辑尝试标识',
+  `attempt_claimed_version` INT NULL COMMENT '本轮领题时 judge.version 快照',
+  `attempt_settled`         TINYINT NOT NULL DEFAULT 0
+                            COMMENT '本尝试是否已结算；零事件也必须结算',
+  `accepted_status`         INT NULL COMMENT '已接受结果摘要：状态',
+  `accepted_score`          INT NULL COMMENT '已接受结果摘要：分数',
+  `accepted_digest`         CHAR(64) NULL
+                            COMMENT '已接受结果摘要：可信信号摘要（测试点/信号/编译行指纹）',
+  `current_status`          INT NULL COMMENT '最后发布的有效裁决；撤回后置 NULL',
+  `current_score`           INT NULL,
+  `current_revision`        BIGINT UNSIGNED NULL COMMENT '该有效裁决对应修订号',
+  `current_digest`          CHAR(64) NULL
+                            COMMENT '当前有效裁决摘要；供下一轮重放/冲突比对',
+  `previous_status`         INT NULL COMMENT '历史快照，仅追溯用',
+  `previous_score`          INT NULL,
+  `previous_revision`       BIGINT UNSIGNED NULL COMMENT '历史修订号缺失时留空',
+  `baseline_state`          TINYINT NOT NULL DEFAULT 0
+                            COMMENT '0=未建基线 1=已建 2=无法核验',
+  `baseline_digest`         CHAR(64) NULL
+                            COMMENT '基线证据摘要：error_message 指纹、originalStatus、PE seq 集合',
+  `last_cancel_op`          VARCHAR(64) NULL
+                            COMMENT '最近一次取消的操作标识；重复取消据此去重',
+  `last_cancel_revision`    BIGINT UNSIGNED NULL
+                            COMMENT '被撤回的旧修订号；旧修订不可知时留空，仅审计用',
+  `cancel_settled_revision`     BIGINT UNSIGNED NULL
+                            COMMENT '最近一次成功取消落在哪个修订号；重复撤回据此判定本轮已取消',
+  `cancel_settled_attempt`      VARCHAR(64) NULL
+                            COMMENT '该次取消时的尝试标识；换轮后不再是本轮',
+  `cancel_settled_judge_version` INT NULL
+                            COMMENT '该次取消时的 judge.version 快照；重新入队后不再是本轮',
+  `baseline_note`           VARCHAR(255) NULL,
+  `updated_at`              DATETIME NOT NULL,
+  PRIMARY KEY (`submit_id`),
+  KEY `idx_baseline` (`baseline_state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='裁决修订状态；上一有效裁决由判题源端保存';
+
+
+-- ------------------------------------------------------------
+-- B8 增量列（重复撤回保护，D7「仅语义事件递增」）
+-- CREATE TABLE IF NOT EXISTS 无法给已存在的表补列，这里用可重复执行的条件 ALTER。
+-- 三列为同一组取消结案快照：由 cancel_settled_revision 标识快照是否存在，
+-- 快照存在时再核对 cancel_settled_judge_version 与 cancel_settled_attempt。
+-- 未登记尝试的提交允许 cancel_settled_attempt 合法为空，因此不能把「任一列为空」当作无快照。
+-- ------------------------------------------------------------
+SET @b8_col := (SELECT COUNT(*) FROM information_schema.columns
+                 WHERE table_schema = DATABASE()
+                   AND table_name = 'judge_verdict_state'
+                   AND column_name = 'cancel_settled_revision');
+SET @b8_sql := IF(@b8_col = 0,
+  'ALTER TABLE `judge_verdict_state`
+     ADD COLUMN `cancel_settled_revision` BIGINT UNSIGNED NULL
+       COMMENT ''最近一次成功取消落在哪个修订号；重复撤回据此判定本轮已取消'',
+     ADD COLUMN `cancel_settled_attempt` VARCHAR(64) NULL
+       COMMENT ''该次取消时的尝试标识；换轮后不再是本轮'',
+     ADD COLUMN `cancel_settled_judge_version` INT NULL
+       COMMENT ''该次取消时的 judge.version 快照；重新入队后不再是本轮''',
+  'DO 0');
+PREPARE b8_stmt FROM @b8_sql;
+EXECUTE b8_stmt;
+DEALLOCATE PREPARE b8_stmt;
+SET @b8_col := NULL;
+SET @b8_sql := NULL;
+
+
 -- ============================================================
--- 建表后自检（执行完请手动跑这两条，确认 8 张表都在）
+-- 建表后自检（执行完请手动跑这两条，确认 9 张表都在）
 -- ============================================================
 -- SELECT table_name, table_comment FROM information_schema.tables
 --  WHERE table_schema='hoj'
 --    AND table_name IN ('learning_claim','learning_claim_evidence',
 --        'learning_claim_group','learning_claim_group_member',
 --        'learning_claim_merge_proposal','learning_claim_display',
---        'verdict_change_outbox','memory_event_consumed');
+--        'verdict_change_outbox','memory_event_consumed',
+--        'judge_verdict_state');
 
 -- SELECT COUNT(*) AS outbox_rows FROM verdict_change_outbox;
 -- SELECT COUNT(*) AS claim_rows  FROM learning_claim;
