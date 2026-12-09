@@ -529,10 +529,21 @@ export default {
       hideManuallyJugdeTooltip:false,
       changeJudgeStatusDialogVisible: false,
       changeJudgeStatusLoading: false,
+      // 取消（撤回）：一次取消一个操作标识，网络未确认时重试沿用原标识与原请求内容
+      cancelJudgeLoading: false,
+      cancelOperation: null,
       changeJudgeStatus: {
         submitId: null,
         status: null,
         score: null,
+        index: null,
+        // 弹窗打开时从服务端读取的前置版本，随本次改判提交
+        revision: null,
+        judgeVersion: null,
+        // 本次操作标识：生成一次，网络失败重试复用
+        operationId: null,
+        submittedStatus: null,
+        submittedScore: null,
       },
     };
   },
@@ -932,45 +943,201 @@ export default {
                 || status == JUDGE_STATUS_RESERVE['ce']
     },
     openChangeJudgeStatusDialog(judge) {
-      this.changeJudgeStatus = {
-        submitId: judge.submitId,
-        score: judge.score,
-        status: judge.status,
-        index: judge.index,
-      };
-      this.changeJudgeStatusDialogVisible = true;
+      // 打开弹窗先读取前置版本（提交级 revision 与 judge.version），再让管理员确认改判内容
+      this.changeJudgeStatusLoading = true;
+      api.admin_manualJudgeBaseline(judge.submitId).then(
+        (res) => {
+          let baseline = res.data.data;
+          this.changeJudgeStatus = {
+            submitId: judge.submitId,
+            score: baseline.score != null ? baseline.score : judge.score,
+            status: baseline.status != null ? baseline.status : judge.status,
+            index: judge.index,
+            revision: baseline.revision,
+            judgeVersion: baseline.judgeVersion,
+            operationId: null,
+            submittedStatus: null,
+            submittedScore: null,
+          };
+          this.changeJudgeStatusLoading = false;
+          this.changeJudgeStatusDialogVisible = true;
+        },
+        (err) => {
+          this.changeJudgeStatusLoading = false;
+          myMessage.error(
+            err && err.data && err.data.msg ? err.data.msg : "读取判题版本失败"
+          );
+        }
+      );
+    },
+    newJudgeOperationId(submitId) {
+      // 一次人工改判一个操作标识，供服务端做跨请求重试去重
+      return (
+        "mj-" +
+        submitId +
+        "-" +
+        Date.now().toString(36) +
+        "-" +
+        Math.random().toString(36).slice(2, 10)
+      );
+    },
+    refreshManualJudgeBaseline() {
+      // 版本冲突：刷新裁决与前置版本，由管理员重新确认
+      let form = this.changeJudgeStatus;
+      api.admin_manualJudgeBaseline(form.submitId).then(
+        (res) => {
+          let baseline = res.data.data;
+          form.revision = baseline.revision;
+          form.judgeVersion = baseline.judgeVersion;
+          if (baseline.status != null) {
+            form.status = baseline.status;
+          }
+          if (baseline.score != null) {
+            form.score = baseline.score;
+          }
+          form.operationId = null;
+          form.submittedStatus = null;
+          form.submittedScore = null;
+          this.changeJudgeStatusLoading = false;
+        },
+        () => {
+          this.changeJudgeStatusLoading = false;
+        }
+      );
+    },
+    newCancelOperationId(submitId) {
+      // 一次取消一个操作标识，供服务端识别同一操作的重试并回放库内当前裁决
+      return (
+        "cj-" +
+        submitId +
+        "-" +
+        Date.now().toString(36) +
+        "-" +
+        Math.random().toString(36).slice(2, 10)
+      );
     },
     cancelJudge(row) {
-      this.$confirm(this.$i18n.t("m.Cancel_Judge_Tips"), "Run ID："+row.submitId, {
+      this.$confirm(this.$i18n.t("m.Cancel_Judge_Tips"), "Run ID：" + row.submitId, {
         type: "warning",
       }).then(
         () => {
-          api
-            .admin_cancelJudge(row.submitId)
-            .then((res) => {
-              myMessage.success(this.$i18n.t("m.Cancel_Successfully"));
-              let data = res.data.data;
-              row.status = data.status;
-              row.score = data.score;
-              row.oiRankScore = data.oiRankScore;
-              row.judger = data.judger;
-              row.loading = false;
-              row.isManual = true;
-              // 重新加载这行数据到view中
-              this.$refs.xTable.reloadRow(row, null, null);
-            })
-            .catch(() => {});
+          // 同一提交已有未完成的操作（多为响应丢失）时原样重试，不重新读取基线
+          if (
+            this.cancelOperation &&
+            this.cancelOperation.submitId === row.submitId
+          ) {
+            this.sendCancelJudge(row, this.cancelOperation);
+            return;
+          }
+          // 新操作先读取取消前基线：提交级 revision、已登记尝试与 judge.version
+          this.cancelJudgeLoading = true;
+          api.admin_manualJudgeBaseline(row.submitId).then(
+            (res) => {
+              this.cancelJudgeLoading = false;
+              let baseline = res.data.data;
+              let operation = {
+                submitId: row.submitId,
+                operationId: this.newCancelOperationId(row.submitId),
+                expectedRevision: baseline.revision,
+                // 空串表示基线明确显示该提交无已登记尝试，服务端按该状态校验
+                expectedAttemptId:
+                  baseline.attemptId == null ? "" : baseline.attemptId,
+                expectedJudgeVersion: baseline.judgeVersion,
+              };
+              this.cancelOperation = operation;
+              this.sendCancelJudge(row, operation);
+            },
+            (err) => {
+              this.cancelJudgeLoading = false;
+              myMessage.error(
+                err && err.data && err.data.msg
+                  ? err.data.msg
+                  : "读取判题版本失败"
+              );
+            }
+          );
+        },
+        () => {}
+      );
+    },
+    sendCancelJudge(row, operation) {
+      this.cancelJudgeLoading = true;
+      api
+        .admin_cancelJudge(
+          row.submitId,
+          operation.operationId,
+          operation.expectedRevision,
+          operation.expectedAttemptId,
+          operation.expectedJudgeVersion
+        )
+        .then(
+          (res) => {
+            this.cancelJudgeLoading = false;
+            this.cancelOperation = null;
+            myMessage.success(this.$i18n.t("m.Cancel_Successfully"));
+            let data = res.data.data;
+            row.status = data.status;
+            row.score = data.score;
+            row.oiRankScore = data.oiRankScore;
+            row.judger = data.judger;
+            row.loading = false;
+            row.isManual = true;
+            // 重新加载这行数据到view中
+            this.$refs.xTable.reloadRow(row, null, null);
+          },
+          (err) => {
+            this.cancelJudgeLoading = false;
+            let msg = err && err.data && err.data.msg ? err.data.msg : "";
+            if (!msg) {
+              // 响应丢失：服务端可能已经取消，保留原操作标识与请求内容，可直接重试
+              myMessage.warning("未收到服务器确认，可重试本次操作。");
+              return;
+            }
+            // 明确被拒：本次操作作废，下次重新读取基线，并回显服务器当前裁决
+            this.cancelOperation = null;
+            myMessage.error(msg);
+            this.refreshJudgeRowAfterCancelRejected(row);
+          }
+        )
+        .catch(() => {
+          this.cancelJudgeLoading = false;
+        });
+    },
+    refreshJudgeRowAfterCancelRejected(row) {
+      // 被拒后继续展示服务器当前裁决，避免列表停留在过期状态
+      api.admin_manualJudgeBaseline(row.submitId).then(
+        (res) => {
+          let baseline = res.data.data;
+          if (baseline.status != null) {
+            row.status = baseline.status;
+          }
+          row.score = baseline.score;
+          this.$refs.xTable.reloadRow(row, null, null);
         },
         () => {}
       );
     },
     manualJudge() {
+      let form = this.changeJudgeStatus;
+      // 同一次操作（改判内容未变）重试时复用原 operationId 与前置版本；内容被修改则视为新操作
+      if (
+        !form.operationId ||
+        form.submittedStatus !== form.status ||
+        form.submittedScore !== form.score
+      ) {
+        form.operationId = this.newJudgeOperationId(form.submitId);
+        form.submittedStatus = form.status;
+        form.submittedScore = form.score;
+      }
       this.changeJudgeStatusLoading = true;
       api
         .admin_manualJudge(
-          this.changeJudgeStatus.submitId,
-          this.changeJudgeStatus.status,
-          this.changeJudgeStatus.score
+          form.submitId,
+          form.status,
+          form.score,
+          form.operationId,
+          form.revision,
+          form.judgeVersion
         )
         .then(
           (res) => {
@@ -993,11 +1160,29 @@ export default {
             row.isManual = true;
             // 重新加载这行数据到view中
             this.$refs.xTable.reloadRow(row, null, null);
+            form.operationId = null;
+            form.submittedStatus = null;
+            form.submittedScore = null;
             this.changeJudgeStatusLoading = false;
             this.changeJudgeStatusDialogVisible = false;
           },
           (err) => {
             this.changeJudgeStatusLoading = false;
+            let msg = err && err.data && err.data.msg ? err.data.msg : "";
+            if (!msg) {
+              // 响应丢失：服务端可能已经提交，保留原 operationId 与本次请求内容，
+              // 管理员可直接重试同一操作，由服务端按操作标识回放
+              myMessage.warning("未收到服务器确认，可重试本次操作。");
+              return;
+            }
+            myMessage.error(msg);
+            if (
+              msg.indexOf("判题结果已发生变化") >= 0 ||
+              msg.indexOf("操作标识") >= 0
+            ) {
+              // 版本或操作标识冲突：保持弹窗并刷新裁决，由管理员重新确认后再提交
+              this.refreshManualJudgeBaseline();
+            }
           }
         )
         .catch(() => {});

@@ -441,20 +441,40 @@ const ojApi = {
     })
   },
 
-  admin_manualJudge(submitId, status, score) {
+  // 人工改判：operationId 为一次操作生成一次、重试复用；expectedRevision/expectedJudgeVersion 为弹窗打开时读到的版本
+  admin_manualJudge(submitId, status, score, operationId, expectedRevision, expectedJudgeVersion) {
     return ajax('/api/admin/judge/manual-judge', 'get', {
       params: {
         submitId,
         status,
-        score
+        score,
+        operationId,
+        expectedRevision,
+        expectedJudgeVersion
       }
     })
   },
 
-  admin_cancelJudge(submitId) {
-    return ajax('/api/admin/judge/cancel-judge', 'get', {
+  // 读取人工改判前置版本：提交级 revision 与 judge.version
+  admin_manualJudgeBaseline(submitId) {
+    return ajax('/api/admin/judge/manual-judge-baseline', 'get', {
       params: {
         submitId
+      }
+    })
+  },
+
+  // 取消（撤回）：operationId 为一次操作生成一次、重试复用；
+  // expectedRevision/expectedAttemptId/expectedJudgeVersion 为取消前读到的版本，
+  // expectedAttemptId 传空串表示该提交无已登记尝试
+  admin_cancelJudge(submitId, operationId, expectedRevision, expectedAttemptId, expectedJudgeVersion) {
+    return ajax('/api/admin/judge/cancel-judge', 'get', {
+      params: {
+        submitId,
+        operationId,
+        expectedRevision,
+        expectedAttemptId,
+        expectedJudgeVersion
       }
     })
   },

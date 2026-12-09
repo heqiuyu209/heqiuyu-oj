@@ -6,6 +6,7 @@ import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.manager.admin.rejudge.RejudgeManager;
 import top.hcode.hoj.pojo.entity.judge.Judge;
+import top.hcode.hoj.pojo.vo.ManualJudgeBaselineVO;
 
 import top.hcode.hoj.service.admin.rejudge.RejudgeService;
 
@@ -42,18 +43,31 @@ public class RejudgeServiceImpl implements RejudgeService {
     }
 
     @Override
-    public CommonResult<Judge> manualJudge(Long submitId, Integer status, Integer score) {
+    public CommonResult<Judge> manualJudge(Long submitId, Integer status, Integer score, String operationId,
+                                           Long expectedRevision, Integer expectedJudgeVersion) {
         try {
-            return CommonResult.successResponse(rejudgeManager.manualJudge(submitId, status, score));
+            return CommonResult.successResponse(rejudgeManager.manualJudge(submitId, status, score,
+                    operationId, expectedRevision, expectedJudgeVersion));
         } catch (StatusFailException e) {
             return CommonResult.errorResponse(e.getMessage());
         }
     }
 
     @Override
-    public CommonResult<Judge> cancelJudge(Long submitId) {
+    public CommonResult<ManualJudgeBaselineVO> manualJudgeBaseline(Long submitId) {
         try {
-            return CommonResult.successResponse(rejudgeManager.cancelJudge(submitId));
+            return CommonResult.successResponse(rejudgeManager.manualJudgeBaseline(submitId));
+        } catch (StatusFailException e) {
+            return CommonResult.errorResponse(e.getMessage());
+        }
+    }
+
+    @Override
+    public CommonResult<Judge> cancelJudge(Long submitId, String operationId, Long expectedRevision,
+                                           String expectedAttemptId, Integer expectedJudgeVersion) {
+        try {
+            return CommonResult.successResponse(rejudgeManager.cancelJudge(submitId, operationId,
+                    expectedRevision, expectedAttemptId, expectedJudgeVersion));
         } catch (StatusFailException e) {
             return CommonResult.errorResponse(e.getMessage());
         }

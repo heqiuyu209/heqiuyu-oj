@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.pojo.entity.judge.Judge;
+import top.hcode.hoj.pojo.vo.ManualJudgeBaselineVO;
 import top.hcode.hoj.service.admin.rejudge.RejudgeService;
 
 
@@ -44,21 +45,50 @@ public class AdminJudgeController {
     }
 
 
+    /**
+     * 读取人工改判的前置版本：提交级 revision 与 judge.version。
+     * 打开改判弹窗时调用，前端随改判请求原样提交，服务端不隐式补值。
+     */
+    @GetMapping("/manual-judge-baseline")
+    @RequiresAuthentication
+    @RequiresRoles("root")  // 只有超级管理员能操作
+    @RequiresPermissions("rejudge")
+    public CommonResult<ManualJudgeBaselineVO> manualJudgeBaseline(@RequestParam("submitId") Long submitId) {
+        return rejudgeService.manualJudgeBaseline(submitId);
+    }
+
+    /**
+     * 人工改判。operationId、expectedRevision、expectedJudgeVersion 三项必填：
+     * operationId 由前端为一次改判生成并在重试时复用，缺参的旧调用直接返回 400。
+     */
     @GetMapping("/manual-judge")
     @RequiresAuthentication
     @RequiresRoles("root")  // 只有超级管理员能操作
     @RequiresPermissions("rejudge")
     public CommonResult<Judge> manualJudge(@RequestParam("submitId") Long submitId,
                                            @RequestParam("status") Integer status,
-                                           @RequestParam(value = "score", required = false) Integer score) {
-        return rejudgeService.manualJudge(submitId, status, score);
+                                           @RequestParam(value = "score", required = false) Integer score,
+                                           @RequestParam("operationId") String operationId,
+                                           @RequestParam("expectedRevision") Long expectedRevision,
+                                           @RequestParam("expectedJudgeVersion") Integer expectedJudgeVersion) {
+        return rejudgeService.manualJudge(submitId, status, score, operationId, expectedRevision, expectedJudgeVersion);
     }
 
+    /**
+     * 取消（撤回）提交的判题结果。operationId、expectedRevision、expectedAttemptId、
+     * expectedJudgeVersion 四项必填：operationId 由前端为一次取消生成并在重试时复用，
+     * expectedAttemptId 传空串表示基线明确显示该提交无已登记尝试。
+     */
     @GetMapping("/cancel-judge")
     @RequiresAuthentication
     @RequiresRoles("root")  // 只有超级管理员能操作
     @RequiresPermissions("rejudge")
-    public CommonResult<Judge> cancelJudge(@RequestParam("submitId") Long submitId) {
-        return rejudgeService.cancelJudge(submitId);
+    public CommonResult<Judge> cancelJudge(@RequestParam("submitId") Long submitId,
+                                           @RequestParam("operationId") String operationId,
+                                           @RequestParam("expectedRevision") Long expectedRevision,
+                                           @RequestParam("expectedAttemptId") String expectedAttemptId,
+                                           @RequestParam("expectedJudgeVersion") Integer expectedJudgeVersion) {
+        return rejudgeService.cancelJudge(submitId, operationId, expectedRevision,
+                expectedAttemptId, expectedJudgeVersion);
     }
 }

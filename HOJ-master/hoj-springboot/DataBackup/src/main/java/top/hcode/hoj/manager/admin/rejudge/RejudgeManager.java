@@ -3,6 +3,7 @@ package top.hcode.hoj.manager.admin.rejudge;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.apache.shiro.SecurityUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -18,8 +19,15 @@ import top.hcode.hoj.pojo.entity.judge.Judge;
 import top.hcode.hoj.pojo.entity.judge.JudgeCase;
 import top.hcode.hoj.pojo.entity.problem.Problem;
 import top.hcode.hoj.pojo.entity.user.UserAcproblem;
+import top.hcode.hoj.pojo.vo.ManualJudgeBaselineVO;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
+import top.hcode.hoj.verdict.ManualVerdictApplier;
+import top.hcode.hoj.verdict.VerdictCancelRequest;
+import top.hcode.hoj.verdict.VerdictManualRequest;
+import top.hcode.hoj.verdict.VerdictRevokeApplier;
+import top.hcode.hoj.verdict.VerdictSettlement;
+import top.hcode.hoj.verdict.VerdictSettlementResult;
 
 import javax.annotation.Resource;
 import java.util.*;
@@ -52,6 +60,12 @@ public class RejudgeManager {
 
     @Resource
     private top.hcode.hoj.judge.remote.PersonalRemoteSubmissionGuard personalRemoteSubmissionGuard;
+
+    @Resource
+    private VerdictSettlement verdictSettlement;
+
+    @Resource
+    private JdbcTemplate jdbcTemplate;
 
     private void requireLegacySubmission(Long submitId) throws StatusFailException {
         if (personalRemoteSubmissionGuard.managed(submitId)) throw new StatusFailException("个人远程提交请从提交详情核对源站结果，不能通过旧重判入口重新投递");
@@ -207,32 +221,67 @@ public class RejudgeManager {
         return isHasSubmitIdRemoteRejudge;
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public Judge manualJudge(Long submitId, Integer status, Integer score) throws StatusFailException {
+    /**
+     * 读取人工改判前置版本：打开改判弹窗时调用。
+     * revision 为提交级修订号（无修订记录的历史提交为 0），judge.version 用于识别期间的重新判题；
+     * 前端把这两个值随本次操作提交，服务端据此拒绝看到旧结果的过期请求。
+     */
+    public ManualJudgeBaselineVO manualJudgeBaseline(Long submitId) throws StatusFailException {
         requireLegacySubmission(submitId);
         QueryWrapper<Judge> judgeQueryWrapper = new QueryWrapper<>();
         judgeQueryWrapper.isNull("paper_run_id");
         judgeQueryWrapper
-                .select("submit_id", "status", "judger", "cid", "pid", "uid")
+                .select("submit_id", "status", "score", "version")
                 .eq("submit_id", submitId);
         Judge judge = judgeEntityService.getOne(judgeQueryWrapper);
         requireJudgeable(judge);
-        if (judge.getStatus().equals(Constants.Judge.STATUS_JUDGING.getStatus())
-                || judge.getStatus().equals(Constants.Judge.STATUS_COMPILING.getStatus())
-                || judge.getStatus().equals(Constants.Judge.STATUS_PENDING.getStatus())) {
+        Long revision = jdbcTemplate.query("SELECT revision FROM judge_verdict_state WHERE submit_id=?",
+                rs -> rs.next() ? rs.getLong("revision") : 0L, submitId);
+        // 取消入口要绑定 attempt_id：基线明确显示无登记尝试时返回空串，由服务端按该状态校验
+        String attemptId = jdbcTemplate.query("SELECT attempt_id FROM judge_verdict_state WHERE submit_id=?",
+                rs -> rs.next() ? rs.getString("attempt_id") : null, submitId);
+        return new ManualJudgeBaselineVO()
+                .setSubmitId(submitId)
+                .setRevision(revision == null ? 0L : revision)
+                .setJudgeVersion(judge.getVersion() == null ? 0 : judge.getVersion())
+                .setAttemptId(attemptId == null ? VerdictCancelRequest.NO_ATTEMPT : attemptId)
+                .setStatus(judge.getStatus())
+                .setScore(judge.getScore());
+    }
+
+    /**
+     * 人工改判：一次操作由前端生成的 operationId 唯一标识，重试必须复用同一标识与同一参数。
+     * 结算、操作回执、源端派生写入与语义事件同事务提交；任一环节失败整体回滚。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Judge manualJudge(Long submitId, Integer status, Integer score, String operationId,
+                             Long expectedRevision, Integer expectedJudgeVersion) throws StatusFailException {
+        requireLegacySubmission(submitId);
+        if (operationId == null || operationId.trim().isEmpty()) {
+            throw new StatusFailException("错误：缺少本次改判的操作标识，请刷新列表后重新操作！");
+        }
+        if (expectedRevision == null || expectedJudgeVersion == null) {
+            throw new StatusFailException("错误：缺少判题版本信息，请刷新列表后重新操作！");
+        }
+        QueryWrapper<Judge> judgeQueryWrapper = new QueryWrapper<>();
+        judgeQueryWrapper.isNull("paper_run_id");
+        judgeQueryWrapper
+                .select("submit_id", "status", "judger", "cid", "pid", "uid", "gid", "score", "version")
+                .eq("submit_id", submitId);
+        Judge judge = judgeEntityService.getOne(judgeQueryWrapper);
+        requireJudgeable(judge);
+        Integer priorStatus = judge.getStatus();
+        if (Objects.equals(priorStatus, Constants.Judge.STATUS_JUDGING.getStatus())
+                || Objects.equals(priorStatus, Constants.Judge.STATUS_COMPILING.getStatus())
+                || Objects.equals(priorStatus, Constants.Judge.STATUS_PENDING.getStatus())) {
             throw new StatusFailException("错误：该提交正在评测中，无法修改，请稍后再尝试！");
         }
-        if (judge.getStatus().equals(Constants.Judge.STATUS_COMPILE_ERROR.getStatus())) {
+        if (Objects.equals(priorStatus, Constants.Judge.STATUS_COMPILE_ERROR.getStatus())) {
             throw new StatusFailException("错误：编译失败的提交无法修改！");
         }
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        String operator = userRolesVo.getUsername();
 
-        UpdateWrapper<Judge> judgeUpdateWrapper = new UpdateWrapper<>();
-        judgeUpdateWrapper
-                .set("status", status)
-                .set("is_manual", true)
-                .set("judger", userRolesVo.getUsername())
-                .eq("submit_id", judge.getSubmitId());
         Integer oiRankScore = null;
         if (score != null) {
             Problem problem = problemEntityService.getById(judge.getPid());
@@ -244,106 +293,169 @@ public class RejudgeManager {
                     score = 0;
                 }
                 oiRankScore = (int) Math.round(problem.getDifficulty() * 2 + 0.1 * score);
-                judgeUpdateWrapper.set("score", score)
-                        .set("oi_rank_score", oiRankScore);
             } else {
                 score = null;
             }
         }
 
-        boolean isUpdateOK = judgeEntityService.update(judgeUpdateWrapper);
-        if (!isUpdateOK) {
-            throw new StatusFailException("错误：该提交正在评测中，无法取消，请稍后再尝试！");
-        }
+        VerdictManualRequest request = VerdictManualRequest
+                .builder(submitId, operationId.trim(), expectedRevision, expectedJudgeVersion, status)
+                .score(score)
+                .judger(operator)
+                .source("manual")
+                .build();
 
-        // 如果原是AC,现在人工评测后不是AC,就移除user_acproblem表对应的记录
-        if (Objects.equals(judge.getStatus(), Constants.Judge.STATUS_ACCEPTED.getStatus())
-                && !Objects.equals(status, Constants.Judge.STATUS_ACCEPTED.getStatus())) {
-            QueryWrapper<UserAcproblem> userAcproblemQueryWrapper = new QueryWrapper<>();
-            userAcproblemQueryWrapper.eq("submit_id", judge.getSubmitId());
-            userAcproblemEntityService.remove(userAcproblemQueryWrapper);
-        } else if (!Objects.equals(judge.getStatus(), Constants.Judge.STATUS_ACCEPTED.getStatus())
-                && Objects.equals(status, Constants.Judge.STATUS_ACCEPTED.getStatus())) {
-            // 如果原先不是AC,现在人工评测后是AC,就更新user_acproblem表
-            if (status.intValue() == Constants.Judge.STATUS_ACCEPTED.getStatus() && judge.getGid() == null) {
-                userAcproblemEntityService.saveOrUpdate(new UserAcproblem()
-                        .setPid(judge.getPid())
-                        .setUid(judge.getUid())
-                        .setSubmitId(submitId)
-                );
-            }
-        }
-
-        if (judge.getCid() != 0) {
-            UpdateWrapper<ContestRecord> contestRecordUpdateWrapper = new UpdateWrapper<>();
-            contestRecordUpdateWrapper.eq("submit_id", submitId)
-                    .eq("cid", judge.getCid());
-            if (Objects.equals(status, Constants.Judge.STATUS_ACCEPTED.getStatus())) {
-                contestRecordUpdateWrapper.set("status", Constants.Contest.RECORD_AC.getCode());
-            } else if (penaltyStatus.contains(status)) {
-                contestRecordUpdateWrapper.set("status", Constants.Contest.RECORD_NOT_AC_PENALTY.getCode());
+        final Integer writeOiRankScore = oiRankScore;
+        ManualVerdictApplier applier = (id, newStatus, newScore, revision) -> {
+            // 提交终态：人工标记与判题员与既有行为一致
+            if (newScore != null) {
+                jdbcTemplate.update("UPDATE judge SET status=?, is_manual=1, judger=?, score=?,"
+                                + " oi_rank_score=? WHERE submit_id=?",
+                        newStatus, operator, newScore, writeOiRankScore, id);
             } else {
-                contestRecordUpdateWrapper.set("status", Constants.Contest.RECORD_NOT_AC_NOT_PENALTY.getCode());
+                jdbcTemplate.update("UPDATE judge SET status=?, is_manual=1, judger=? WHERE submit_id=?",
+                        newStatus, operator, id);
             }
-            contestRecordUpdateWrapper.set(score != null, "score", score);
-            contestRecordEntityService.update(contestRecordUpdateWrapper);
+
+            boolean priorAc = Objects.equals(priorStatus, Constants.Judge.STATUS_ACCEPTED.getStatus());
+            boolean newAc = Objects.equals(newStatus, Constants.Judge.STATUS_ACCEPTED.getStatus());
+            if (priorAc && !newAc) {
+                // 原是AC、改判后不是AC：移除 user_acproblem 中该提交的记录
+                jdbcTemplate.update("DELETE FROM user_acproblem WHERE submit_id=?", id);
+            } else if (!priorAc && newAc && judge.getGid() == null) {
+                // 原不是AC、改判后是AC：非团队提交补一条 AC 记录（同一提交只补一次）
+                Integer exists = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM user_acproblem WHERE submit_id=?", Integer.class, id);
+                if (exists == null || exists == 0) {
+                    jdbcTemplate.update("INSERT INTO user_acproblem(uid, pid, submit_id) VALUES(?,?,?)",
+                            judge.getUid(), judge.getPid(), id);
+                }
+            }
+
+            if (judge.getCid() != null && judge.getCid() != 0) {
+                int recordStatus;
+                if (newAc) {
+                    recordStatus = Constants.Contest.RECORD_AC.getCode();
+                } else if (penaltyStatus.contains(newStatus)) {
+                    recordStatus = Constants.Contest.RECORD_NOT_AC_PENALTY.getCode();
+                } else {
+                    recordStatus = Constants.Contest.RECORD_NOT_AC_NOT_PENALTY.getCode();
+                }
+                if (newScore != null) {
+                    jdbcTemplate.update("UPDATE contest_record SET status=?, score=?"
+                            + " WHERE submit_id=? AND cid=?", recordStatus, newScore, id, judge.getCid());
+                } else {
+                    jdbcTemplate.update("UPDATE contest_record SET status=?"
+                            + " WHERE submit_id=? AND cid=?", recordStatus, id, judge.getCid());
+                }
+            }
+        };
+
+        VerdictSettlementResult result = verdictSettlement.settleManual(request, applier);
+        if (result.isManualApplied() || result.isManualReplayed()) {
+            // 回显库内当前真实裁决，而不是本次请求参数。
+            // 重放旧操作时请求里的 status 属于那次早已被后续改判覆盖的裁决，
+            // 直接回显会让前端用旧值刷新列表行，页面显示与库内状态不一致。
+            return loadJudgeAfterSettlement(submitId);
         }
+        switch (result.getOutcome()) {
+            case MANUAL_CONFLICT:
+                throw new StatusFailException("错误：本次改判操作已被其他参数使用，请刷新列表后重新操作！");
+            case MANUAL_REJECTED_STALE_REVISION:
+            case MANUAL_REJECTED_STALE_VERSION:
+                throw new StatusFailException("错误：该提交的判题结果已发生变化，请刷新列表后重新确认！");
+            case MANUAL_REJECTED_STATUS:
+                throw new StatusFailException("错误：目标状态不是有效裁决，无法人工改判！");
+            default:
+                throw new StatusFailException("错误：人工改判未完成，" + result.getDetail());
+        }
+    }
+
+    /**
+     * 结算完成后读取提交的真实终态，作为人工改判入口的返回值。
+     * 与本次事务同连接可见，因此正常改判读到本次结果，重放读到后续改判的结果。
+     */
+    private Judge loadJudgeAfterSettlement(Long submitId) throws StatusFailException {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT status, score, oi_rank_score, judger FROM judge WHERE submit_id=?", submitId);
+        if (rows.isEmpty()) {
+            throw new StatusFailException("错误：提交不存在，无法返回改判结果！");
+        }
+        Map<String, Object> row = rows.get(0);
         Judge res = new Judge();
         res.setSubmitId(submitId)
-                .setJudger(userRolesVo.getUsername())
-                .setStatus(status)
-                .setScore(score)
-                .setOiRankScore(oiRankScore);
+                .setStatus(intValueOf(row.get("status")))
+                .setScore(intValueOf(row.get("score")))
+                .setOiRankScore(intValueOf(row.get("oi_rank_score")))
+                .setJudger(row.get("judger") == null ? null : row.get("judger").toString());
         return res;
     }
 
+    private static Integer intValueOf(Object value) {
+        return value == null ? null : ((Number) value).intValue();
+    }
+
     @Transactional(rollbackFor = Exception.class)
-    public Judge cancelJudge(Long submitId) throws StatusFailException {
+    public Judge cancelJudge(Long submitId, String operationId, Long expectedRevision,
+                             String expectedAttemptId, Integer expectedJudgeVersion) throws StatusFailException {
         requireLegacySubmission(submitId);
+        if (operationId == null || operationId.trim().isEmpty()) {
+            throw new StatusFailException("错误：缺少本次取消的操作标识，请刷新列表后重新操作！");
+        }
+        if (expectedRevision == null || expectedAttemptId == null || expectedJudgeVersion == null) {
+            throw new StatusFailException("错误：缺少判题版本信息，请刷新列表后重新操作！");
+        }
         QueryWrapper<Judge> judgeQueryWrapper = new QueryWrapper<>();
         judgeQueryWrapper.isNull("paper_run_id");
         judgeQueryWrapper
-                .select("submit_id", "status", "judger", "cid")
-                .eq("submit_id", submitId)
-                .last("for update");
+                .select("submit_id", "status", "judger", "cid", "pid", "uid", "gid", "score", "version")
+                .eq("submit_id", submitId);
         Judge judge = judgeEntityService.getOne(judgeQueryWrapper);
         requireJudgeable(judge);
-        if (judge.getStatus().equals(Constants.Judge.STATUS_JUDGING.getStatus())
-                || judge.getStatus().equals(Constants.Judge.STATUS_COMPILING.getStatus())
-                || (judge.getStatus().equals(Constants.Judge.STATUS_PENDING.getStatus())
+        Integer priorStatus = judge.getStatus();
+        if (Objects.equals(priorStatus, Constants.Judge.STATUS_JUDGING.getStatus())
+                || Objects.equals(priorStatus, Constants.Judge.STATUS_COMPILING.getStatus())
+                || (Objects.equals(priorStatus, Constants.Judge.STATUS_PENDING.getStatus())
                 && !StringUtils.isEmpty(judge.getJudger()))) {
             throw new StatusFailException("错误：该提交正在评测中，无法取消，请稍后再尝试！");
         }
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        String operator = userRolesVo.getUsername();
+        boolean priorAc = Objects.equals(priorStatus, Constants.Judge.STATUS_ACCEPTED.getStatus());
+        Long cid = judge.getCid();
 
-        UpdateWrapper<Judge> judgeUpdateWrapper = new UpdateWrapper<>();
-        judgeUpdateWrapper
-                .setSql("status=-4,score=null,oi_rank_score=null,is_manual=true,judger='" + userRolesVo.getUsername() + "'")
-                .eq("submit_id", judge.getSubmitId());
-        boolean isUpdateOK = judgeEntityService.update(judgeUpdateWrapper);
-        if (!isUpdateOK) {
-            throw new StatusFailException("错误：该提交正在评测中，无法取消，请稍后再尝试！");
-        }
+        VerdictCancelRequest request = VerdictCancelRequest
+                .builder(submitId, operationId.trim())
+                .expectedRevision(expectedRevision)
+                .expectedAttemptId(expectedAttemptId)
+                .expectedJudgeVersion(expectedJudgeVersion)
+                .source("cancel")
+                .build();
 
-        // 如果该题已经是AC通过状态，更新该题目的用户ac做题表 user_acproblem
-        if (judge.getStatus().intValue() == Constants.Judge.STATUS_ACCEPTED.getStatus().intValue()) {
-            QueryWrapper<UserAcproblem> userAcproblemQueryWrapper = new QueryWrapper<>();
-            userAcproblemQueryWrapper.eq("submit_id", judge.getSubmitId());
-            userAcproblemEntityService.remove(userAcproblemQueryWrapper);
-        }
+        VerdictRevokeApplier applier = (id, revision) -> {
+            // 提交终态：取消状态与人工标记、判题员与既有行为一致
+            jdbcTemplate.update("UPDATE judge SET status=?, score=NULL, oi_rank_score=NULL,"
+                            + " is_manual=1, judger=? WHERE submit_id=?",
+                    Constants.Judge.STATUS_CANCELLED.getStatus(), operator, id);
+            if (priorAc) {
+                jdbcTemplate.update("DELETE FROM user_acproblem WHERE submit_id=?", id);
+            }
+            if (cid != null && cid != 0) {
+                jdbcTemplate.update("UPDATE contest_record SET status=?, score=NULL"
+                                + " WHERE submit_id=? AND cid=?",
+                        Constants.Contest.RECORD_NOT_AC_NOT_PENALTY.getCode(), id, cid);
+            }
+        };
 
-        if (judge.getCid() != 0) {
-            UpdateWrapper<ContestRecord> contestRecordUpdateWrapper = new UpdateWrapper<>();
-            contestRecordUpdateWrapper.eq("submit_id", submitId)
-                    .eq("cid", judge.getCid())
-                    .setSql("score=null")
-                    .set("status", Constants.Contest.RECORD_NOT_AC_NOT_PENALTY.getCode());
-            contestRecordEntityService.update(contestRecordUpdateWrapper);
+        VerdictSettlementResult result = verdictSettlement.revoke(request, applier);
+        if (result.isCancelApplied() || result.isCancelReplayed()) {
+            // 回显库内当前真实裁决：重放旧操作时请求里的参数属于早已被覆盖的那次操作
+            return loadJudgeAfterSettlement(submitId);
         }
-        Judge res = new Judge();
-        res.setSubmitId(submitId)
-                .setJudger(userRolesVo.getUsername())
-                .setStatus(Constants.Judge.STATUS_CANCELLED.getStatus());
-        return res;
+        String detail = result.getDetail() == null ? "" : result.getDetail();
+        if (detail.contains("required")) {
+            throw new StatusFailException("错误：取消请求缺少操作标识或判题版本信息，请刷新列表后重新操作！");
+        }
+        throw new StatusFailException("错误：该提交的判题结果已发生变化，请刷新列表后重新确认！");
     }
 }
