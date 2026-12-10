@@ -2,8 +2,19 @@ import api from '@/common/api'
 import { mapGetters, mapState } from 'vuex'
 import { CONTEST_STATUS, buildContestRankConcernedKey } from '@/common/constants'
 import storage from '@/common/storage';
+import { responseData } from '@/common/objective';
+import ContestRatingBanner from '@/components/oj/contest/ContestRatingBanner.vue';
 export default {
-  data () { return { rankRequestGeneration: 0 } },
+  components: { ContestRatingBanner },
+  data () {
+    return {
+      rankRequestGeneration: 0,
+      showRatingPrediction: true,
+      ratingPrediction: null,
+      ratingPredictLoading: false,
+      ratingPredictGeneration: 0,
+    }
+  },
   methods: {
     initConcernedList(){
       let key = buildContestRankConcernedKey(this.$route.params.contestID);
@@ -35,6 +46,7 @@ export default {
           this.applyToChart(res.data.data.records)
         }
         this.applyToTable(res.data.data.records)
+        this.loadRatingPrediction(res.data.data.records)
       }, () => {
         if (current() && this.showChart && !refresh && this.$refs.chart) this.$refs.chart.hideLoading()
       })
@@ -68,10 +80,65 @@ export default {
         finalShowName = username;
       }
       return finalShowName;
-    }
+    },
+    onRatingPredictionToggle(val) {
+      if (val) {
+        this.loadRatingPrediction(this.dataRank || []);
+      } else {
+        this.ratingPredictGeneration++;
+        this.ratingPrediction = null;
+      }
+      this.$nextTick(() => {
+        const table = this.$refs.ACMContestRank || this.$refs.OIContestRank;
+        if (table && table.refreshColumn) table.refreshColumn();
+      });
+    },
+    async loadRatingPrediction(records = []) {
+      const cid = this.$route.params.contestID;
+      if (!cid || !this.isRatedContest || !this.showRatingPrediction || !this.isAuthenticated) {
+        this.ratingPrediction = null;
+        return;
+      }
+      const uids = Array.from(new Set(
+        (records || [])
+          .filter(row => row && row.uid && row.rank !== -1)
+          .map(row => row.uid)
+      ));
+      const generation = ++this.ratingPredictGeneration;
+      this.ratingPredictLoading = true;
+      try {
+        const res = await api.getContestRatingPrediction(cid, {
+          forceRefresh: !!this.forceUpdate,
+          uids: uids.join(','),
+        });
+        const data = responseData(res);
+        if (generation === this.ratingPredictGeneration && String(this.$route.params.contestID) === String(cid)) {
+          this.ratingPrediction = data;
+        }
+      } catch (_) {
+        if (generation === this.ratingPredictGeneration) {
+          this.ratingPrediction = null;
+        }
+      } finally {
+        if (generation === this.ratingPredictGeneration) {
+          this.ratingPredictLoading = false;
+        }
+      }
+    },
+    predictionFor(uid) {
+      if (!uid || !this.ratingPrediction || !this.ratingPrediction.items) return null;
+      return this.ratingPrediction.items[uid] || null;
+    },
+    signedDelta(delta) {
+      return delta > 0 ? '+' + delta : String(delta);
+    },
   },
   computed: {
-    ...mapGetters(['isContestAdmin','userInfo', "isContainsAfterContestJudge"]),
+    ...mapGetters(['isContestAdmin','userInfo', 'isAuthenticated', "isContainsAfterContestJudge"]),
+    isRatedContest () {
+      const c = this.contest;
+      return Boolean(c && c.rated && c.gid == null);
+    },
     ...mapState({
       'contest': state => state.contest.contest,
       'contestProblems': state => state.contest.contestProblems
@@ -120,8 +187,16 @@ export default {
       return this.contest.status == CONTEST_STATUS.ENDED
     }
   },
+  watch: {
+    isRatedContest(val) {
+      if (val && this.showRatingPrediction && this.isAuthenticated && Array.isArray(this.dataRank) && this.dataRank.length && !this.ratingPrediction) {
+        this.loadRatingPrediction(this.dataRank);
+      }
+    },
+  },
   beforeDestroy () {
     this.rankRequestGeneration++
+    this.ratingPredictGeneration++
     clearInterval(this.refreshFunc)
   }
 }

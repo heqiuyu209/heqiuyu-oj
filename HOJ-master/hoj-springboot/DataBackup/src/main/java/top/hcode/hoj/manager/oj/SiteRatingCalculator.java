@@ -39,11 +39,23 @@ public final class SiteRatingCalculator {
         return 1.0 / (1 + Math.pow(10, ((double) rightRating - leftRating) / scale));
     }
 
-    private static double seed(int rating, Player player, List<Player> players, double scale) {
-        double seed = 1;
-        for (Player other : players) if (!other.uid.equals(player.uid))
-            seed += winProbability(other.rating, rating, scale);
-        return seed;
+    private static double totalSeed(int rating, int[] bucketRatings, int[] bucketCounts, double[] cache, boolean[] cached, double scale) {
+        if (rating >= 0 && rating < cache.length && cached[rating]) {
+            return cache[rating];
+        }
+        double total = 1.0;
+        for (int i = 0; i < bucketRatings.length; i++) {
+            total += bucketCounts[i] * winProbability(bucketRatings[i], rating, scale);
+        }
+        if (rating >= 0 && rating < cache.length) {
+            cache[rating] = total;
+            cached[rating] = true;
+        }
+        return total;
+    }
+
+    private static double seedWithoutSelf(int rating, int selfRating, int[] bucketRatings, int[] bucketCounts, double[] cache, boolean[] cached, double scale) {
+        return totalSeed(rating, bucketRatings, bucketCounts, cache, cached, scale) - winProbability(selfRating, rating, scale);
     }
 
     public static Map<String, Integer> contest(List<Player> players) {
@@ -55,15 +67,31 @@ public final class SiteRatingCalculator {
         Map<String, Integer> delta = new LinkedHashMap<>();
         if (players.size() < 2) return delta;
         Set<String> ids = new HashSet<>();
+        Map<Integer, Integer> counts = new LinkedHashMap<>();
         for (Player player : players) {
             if (player.uid == null || player.uid.isEmpty() || !ids.add(player.uid) || !Double.isFinite(player.place)
                     || player.place < 1 || player.place > players.size() || player.ratedCount < 0)
                 throw new IllegalArgumentException("Invalid contest rating population");
-            double target = Math.sqrt(player.place * seed(player.rating, player, players, parameters.scale));
+            counts.merge(player.rating, 1, Integer::sum);
+        }
+        int unique = counts.size();
+        int[] bucketRatings = new int[unique];
+        int[] bucketCounts = new int[unique];
+        int idx = 0;
+        for (Map.Entry<Integer, Integer> entry : counts.entrySet()) {
+            bucketRatings[idx] = entry.getKey();
+            bucketCounts[idx] = entry.getValue();
+            idx++;
+        }
+        double[] seedCache = new double[8001];
+        boolean[] cached = new boolean[8001];
+
+        for (Player player : players) {
+            double target = Math.sqrt(player.place * seedWithoutSelf(player.rating, player.rating, bucketRatings, bucketCounts, seedCache, cached, parameters.scale));
             int low = 0, high = 8000;
             while (high - low > 1) {
                 int mid = (low + high) / 2;
-                if (seed(mid, player, players, parameters.scale) < target) high = mid; else low = mid;
+                if (seedWithoutSelf(mid, player.rating, bucketRatings, bucketCounts, seedCache, cached, parameters.scale) < target) high = mid; else low = mid;
             }
             double rate = parameters.learningRate * (player.ratedCount < parameters.newcomerContests ? parameters.newcomerMultiplier : 1);
             delta.put(player.uid, (int) ((low - player.rating) * rate));

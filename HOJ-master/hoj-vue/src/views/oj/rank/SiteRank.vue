@@ -1,7 +1,7 @@
 <template>
   <section class="site-rank">
     <header class="rank-heading"><div><h1>比赛 Rating</h1><p>记录正式计分赛的表现与成长</p></div><div class="rank-actions"><router-link to="/compare">多人对比</router-link><router-link to="/contest">查看比赛 <i class="el-icon-arrow-right" /></router-link></div></header>
-    <div class="rank-explanation"><p>正式计分赛结束并完成判题后，根据对手实力和实际名次更新。表现超出预期则上升，低于预期则下降。</p><small>站内独立评分，与 Codeforces 账号分数无关。初始基准 1400，至少两名有效参赛者才计分；并列使用平均名次。约每分钟更新。</small></div>
+    <div class="rank-explanation"><p>正式计分赛结束并完成判题后，根据对手实力和实际名次更新。表现超出预期则上升，低于预期则下降。</p><small>站内独立评分，与 Codeforces 账号分数无关。初始基准 {{ initialRating }}，至少两名有效参赛者才计分；并列使用平均名次。约每分钟更新。</small></div>
     <form class="rank-search" @submit.prevent="search"><el-input v-model="keyword" clearable maxlength="100" placeholder="搜索用户名或昵称" aria-label="搜索用户名或昵称" /><el-button native-type="submit" type="primary" :loading="loading">搜索</el-button></form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-table v-loading="loading" :data="rows" class="rating-table" empty-text="暂无已定级用户；参加正式计分赛并完成结算后会在此显示。">
@@ -30,14 +30,14 @@ import api from '@/common/api';
 import { responseData, errorMessage } from '@/common/objective';
 export default {
   name: 'SiteRank',
-  data: () => ({ rows: [], total: 0, page: 1, keyword: '', loading: false, error: '', updatedAt: null, request: 0, historyRequest: 0, dialog: false, historyTitle: '', historyRows: [], historyError: '', historyLoading: false }),
+  data: () => ({ rows: [], total: 0, page: 1, keyword: '', initialRating: 1400, loading: false, error: '', updatedAt: null, request: 0, historyRequest: 0, dialog: false, historyTitle: '', historyRows: [], historyError: '', historyLoading: false }),
   created() { this.load(); },
   beforeDestroy() { this.request++; this.historyRequest++; },
   methods: {
     signed(value) { return value > 0 ? '+' + value : String(value); },
     date(value) { return new Date(value).toLocaleString(); },
     search() { this.page = 1; this.load(); }, changePage(page) { this.page = page; this.load(); },
-    async load() { const request = ++this.request; this.loading = true; this.error = ''; this.rows = []; try { const data = responseData(await api.getSiteRatingRank({ type: 'contest', currentPage: this.page, searchUser: this.keyword, limit: 30 })); if (request === this.request) { this.rows = data.records; this.total = data.total; this.updatedAt = data.updatedAt; } } catch (e) { if (request === this.request) this.error = errorMessage(e); } finally { if (request === this.request) this.loading = false; } },
+    async load() { const request = ++this.request; this.loading = true; this.error = ''; this.rows = []; try { const data = responseData(await api.getSiteRatingRank({ type: 'contest', currentPage: this.page, searchUser: this.keyword, limit: 30 })); if (request === this.request) { this.rows = data.records; this.total = data.total; this.updatedAt = data.updatedAt; if (data.initialRating != null) this.initialRating = Number(data.initialRating); } } catch (e) { if (request === this.request) this.error = errorMessage(e); } finally { if (request === this.request) this.loading = false; } },
     async history(row) { const request = ++this.historyRequest; this.dialog = true; this.historyTitle = row.username; this.historyRows = []; this.historyError = ''; this.historyLoading = true; try { const data = responseData(await api.getSiteRatingProfile(row.uid, 'contest')); if (request === this.historyRequest) this.historyRows = data.history; } catch (e) { if (request === this.historyRequest) this.historyError = errorMessage(e); } finally { if (request === this.historyRequest) this.historyLoading = false; } },
   },
 };

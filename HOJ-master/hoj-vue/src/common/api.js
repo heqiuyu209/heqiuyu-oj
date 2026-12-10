@@ -691,6 +691,7 @@ const ojApi = {
   // ACM赛制或OI赛制的排行榜
   getSiteRatingRank(params) { return ajax('/api/rating/rank', 'get', { params }) },
   getSiteRatingProfile(uid, type) { return ajax('/api/rating/users/' + encodeURIComponent(uid), 'get', { params: { type } }) },
+  getContestRatingPrediction(cid, params) { return ajax('/api/rating/contests/' + encodeURIComponent(cid) + '/predict', 'get', { params }) },
   getUserRank(currentPage, limit, type, searchUser) {
     return ajax('/api/get-rank-list', 'get', {
       params: {

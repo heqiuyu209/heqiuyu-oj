@@ -10,6 +10,7 @@ import top.hcode.hoj.pojo.entity.contest.Contest;
 import top.hcode.hoj.pojo.vo.ACMContestRankVO;
 import top.hcode.hoj.pojo.vo.OIContestRankVO;
 
+import javax.annotation.PostConstruct;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -26,7 +27,16 @@ public class SiteRatingManager {
     @Value("${site.rating.newcomer-multiplier:1.0}") private double newcomerMultiplier = 1;
     @Value("${site.rating.newcomer-contests:5}") private int newcomerContests = 5;
 
-    private static final String ACTIVE = "SELECT u.uuid FROM user_info u WHERE u.status=0 AND NOT EXISTS (SELECT 1 FROM user_role ur JOIN role ro ON ro.id=ur.role_id WHERE ur.uid=u.uuid AND ro.role='root')";
+    static final String ACTIVE = "SELECT u.uuid FROM user_info u WHERE u.status=0 AND NOT EXISTS (SELECT 1 FROM user_role ur JOIN role ro ON ro.id=ur.role_id WHERE ur.uid=u.uuid AND ro.role='root')";
+
+    @PostConstruct
+    void validateParameters() {
+        currentParameters();
+    }
+
+    public SiteRatingCalculator.Parameters currentParameters() {
+        return new SiteRatingCalculator.Parameters(initialRating, ratingScale, learningRate, newcomerMultiplier, newcomerContests);
+    }
 
     protected long now() { return System.currentTimeMillis(); }
 
@@ -37,7 +47,7 @@ public class SiteRatingManager {
 
     @Transactional(rollbackFor = Exception.class)
     public void rebuild() throws Exception {
-        SiteRatingCalculator.Parameters parameters = new SiteRatingCalculator.Parameters(initialRating, ratingScale, learningRate, newcomerMultiplier, newcomerContests);
+        SiteRatingCalculator.Parameters parameters = currentParameters();
         // A database row lock serializes jobs on all backend replicas; readers see the previous full snapshot.
         jdbc.queryForObject("SELECT id FROM site_rating_lock WHERE id=1 FOR UPDATE", Integer.class);
         long asOf = now();
@@ -115,11 +125,14 @@ public class SiteRatingManager {
         if (!"contest".equals(type)) throw new IllegalArgumentException("仅支持比赛 Rating");
         int current = page == null ? 1 : Math.max(1, page), size = limit == null ? 30 : Math.min(100, Math.max(1, limit));
         String filter = keyword == null ? "" : keyword.trim();
-        String base = " FROM (SELECT p.*,DENSE_RANK() OVER (ORDER BY rating DESC) AS `rank` FROM site_rating_profile p WHERE type=?) p JOIN user_info u ON u.uuid=p.uid WHERE u.status=0 AND (u.username LIKE ? OR u.nickname LIKE ?)";
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT p.uid,u.username,u.nickname,u.avatar,p.rating,p.peak,p.delta,p.rated_count AS ratedCount,p.`rank`" + base + " ORDER BY p.rating DESC,u.username,p.uid LIMIT ? OFFSET ?", type, "%" + filter + "%", "%" + filter + "%", size, (long) (current - 1) * size);
+        String escaped = filter.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        String like = "%" + escaped + "%";
+        String base = " FROM (SELECT p.*,DENSE_RANK() OVER (ORDER BY rating DESC) AS `rank` FROM site_rating_profile p WHERE type=?) p JOIN user_info u ON u.uuid=p.uid WHERE u.status=0 AND (u.username LIKE ? ESCAPE '!' OR u.nickname LIKE ? ESCAPE '!')";
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT p.uid,u.username,u.nickname,u.avatar,p.rating,p.peak,p.delta,p.rated_count AS ratedCount,p.`rank`" + base + " ORDER BY p.rating DESC,u.username,p.uid LIMIT ? OFFSET ?", type, like, like, size, (long) (current - 1) * size);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("records", rows); result.put("total", jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, type, "%" + filter + "%", "%" + filter + "%"));
+        result.put("records", rows); result.put("total", jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, type, like, like));
         result.put("current", current); result.put("size", size); result.put("updatedAt", jdbc.queryForObject("SELECT updated_at FROM site_rating_lock WHERE id=1", Date.class));
+        result.put("initialRating", currentParameters().initialRating);
         return result;
     }
 

@@ -77,6 +77,13 @@
                   v-model="autoRefresh"
                 ></el-switch>
               </p>
+              <p v-if="isRatedContest && isAuthenticated">
+                <span>Rating 预测</span>
+                <el-switch
+                  v-model="showRatingPrediction"
+                  @change="onRatingPredictionToggle"
+                ></el-switch>
+              </p>
               <template v-if="isContestAdmin">
                 <p>
                   <span>{{ $t('m.Force_Update') }}</span>
@@ -101,6 +108,11 @@
       </el-col>
     </el-row>
     <div v-show="showTable">
+      <ContestRatingBanner
+        v-if="isRatedContest && showRatingPrediction && isAuthenticated"
+        :prediction="ratingPrediction"
+        :loading="ratingPredictLoading"
+      />
       <vxe-table
         round
         border
@@ -305,6 +317,23 @@
               <br />
               <span class="problem-time">({{ row.totalTime }}ms)</span>
             </span>
+          </template>
+        </vxe-table-column>
+        <vxe-table-column
+          v-if="isRatedContest && showRatingPrediction && isAuthenticated"
+          field="ratingDelta"
+          :title="ratingPrediction && ratingPrediction.settled ? '最终 ΔRating' : '预测 ΔRating'"
+          min-width="112"
+        >
+          <template v-slot="{ row }">
+            <span v-if="row.rank == -1" class="rating-flat">—</span>
+            <template v-else-if="predictionFor(row.uid)">
+              <span :class="predictionFor(row.uid).delta > 0 ? 'rating-up' : predictionFor(row.uid).delta < 0 ? 'rating-down' : 'rating-flat'">
+                {{ signedDelta(predictionFor(row.uid).delta) }}
+              </span>
+              <div class="rating-next-val">{{ predictionFor(row.uid).oldRating }} → {{ predictionFor(row.uid).newRating }}</div>
+            </template>
+            <span v-else class="rating-flat">—</span>
           </template>
         </vxe-table-column>
         <vxe-table-column
@@ -697,5 +726,20 @@ a.emphasis:hover {
 /deep/.vxe-table .vxe-cell {
   padding-left: 5px !important;
   padding-right: 5px !important;
+}
+.rating-up {
+  color: #128354;
+  font-weight: 700;
+}
+.rating-down {
+  color: #c84b48;
+  font-weight: 700;
+}
+.rating-flat {
+  color: #909399;
+}
+.rating-next-val {
+  font-size: 11px;
+  color: #909399;
 }
 </style>
