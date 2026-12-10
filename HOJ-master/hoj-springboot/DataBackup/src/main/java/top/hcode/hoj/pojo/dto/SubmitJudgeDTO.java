@@ -28,6 +28,7 @@ public class SubmitJudgeDTO {
     private Long tid;
 
     private Long gid;
+    private Long virtualRunId;
 
     private Boolean isRemote;
 

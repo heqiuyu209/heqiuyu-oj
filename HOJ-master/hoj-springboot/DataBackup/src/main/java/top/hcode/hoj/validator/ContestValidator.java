@@ -36,6 +36,9 @@ public class ContestValidator {
     private CommonValidator commonValidator;
 
     public void validateContest(AdminContestVO adminContestVO) throws StatusFailException {
+        if (adminContestVO.getUpsolveDays() != null && adminContestVO.getUpsolveDays() < 1) {
+            throw new StatusFailException("补题天数须为正整数");
+        }
         commonValidator.validateContent(adminContestVO.getTitle(), "比赛标题", 500);
         commonValidator.validateContentLength(adminContestVO.getDescription(), "比赛描述", 65535);
 

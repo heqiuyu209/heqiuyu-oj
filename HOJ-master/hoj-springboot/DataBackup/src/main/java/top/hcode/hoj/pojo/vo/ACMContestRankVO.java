@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.util.HashMap;
+import java.util.Map;
 
 /**
  * @Author: Himit_ZH
@@ -14,6 +15,9 @@ import java.util.HashMap;
 @Data
 @Accessors(chain = true)
 public class ACMContestRankVO {
+
+    private Map<String, ContestUpsolveVO> upsolveInfo;
+    private boolean upsolveOnly;
 
     @ApiModelProperty(value = "排名,排名为-1则为打星队伍")
     private Integer rank;

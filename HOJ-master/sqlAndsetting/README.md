@@ -6,7 +6,13 @@
 
 2026-12-01 本地 MySQL 迁移核对了 45 条算法标签关联和 13 个旧标签 ID 的重定向。独立 MySQL 通过首次初始化、两轮增量重放和并发导入测试。Chrome 验证了分类标题、别名搜索、跨题库筛选和旧筛选链接。
 
+助教与账户待办。已有库先应用学习清单和题目助教依赖的迁移，再依次应用 `learning-agent.sql`、`learning-account-todos.sql`、`learning-chat-plan.sql` 和 `learning-diagram.sql`，随后更新后端、Worker 和前端。新库由 Compose 依次加载编号 11 至 14 的脚本。对话中的学习方案在确认前保留 30 分钟，每次修改重新计时。确认时整份方案写入账户待办。知识图预览保留 30 分钟，加入草稿板后的图保存在当前浏览器。比赛期间可用 `ai_site_policy` 中 ID 为 1 的 `contest_mode` 暂停全站 AI。默认按账号的参赛状态限制。
+
 2026-11-26 Codeforces 成绩同步：已有库在 `external-learning.sql` 之后执行可重复的 `codeforces-sync.sql`，再更新业务后端和前端。新库由 Compose 自动加载 `07-codeforces-sync.sql`。同步从已完成的公开记录扫描补入关联题目、训练、比赛和答卷，通过源站提交编号去重。
+
+CF 整场训练导入也使用 `codeforces-sync.sql`。旧库执行该脚本新增比赛编号与训练草稿的关联表，以防重复导入。需要采集缺题时，更新 HOJCom 浏览器扩展并刷新训练管理页。
+
+训练分类与来源升级。已有库在 `algorithm-topics.sql` 和 `codeforces-sync.sql` 之后执行可重复运行的 `training-catalogue.sql`，再更新前后端。脚本增加训练来源，补齐基础语法与综合训练分类，并归类可识别的 CF 整场训练。原有分类关联保留。新库由 Compose 自动加载 `08-training-catalogue.sql`。
 
 2026-11-05 CF账号分页一致性升级：已有库先执行 `external-cf-pagination.sql`，再更新业务后端。脚本仅向 `external_sync_job` 添加可空 `cf_head_hash CHAR(64)`，可重复执行，不清空游标、账号、提交或其他平台数据；新库的 `hoj.sql` / `external-learning.sql` 已包含此列。不要对旧库重跑完整初始化或删除数据卷。
 
@@ -70,7 +76,33 @@ CF 同步在独立后台线程执行，Redis 跨节点间隔至少 3 秒，失�
 
 `ai-assistant.sql` 创建每用户模型设置 `ai_user_setting` 和公开赛看题记录 `ai_contest_entry`。后者识别无需密码报名的公开赛参赛者，不改变榜单、成绩或报名表；仅查看列表 / 榜单不建立记录。正式报名、比赛提交和混合赛答卷同样参与服务端 AI 限制判断，实际规则见任务记录。脚本不包含 API Key。
 
-2026-10-19 虚拟计时升级：已有数据库先执行 `virtual-contests.sql`，再执行 `mixed-virtual-contest.sql`，然后更新后端。前者只新增 `contest_virtual_run`，后者给现有 `paper_run` 新增 nullable `virtual_run_id` 与唯一索引；均可重复执行，不清空原题目 / 报名 / 提交或模型配置。新建库的 `hoj.sql` 含对应结构，`paper.sql` 含新答卷字段。本人已结束编程 / 混合赛的计时窗口用于统一 AI 限制，按服务端保存的个人截止生效，无提前取消接口，不创建正式报名或比赛 Rating。混合虚拟答卷单独保存，正式 contest_id=NULL；普通编程虚拟窗口的独立结果与公开虚拟榜单仍未接入，不能把计时表视为完整比赛成绩模型。
+题目助教升级时，已有数据库执行可重复运行的 [ai-problem-help.sql](ai-problem-help.sql)。新安装的 `hoj.sql` 已包含该表。题意、提示和解法摘要由管理员审核后导入，学生从现有「问助教」入口使用。
+
+1. 用站点管理员账号请求 `GET /api/admin/ai/problem-help?problemId=<实际题号>`，核对题面并取得返回的 `fingerprint`。
+2. 将已审核的内容提交到 `PUT /api/admin/ai/problem-help`。下方是 A+B 的请求示例，请替换题号和题面指纹。
+3. 需要撤回时，用 `DELETE /api/admin/ai/problem-help?problemId=<实际题号>&problemFingerprint=<已发布的指纹>`。题面变化后只读取新指纹对应的资料。
+
+```json
+{
+  "problemId": "<实际题号>",
+  "problemFingerprint": "<核对过的题面指纹>",
+  "material": {
+    "summary": "读入两个整数，输出它们的和。",
+    "hints": ["先确认两个整数都读入了。", "检查两个整数是否都参与了求和。"],
+    "approaches": [
+      {"name": "直接相加", "explanation": "用两个变量保存输入，用加法求和。时间、空间复杂度均为 O(1)。", "topics": ["addition"]}
+    ]
+  }
+}
+```
+
+`topics` 采用 DataBackup 的 `ai-tutoring-topics.json` 中的知识点编号。例如，确认适用 Dijkstra 的非负权最短路题可用 `dijkstra`，相应先修关系和起步练习由该目录提供。
+
+2026-11-29 编程 VP 升级。已有库在完成 `virtual-contests.sql`、`mixed-virtual-contest.sql` 和 `external-learning.sql` 后执行 `programming-virtual-runs.sql`，然后更新前后端。脚本可重复执行，保留原有比赛、训练和虚拟答卷记录。空库由 Compose 挂载同一脚本。
+
+训练和编程比赛的 VP 保存题单快照，并按本人开赛时间计算成绩。正式榜单和 Rating 仍使用正式比赛记录。全套题来自同一场 CF 常规赛时，首次同步依据选手在 CF 原站的虚拟提交确认开赛时间，此后按同一参赛窗口接收判题结果。
+
+编程比赛补题升级。已有库执行 `contest-upsolve.sql` 后更新前后端。新建编程比赛默认开放赛后七天的补题，管理员可关闭或调整天数。已有比赛保留已保存的开放设置和补题记录。正式榜、导出和滚榜按赛内提交计算。空库由 Compose 执行同一脚本。
 
 Key 使用 AES-GCM 加密，包装密钥首次保存时生成在后端 `/hoj/secrets/ai/master.key`；Compose 使用独立命名卷 `hoj-local-ai-secrets`。换镜像保留此卷，不能只迁移数据库而丢弃密钥卷。存在已保存配置但包装密钥缺失时，后端拒绝解密 / 覆盖，不会静默生成替代密钥。删除全部模型配置后可重新配置；此说明不构成删除卷的授权。
 

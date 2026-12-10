@@ -243,6 +243,9 @@
               >
               </el-switch>
             </el-form-item>
+            <el-form-item v-if="contest.allowEndSubmit" :label="$t('m.Contest_Upsolve_Days')">
+              <el-input-number v-model="contest.upsolveDays" :min="1" :precision="0" size="small" />
+            </el-form-item>
           </el-col>
 
             <el-col
@@ -681,7 +684,8 @@ export default {
         openPrint: false,
         rankShowName: "username",
         openAccountLimit: false,
-        allowEndSubmit: false,
+        allowEndSubmit: true,
+        upsolveDays: 7,
         accountLimitRule: "",
         starAccount: [],
         oiRankScoreType: "Recent",

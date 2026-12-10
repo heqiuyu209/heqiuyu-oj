@@ -98,6 +98,9 @@ public class JudgeManager {
     private BeforeDispatchInitManager beforeDispatchInitManager;
 
     @Autowired
+    private ProgrammingVirtualManager programmingVirtualManager;
+
+    @Autowired
     private GroupValidator groupValidator;
 
     @Autowired
@@ -113,13 +116,19 @@ public class JudgeManager {
      */
     public Judge submitProblemJudge(SubmitJudgeDTO judgeDto) throws StatusForbiddenException, StatusFailException, StatusNotFoundException, StatusAccessDeniedException, AccessException {
 
-        judgeValidator.validateSubmissionInfo(judgeDto);
+        boolean virtual = judgeDto.getVirtualRunId() != null;
+        if (!virtual) {
+            judgeValidator.validateSubmissionInfo(judgeDto);
+        } else if (!StringUtils.hasText(judgeDto.getCode()) || !StringUtils.hasText(judgeDto.getLanguage())) {
+            throw new StatusFailException("请填写代码并选择提交语言");
+        }
 
         // 需要获取一下该token对应用户的数据
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
 
-        boolean isContestSubmission = judgeDto.getCid() != null && judgeDto.getCid() != 0;
-        boolean isTrainingSubmission = judgeDto.getTid() != null && judgeDto.getTid() != 0;
+        boolean isContestSubmission = !virtual && judgeDto.getCid() != null && judgeDto.getCid() != 0;
+        boolean isTrainingSubmission = !virtual && judgeDto.getTid() != null && judgeDto.getTid() != 0;
+        boolean remote = Boolean.TRUE.equals(judgeDto.getIsRemote());
 
         SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
         if (!isContestSubmission && switchConfig.getDefaultSubmitInterval() > 0) { // 非比赛提交有限制限制
@@ -146,7 +155,9 @@ public class JudgeManager {
                 .setIp(IpUtils.getUserIpAddr(request));
 
         // 如果比赛id不等于0，则说明为比赛提交
-        if (isContestSubmission) {
+        if (virtual) {
+            programmingVirtualManager.saveLocal(judgeDto, judge);
+        } else if (isContestSubmission) {
             beforeDispatchInitManager.initContestSubmission(judgeDto.getCid(), judgeDto.getPid(), userRolesVo, judge);
         } else if (isTrainingSubmission) {
             beforeDispatchInitManager.initTrainingSubmission(judgeDto.getTid(), judgeDto.getPid(), userRolesVo, judge);
@@ -156,7 +167,7 @@ public class JudgeManager {
         }
 
         // 将提交加入任务队列
-        if (judgeDto.getIsRemote()) { // 如果是远程oj判题
+        if (remote) { // 如果是远程oj判题
             remoteJudgeDispatcher.sendTask(judge.getSubmitId(),
                     judge.getPid(),
                     judge.getDisplayPid(),
@@ -330,6 +341,8 @@ public class JudgeManager {
         }
 
         if (judge.getPaperRunId() != null) throw new StatusAccessDeniedException("请从套卷答卷查看和操作本次提交");
+        Long virtualRunId = programmingVirtualManager.runForSubmission(submitId);
+        if (virtualRunId != null) programmingVirtualManager.requireReadableRun(virtualRunId);
 
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
 
@@ -422,7 +435,7 @@ public class JudgeManager {
         }
         judge.setIp(null);
         submissionInfoVo.setSubmission(judge);
-        submissionInfoVo.setCodeShare(problem.getCodeShare());
+        submissionInfoVo.setCodeShare(virtualRunId == null && Boolean.TRUE.equals(problem.getCodeShare()));
 
         return submissionInfoVo;
 
@@ -461,7 +474,9 @@ public class JudgeManager {
                 .eq("submit_id", judge.getSubmitId());
 
         Judge judgeInfo = judgeEntityService.getOne(judgeQueryWrapper);
-        if (judgeInfo == null || judgeInfo.getPaperRunId() != null) throw new StatusForbiddenException("此提交不可分享");
+        if (judgeInfo == null || judgeInfo.getPaperRunId() != null || programmingVirtualManager.runForSubmission(judge.getSubmitId()) != null) {
+            throw new StatusForbiddenException("此提交不可分享");
+        }
 
         // 需要获取一下该token对应用户的数据
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
@@ -550,6 +565,7 @@ public class JudgeManager {
         QueryWrapper<Judge> query = pollQuery(submitIds)
                 .eq("cid", 0L).eq("cpid", 0L)
                 .isNull(gid == null, "gid").eq(gid != null, "gid", gid);
+        query.notExists("SELECT 1 FROM virtual_run_submission v WHERE v.submit_id=judge.submit_id");
         HashMap<Long, Object> result = new HashMap<>();
         for (Judge judge : judgeEntityService.list(query)) {
             result.put(judge.getSubmitId(), pollStatus(judge, true));
@@ -624,6 +640,14 @@ public class JudgeManager {
         }
 
         if (judge.getPaperRunId() != null) throw new StatusForbiddenException("请从套卷答卷查看和操作本次提交");
+        Long virtualRunId = programmingVirtualManager.runForSubmission(submitId);
+        if (virtualRunId != null) {
+            try {
+                programmingVirtualManager.requireReadableRun(virtualRunId);
+            } catch (StatusAccessDeniedException denied) {
+                throw new StatusForbiddenException(denied.getMessage());
+            }
+        }
 
         Problem problem = problemEntityService.getById(judge.getPid());
 

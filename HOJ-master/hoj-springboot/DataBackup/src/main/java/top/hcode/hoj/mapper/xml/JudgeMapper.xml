@@ -7,6 +7,7 @@
             from judge j
             <where>
                 j.cid = 0 AND j.cpid = 0 AND j.paper_run_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM virtual_run_submission v WHERE v.submit_id=j.submit_id)
                 <if test="username!='' and username!=null">
                     AND j.username like concat('%',#{username},'%')
                 </if>
@@ -186,8 +187,10 @@
         (
             select j.submit_id, j.submit_time, j.status,j.cpid, u.uuid as uid, u.username, u.nickname, u.realname, u.gender,
                    u.school, u.avatar
-            from judge j, user_info u
+            from judge j, user_info u, contest c
             where j.cid = #{cid}
+            and c.id = j.cid
+            and c.end_time > j.submit_time
             and j.uid = u.uuid
             and j.status != -4
             and j.uid not in

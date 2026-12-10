@@ -43,6 +43,9 @@ public class ContestScoreboardManager {
     @Resource
     private ContestRankManager contestRankManager;
 
+    @Resource
+    private ContestUpsolveManager contestUpsolveManager;
+
     public ContestOutsideInfoVO getContestOutsideInfo(Long cid) throws StatusNotFoundException, StatusForbiddenException {
 
         ContestVO contestInfo = contestEntityService.getContestInfoById(cid);
@@ -130,14 +133,13 @@ public class ContestScoreboardManager {
 
         // 校验该比赛是否开启了封榜模式，超级管理员和比赛创建者可以直接看到实际榜单
         boolean isOpenSealRank = contestValidator.isSealRank(currentUid, contest, forceRefresh, isRoot);
-        boolean isContainsAfterContestJudge = Objects.equals(contest.getAllowEndSubmit(), true)
-                && Objects.equals(contestRankDto.getContainsEnd(), true);
-
+        boolean showUpsolve = !isOpenSealRank && Boolean.TRUE.equals(contestRankDto.getContainsEnd());
+        IPage<?> rank;
         if (contest.getType().intValue() == Constants.Contest.TYPE_ACM.getCode()) {
 
 
             // 获取ACM比赛排行榜外榜
-            return contestRankManager.getACMContestScoreboard(isOpenSealRank,
+            rank = contestRankManager.getACMContestScoreboard(isOpenSealRank,
                     removeStar,
                     contest,
                     null,
@@ -148,11 +150,11 @@ public class ContestScoreboardManager {
                     contestRankDto.getKeyword(),
                     !forceRefresh,
                     15L, // 默认15s缓存
-                    isContainsAfterContestJudge);
+                    showUpsolve);
 
         } else {
             // 获取OI比赛排行榜外榜
-            return contestRankManager.getOIContestScoreboard(isOpenSealRank,
+            rank = contestRankManager.getOIContestScoreboard(isOpenSealRank,
                     removeStar,
                     contest,
                     null,
@@ -163,7 +165,11 @@ public class ContestScoreboardManager {
                     contestRankDto.getKeyword(),
                     !forceRefresh,
                     15L, // 默认15s缓存
-                    isContainsAfterContestJudge);
+                    showUpsolve);
         }
+        if (showUpsolve) {
+            contestUpsolveManager.addRankMarks(rank, contest);
+        }
+        return rank;
     }
 }

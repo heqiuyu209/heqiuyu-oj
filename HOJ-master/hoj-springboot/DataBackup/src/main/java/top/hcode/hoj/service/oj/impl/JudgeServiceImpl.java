@@ -35,6 +35,8 @@ public class JudgeServiceImpl implements JudgeService {
     public CommonResult<Judge> submitProblemJudge(SubmitJudgeDTO judgeDto) {
         try {
             return CommonResult.successResponse(judgeManager.submitProblemJudge(judgeDto));
+        } catch (ObjectiveException e) {
+            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
         } catch (StatusForbiddenException | AccessException e) {
             return CommonResult.errorResponse(e.getMessage(), ResultStatus.FORBIDDEN);
         } catch (StatusNotFoundException e) {

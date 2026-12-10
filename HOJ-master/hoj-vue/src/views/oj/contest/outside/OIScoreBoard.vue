@@ -231,7 +231,8 @@
           :title="$t('m.Contest_Rank_Seq')"
         >
           <template v-slot="{ row }">
-            <template v-if="row.rank == -1">
+            <span v-if="row.upsolveOnly" :title="$t('m.Contest_Upsolve')">—</span>
+            <template v-else-if="row.rank == -1">
               <span>*</span>
             </template>
             <template v-else>
@@ -390,7 +391,8 @@
           min-width="90"
         >
           <template v-slot="{ row }">
-            <span><a style="color:rgb(87, 163, 243);">{{ row.totalScore }}</a>
+            <span v-if="row.upsolveOnly">—</span>
+            <span v-else><a style="color:rgb(87, 163, 243);">{{ row.totalScore }}</a>
               <br />
               <span class="problem-time">({{ row.totalTime }}ms)</span>
             </span>
@@ -457,6 +459,8 @@
                 style="font-size:12px;"
               >({{ row.timeInfo[problem.displayId] }}ms)</span>
             </div>
+            <ContestUpsolveMarks v-if="isContainsAfterContestJudge && row.upsolveInfo"
+              :progress="row.upsolveInfo[problem.displayId]" />
           </template>
         </vxe-table-column>
       </vxe-table>

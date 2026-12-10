@@ -664,7 +664,7 @@ public class ContestCalculateRankManager {
         return time >= minSealRankTime && time < maxSealRankTime;
     }
 
-    private HashMap<String, Boolean> starAccountToMap(String starAccountStr) {
+    HashMap<String, Boolean> starAccountToMap(String starAccountStr) {
         if (StringUtils.isEmpty(starAccountStr)) {
             return new HashMap<>();
         }

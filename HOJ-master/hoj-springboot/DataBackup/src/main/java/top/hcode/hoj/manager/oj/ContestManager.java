@@ -102,6 +102,9 @@ public class ContestManager {
     private ContestRankManager contestRankManager;
 
     @Autowired
+    private ContestUpsolveManager contestUpsolveManager;
+
+    @Autowired
     private GroupMemberEntityService groupMemberEntityService;
 
     @Autowired
@@ -231,9 +234,6 @@ public class ContestManager {
             groupRootUidList = groupMemberEntityService.getGroupRootUidList(contest.getGid());
         }
 
-        isContainsContestEndJudge = Objects.equals(contest.getAllowEndSubmit(), true) && isContainsContestEndJudge;
-
-
         if (userRolesVo == null){ // 如果访问者没登录
             if (Objects.equals(contest.getOpenRank(), true)  // 比賽開放赛外榜单
                     && contest.getStatus().intValue() != Constants.Contest.STATUS_SCHEDULED.getCode()){
@@ -244,7 +244,7 @@ public class ContestManager {
                         false,
                         contest.getAuthor(),
                         groupRootUidList,
-                        isContainsContestEndJudge);
+                        false);
             }else{
                 // 比赛没有开启赛外榜单，同时访问者也没登录，则不允许访问比赛题目数据
                 throw new StatusForbiddenException("请您先登录！");
@@ -274,7 +274,7 @@ public class ContestManager {
                     isAdmin,
                     contest.getAuthor(),
                     groupRootUidList,
-                    isContainsContestEndJudge);
+                    false);
         } else {
             contestProblemList = contestProblemEntityService.getContestProblemList(cid,
                     contest.getStartTime(),
@@ -283,7 +283,7 @@ public class ContestManager {
                     isAdmin,
                     contest.getAuthor(),
                     groupRootUidList,
-                    isContainsContestEndJudge);
+                    false);
         }
 
         return contestProblemList;
@@ -309,6 +309,7 @@ public class ContestManager {
         queryWrapper.select("distinct pid,status,score,submit_time")
                 .in("pid", pidList)
                 .eq("uid", userRolesVo.getUid())
+                .lt("submit_time", contest.getEndTime())
                 .orderByDesc("submit_time");
         queryWrapper.eq("cid", cid);
 
@@ -349,7 +350,9 @@ public class ContestManager {
                 }
             }
         }
+        Map<Long, ContestUpsolveVO> upsolve = contestUpsolveManager.personalProgress(contest, userRolesVo.getUid());
         for (ProblemFullScreenListVO problemVO : problemList) {
+            problemVO.setUpsolve(upsolve.get(problemVO.getPid()));
             Pair_<Integer, Integer> pair_ = pidMap.get(problemVO.getPid());
             if (pair_ != null) {
                 problemVO.setStatus(pair_.getKey());
@@ -435,18 +438,8 @@ public class ContestManager {
             tmpMap.put(language.getId(), language.getName());
         });
 
-        Date sealRankTime = null;
-        //封榜时间除超级管理员和比赛管理员外 其它人不可看到最新数据
-        if (contestValidator.isSealRank(userRolesVo.getUid(), contest, true, isRoot)) {
-            sealRankTime = contest.getSealRankTime();
-        } else {
-            isContainsContestEndJudge = Objects.equals(contest.getAllowEndSubmit(), true)
-                    && Objects.equals(isContainsContestEndJudge, true);
-            // 如果不展示比赛后的提交，则将sealRankTime设置成为比赛结束时间
-            if (!isContainsContestEndJudge) {
-                sealRankTime = contest.getEndTime();
-            }
-        }
+        Date sealRankTime = contestValidator.isSealRank(userRolesVo.getUid(), contest, true, isRoot)
+                ? contest.getSealRankTime() : contest.getEndTime();
 
         // 筛去 比赛管理员和超级管理员的提交
         List<String> superAdminUidList = userInfoEntityService.getSuperAdminUidList();
@@ -515,8 +508,8 @@ public class ContestManager {
         if (contestValidator.isSealRank(userRolesVo.getUid(), contest, true, isRoot)) {
             sealRankTime = contest.getSealRankTime();
         } else {
-            isContainsContestEndJudge = Objects.equals(contest.getAllowEndSubmit(), true)
-                    && Objects.equals(isContainsContestEndJudge, true);
+            isContainsContestEndJudge = isContainsContestEndJudge &&
+                    (onlyMine || Boolean.TRUE.equals(contest.getAllowEndSubmit()));
             // 如果不展示比赛后的提交，则将sealRankTime设置成为比赛结束时间
             if (!isContainsContestEndJudge) {
                 sealRankTime = contest.getEndTime();
@@ -592,9 +585,7 @@ public class ContestManager {
 
         // 校验该比赛是否开启了封榜模式，超级管理员和比赛创建者可以直接看到实际榜单
         boolean isOpenSealRank = contestValidator.isSealRank(userRolesVo.getUid(), contest, forceRefresh, isRoot);
-        boolean isContainsAfterContestJudge = Objects.equals(contest.getAllowEndSubmit(), true)
-                && Objects.equals(contestRankDto.getContainsEnd(), true);
-
+        boolean showUpsolve = !isOpenSealRank && Boolean.TRUE.equals(contestRankDto.getContainsEnd());
         IPage resultList;
         if (contest.getType().intValue() == Constants.Contest.TYPE_ACM.getCode()) {
             // ACM比赛
@@ -608,7 +599,7 @@ public class ContestManager {
                     currentPage,
                     limit,
                     contestRankDto.getKeyword(),
-                    isContainsAfterContestJudge);
+                    showUpsolve);
 
         } else {
             // OI比赛
@@ -621,7 +612,10 @@ public class ContestManager {
                     currentPage,
                     limit,
                     contestRankDto.getKeyword(),
-                    isContainsAfterContestJudge);
+                    showUpsolve);
+        }
+        if (showUpsolve) {
+            contestUpsolveManager.addRankMarks(resultList, contest);
         }
         return resultList;
     }

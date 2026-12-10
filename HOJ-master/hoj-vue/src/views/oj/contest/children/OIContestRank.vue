@@ -131,7 +131,8 @@
           :title="$t('m.Contest_Rank_Seq')"
         >
           <template v-slot="{ row }">
-            <template v-if="row.rank == -1">
+            <span v-if="row.upsolveOnly" :title="$t('m.Contest_Upsolve')">—</span>
+            <template v-else-if="row.rank == -1">
               <span>*</span>
             </template>
             <template v-else>
@@ -310,7 +311,8 @@
           min-width="90"
         >
           <template v-slot="{ row }">
-            <span><a
+            <span v-if="row.upsolveOnly">—</span>
+            <span v-else><a
                 @click="getUserTotalSubmit(row.username)"
                 style="color:rgb(87, 163, 243);"
               >{{ row.totalScore }}</a>
@@ -326,7 +328,7 @@
           min-width="112"
         >
           <template v-slot="{ row }">
-            <span v-if="row.rank == -1" class="rating-flat">—</span>
+            <span v-if="row.upsolveOnly || row.rank == -1" class="rating-flat">—</span>
             <template v-else-if="predictionFor(row.uid)">
               <span :class="predictionFor(row.uid).delta > 0 ? 'rating-up' : predictionFor(row.uid).delta < 0 ? 'rating-down' : 'rating-flat'">
                 {{ signedDelta(predictionFor(row.uid).delta) }}
@@ -402,6 +404,8 @@
                 style="font-size:12px;"
               >({{ row.timeInfo[problem.displayId] }}ms)</span>
             </div>
+            <ContestUpsolveMarks v-if="isContainsAfterContestJudge && row.upsolveInfo"
+              :progress="row.upsolveInfo[problem.displayId]" />
           </template>
         </vxe-table-column>
       </vxe-table>
@@ -656,7 +660,7 @@ export default {
       utils.downloadFile(
         `/api/file/download-contest-rank?cid=${
           this.$route.params.contestID
-        }&forceRefresh=${this.forceUpdate ? true : false}&containEnd=${this.isContainsAfterContestJudge}`
+        }&forceRefresh=${this.forceUpdate ? true : false}`
       );
     },
   },

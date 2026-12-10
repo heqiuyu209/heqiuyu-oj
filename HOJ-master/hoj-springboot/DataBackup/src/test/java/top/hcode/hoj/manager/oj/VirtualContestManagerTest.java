@@ -35,6 +35,8 @@ class VirtualContestManagerTest {
         jdbc.execute("CREATE TABLE contest_register(cid BIGINT,uid VARCHAR(32),status INT)");jdbc.execute("CREATE TABLE ai_contest_entry(cid BIGINT,uid VARCHAR(32))");
         jdbc.execute("CREATE TABLE judge(cid BIGINT,uid VARCHAR(32),submit_time TIMESTAMP)");jdbc.execute("CREATE TABLE paper_run(id BIGINT AUTO_INCREMENT PRIMARY KEY,contest_id BIGINT,uid VARCHAR(32),virtual_run_id BIGINT)");
         jdbc.execute("CREATE TABLE contest_paper(contest_id BIGINT)");jdbc.execute("CREATE TABLE contest_problem(cid BIGINT)");
+        jdbc.execute("CREATE TABLE ai_site_policy(id TINYINT PRIMARY KEY,contest_mode BOOLEAN NOT NULL)");
+        jdbc.execute("INSERT INTO ai_site_policy VALUES(1,FALSE)");
         String schema=StreamUtils.copyToString(new ClassPathResource("virtual-contests.sql").getInputStream(),java.nio.charset.StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_unicode_ci","");
         try(Connection c=source.getConnection()){ScriptUtils.executeSqlScript(c,new ByteArrayResource(schema.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         for(long id=1;id<=3;id++){

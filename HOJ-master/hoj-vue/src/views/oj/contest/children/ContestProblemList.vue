@@ -1,5 +1,10 @@
 <template>
   <div class="problem-list">
+    <p v-if="isShowContestSetting && contest.allowEndSubmit" class="upsolve-deadline">
+      {{ contestUpsolveOpen
+        ? $t('m.Upsolve_Deadline', { deadline: contestUpsolveDeadline.format('YYYY-MM-DD HH:mm') })
+        : $t('m.Upsolve_Closed') }}
+    </p>
     <vxe-table
       border="inner"
       stripe
@@ -98,6 +103,16 @@
         :title="$t('m.Title')"
         min-width="200"
       ></vxe-table-column>
+      <vxe-table-column
+        v-if="isAuthenticated && isShowContestSetting"
+        field="upsolve"
+        :title="$t('m.Contest_Upsolve')"
+        min-width="132"
+      >
+        <template v-slot="{ row }">
+          <ContestUpsolveMarks :progress="row.upsolve" />
+        </template>
+      </vxe-table-column>
 
       <!-- 以下列只有在实时刷新榜单的情况下才显示 -->
       <vxe-table-column field="ac" :title="$t('m.AC')" min-width="80">
@@ -151,8 +166,10 @@
 import { mapState, mapGetters } from 'vuex';
 import { JUDGE_STATUS, RULE_TYPE } from '@/common/constants';
 import api from '@/common/api';
+import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 export default {
   name: 'ContestProblemList',
+  components: { ContestUpsolveMarks },
   data() {
     return {
       JUDGE_STATUS: {},
@@ -184,7 +201,7 @@ export default {
                 isContestProblemList,
                 this.$route.params.contestID,
                 null,
-                this.isContainsAfterContestJudge
+                false
               )
               .then((res) => {
                 let result = res.data.data;
@@ -193,6 +210,7 @@ export default {
                     result[this.problems[index].pid]['status'];
                   this.problems[index]['score'] =
                     result[this.problems[index].pid]['score'];
+                  this.$set(this.problems[index], 'upsolve', result[this.problems[index].pid].upsolve);
                 }
                 this.isGetStatusOk = true;
               });
@@ -233,16 +251,19 @@ export default {
   computed: {
     ...mapState({
       problems: (state) => state.contest.contestProblems,
+      contest: (state) => state.contest.contest,
     }),
     ...mapGetters([
       'isAuthenticated',
       'contestRuleType',
       'ContestRealTimePermission',
-      'isContainsAfterContestJudge'
+      'isShowContestSetting',
+      'contestUpsolveOpen',
+      'contestUpsolveDeadline'
     ]),
   },
   watch:{
-    isContainsAfterContestJudge(){
+    isShowContestSetting(){
       this.getContestProblems();
     }
   }
@@ -250,6 +271,11 @@ export default {
 </script>
 
 <style scoped>
+.upsolve-deadline {
+  margin: 0 0 12px;
+  color: var(--muted, #627987);
+  font-size: 13px;
+}
 @media screen and (min-width: 1050px) {
   /deep/ .vxe-table--body-wrapper {
     overflow-x: hidden !important;

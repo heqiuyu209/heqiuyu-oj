@@ -1,5 +1,6 @@
 package top.hcode.hoj.manager.oj;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -11,7 +12,10 @@ import top.hcode.hoj.pojo.vo.OIContestRankVO;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -26,6 +30,9 @@ public class ContestRankManager {
     @Resource
     private ContestCalculateRankManager contestCalculateRankManager;
 
+    @Resource
+    private ContestUpsolveManager contestUpsolveManager;
+
     /**
      * @param isOpenSealRank 是否封榜
      * @param removeStar     是否移除打星队伍
@@ -35,7 +42,7 @@ public class ContestRankManager {
      * @param currentPage    当前页面
      * @param limit          分页大小
      * @param keyword        搜索关键词：匹配学校或榜单显示名称
-     * @param isContainsAfterContestJudge   是否包含比赛结束后的提交
+     * @param showUpsolve     是否显示补题选手
      * @desc 获取ACM比赛排行榜
      */
     public IPage<ACMContestRankVO> getContestACMRankPage(Boolean isOpenSealRank,
@@ -47,7 +54,7 @@ public class ContestRankManager {
                                                          int currentPage,
                                                          int limit,
                                                          String keyword,
-                                                         Boolean isContainsAfterContestJudge) {
+                                                         boolean showUpsolve) {
 
         // 进行排序计算
         List<ACMContestRankVO> orderResultList = contestCalculateRankManager.calcACMRank(isOpenSealRank,
@@ -56,22 +63,8 @@ public class ContestRankManager {
                 currentUserId,
                 concernedList,
                 externalCidList,
-                isContainsAfterContestJudge);
-
-        if (StrUtil.isNotBlank(keyword)) {
-            String finalKeyword = keyword.trim().toLowerCase();
-            orderResultList = orderResultList.stream()
-                    .filter(rankVo -> filterBySchoolORRankShowName(finalKeyword,
-                            rankVo.getSchool(),
-                            getUserRankShowName(contest.getRankShowName(),
-                                    rankVo.getUsername(),
-                                    rankVo.getRealname(),
-                                    rankVo.getNickname())))
-                    .collect(Collectors.toList());
-        }
-
-        // 计算好排行榜，然后进行分页
-        return getPagingRankList(orderResultList, currentPage, limit);
+                false);
+        return acmPage(contest, orderResultList, currentPage, limit, keyword, showUpsolve, removeStar);
     }
 
 
@@ -84,7 +77,7 @@ public class ContestRankManager {
      * @param currentPage    当前页面
      * @param limit          分页大小
      * @param keyword        搜索关键词：匹配学校或榜单显示名称
-     * @param isContainsAfterContestJudge   是否包含比赛结束后的提交
+     * @param showUpsolve     是否显示补题选手
      * @desc 获取OI比赛排行榜
      */
     public IPage<OIContestRankVO> getContestOIRankPage(Boolean isOpenSealRank,
@@ -96,7 +89,7 @@ public class ContestRankManager {
                                                        int currentPage,
                                                        int limit,
                                                        String keyword,
-                                                       Boolean isContainsAfterContestJudge) {
+                                                       boolean showUpsolve) {
 
         List<OIContestRankVO> orderResultList = contestCalculateRankManager.calcOIRank(isOpenSealRank,
                 removeStar,
@@ -104,22 +97,8 @@ public class ContestRankManager {
                 currentUserId,
                 concernedList,
                 externalCidList,
-                isContainsAfterContestJudge);
-
-        if (StrUtil.isNotBlank(keyword)) {
-            String finalKeyword = keyword.trim().toLowerCase();
-            orderResultList = orderResultList.stream()
-                    .filter(rankVo -> filterBySchoolORRankShowName(finalKeyword,
-                            rankVo.getSchool(),
-                            getUserRankShowName(contest.getRankShowName(),
-                                    rankVo.getUsername(),
-                                    rankVo.getRealname(),
-                                    rankVo.getNickname())))
-                    .collect(Collectors.toList());
-        }
-
-        // 计算好排行榜，然后进行分页
-        return getPagingRankList(orderResultList, currentPage, limit);
+                false);
+        return oiPage(contest, orderResultList, currentPage, limit, keyword, showUpsolve, removeStar);
     }
 
     /**
@@ -136,7 +115,7 @@ public class ContestRankManager {
      * @param keyword         搜索关键词
      * @param useCache        是否启用缓存
      * @param cacheTime       缓存时间（秒）
-     * @param isContainsAfterContestJudge   是否包含比赛结束后的提交
+     * @param showUpsolve      是否显示补题选手
      * @return
      */
     public IPage<ACMContestRankVO> getACMContestScoreboard(Boolean isOpenSealRank,
@@ -150,7 +129,7 @@ public class ContestRankManager {
                                                            String keyword,
                                                            Boolean useCache,
                                                            Long cacheTime,
-                                                           Boolean isContainsAfterContestJudge) {
+                                                           boolean showUpsolve) {
         if (CollectionUtil.isNotEmpty(externalCidList)) {
             useCache = false;
         }
@@ -162,20 +141,8 @@ public class ContestRankManager {
                 externalCidList,
                 useCache,
                 cacheTime,
-                isContainsAfterContestJudge);
-
-        if (StrUtil.isNotBlank(keyword)) {
-            String finalKeyword = keyword.trim().toLowerCase();
-            acmContestRankVOS = acmContestRankVOS.stream()
-                    .filter(rankVo -> filterBySchoolORRankShowName(finalKeyword,
-                            rankVo.getSchool(),
-                            getUserRankShowName(contest.getRankShowName(),
-                                    rankVo.getUsername(),
-                                    rankVo.getRealname(),
-                                    rankVo.getNickname())))
-                    .collect(Collectors.toList());
-        }
-        return getPagingRankList(acmContestRankVOS, currentPage, limit);
+                false);
+        return acmPage(contest, acmContestRankVOS, currentPage, limit, keyword, showUpsolve, removeStar);
     }
 
     /**
@@ -192,7 +159,7 @@ public class ContestRankManager {
      * @param keyword         搜索关键词
      * @param useCache        是否启用缓存
      * @param cacheTime       缓存时间（秒）
-     * @param isContainsAfterContestJudge   是否包含比赛结束后的提交
+     * @param showUpsolve      是否显示补题选手
      * @return
      */
     public IPage<OIContestRankVO> getOIContestScoreboard(Boolean isOpenSealRank,
@@ -206,7 +173,7 @@ public class ContestRankManager {
                                                          String keyword,
                                                          Boolean useCache,
                                                          Long cacheTime,
-                                                         Boolean isContainsAfterContestJudge) {
+                                                         boolean showUpsolve) {
 
         if (CollectionUtil.isNotEmpty(externalCidList)) {
             useCache = false;
@@ -219,20 +186,45 @@ public class ContestRankManager {
                 externalCidList,
                 useCache,
                 cacheTime,
-                isContainsAfterContestJudge);
+                false);
+        return oiPage(contest, oiContestRankVOList, currentPage, limit, keyword, showUpsolve, removeStar);
+    }
 
+    private IPage<ACMContestRankVO> acmPage(Contest contest, List<ACMContestRankVO> rows, int currentPage,
+                                           int limit, String keyword, boolean showUpsolve, boolean removeStar) {
+        if (showUpsolve) {
+            rows = contestUpsolveManager.appendUnrankedParticipants(contest, rows, removedStarAccounts(contest, removeStar),
+                    user -> BeanUtil.copyProperties(user, ACMContestRankVO.class).setUid(user.getUuid())
+                            .setUpsolveOnly(true).setSubmissionInfo(new HashMap<>()));
+        }
         if (StrUtil.isNotBlank(keyword)) {
             String finalKeyword = keyword.trim().toLowerCase();
-            oiContestRankVOList = oiContestRankVOList.stream()
-                    .filter(rankVo -> filterBySchoolORRankShowName(finalKeyword,
-                            rankVo.getSchool(),
-                            getUserRankShowName(contest.getRankShowName(),
-                                    rankVo.getUsername(),
-                                    rankVo.getRealname(),
-                                    rankVo.getNickname())))
+            rows = rows.stream().filter(row -> filterBySchoolORRankShowName(finalKeyword, row.getSchool(),
+                    getUserRankShowName(contest.getRankShowName(), row.getUsername(), row.getRealname(), row.getNickname())))
                     .collect(Collectors.toList());
         }
-        return getPagingRankList(oiContestRankVOList, currentPage, limit);
+        return getPagingRankList(rows, currentPage, limit);
+    }
+
+    private IPage<OIContestRankVO> oiPage(Contest contest, List<OIContestRankVO> rows, int currentPage,
+                                         int limit, String keyword, boolean showUpsolve, boolean removeStar) {
+        if (showUpsolve) {
+            rows = contestUpsolveManager.appendUnrankedParticipants(contest, rows, removedStarAccounts(contest, removeStar),
+                    user -> BeanUtil.copyProperties(user, OIContestRankVO.class).setUid(user.getUuid())
+                            .setUpsolveOnly(true).setSubmissionInfo(new HashMap<>()));
+        }
+        if (StrUtil.isNotBlank(keyword)) {
+            String finalKeyword = keyword.trim().toLowerCase();
+            rows = rows.stream().filter(row -> filterBySchoolORRankShowName(finalKeyword, row.getSchool(),
+                    getUserRankShowName(contest.getRankShowName(), row.getUsername(), row.getRealname(), row.getNickname())))
+                    .collect(Collectors.toList());
+        }
+        return getPagingRankList(rows, currentPage, limit);
+    }
+
+    private Set<String> removedStarAccounts(Contest contest, boolean removeStar) {
+        return removeStar ? contestCalculateRankManager.starAccountToMap(contest.getStarAccount()).keySet()
+                : Collections.emptySet();
     }
 
     private <T> Page<T> getPagingRankList(List<T> rankList, int currentPage, int limit) {

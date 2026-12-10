@@ -77,14 +77,16 @@ public class VirtualContestManager {
             throw new ObjectiveException(403, "当前账号无法参加虚拟练习");
         List<Map<String, Object>> duplicates = jdbc.queryForList("SELECT * FROM contest_virtual_run WHERE uid=? AND request_id=?", uid, request.getRequestId());
         if (!duplicates.isEmpty()) {
-            if (((Number) duplicates.get(0).get("cid")).longValue() != cid)
+            if (!(duplicates.get(0).get("cid") instanceof Number)
+                    || ((Number) duplicates.get(0).get("cid")).longValue() != cid)
                 throw new ObjectiveException(409, "请求标识已用于其他比赛");
             accessible(cid, false);
             return result(duplicates.get(0));
         }
         List<Map<String, Object>> active = jdbc.queryForList("SELECT * FROM contest_virtual_run WHERE uid=? AND ends_at>?", uid, new Timestamp(now()));
         if (!active.isEmpty()) {
-            if (((Number) active.get(0).get("cid")).longValue() != cid)
+            if (!(active.get(0).get("cid") instanceof Number)
+                    || ((Number) active.get(0).get("cid")).longValue() != cid)
                 throw new ObjectiveException(409, "你已有进行中的虚拟练习，请在结束后再开始其他比赛");
             accessible(cid, false);
             return result(active.get(0));

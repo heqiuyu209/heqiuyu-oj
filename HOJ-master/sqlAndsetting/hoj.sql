@@ -159,7 +159,8 @@ CREATE TABLE `contest` (
   `gid` bigint(20) unsigned DEFAULT NULL,
   `award_type` int(11) DEFAULT '0' COMMENT '奖项类型：0(不设置),1(设置占比),2(设置人数)',
   `award_config` text DEFAULT NULL COMMENT '奖项配置 json',
-  `allow_end_submit` tinyint(1) DEFAULT '0' COMMENT '是否允许比赛结束后进行提交',
+  `allow_end_submit` tinyint(1) DEFAULT '1' COMMENT '是否允许比赛结束后补题',
+  `upsolve_days` int NOT NULL DEFAULT 7 COMMENT '比赛结束后开放补题的天数',
   `gmt_create` datetime DEFAULT CURRENT_TIMESTAMP,
   `gmt_modified` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`,`uid`),
@@ -912,6 +913,7 @@ CREATE TABLE `training` (
   `description` longtext COMMENT '训练题单简介',
   `author` varchar(255) NOT NULL COMMENT '训练题单创建者用户名',
   `auth` varchar(255) NOT NULL COMMENT '训练题单权限类型：Public、Private',
+  `source_platform` varchar(24) DEFAULT NULL,
   `private_pwd` varchar(255) DEFAULT NULL COMMENT '训练题单权限为Private时的密码',
   `rank` int DEFAULT '0' COMMENT '编号，升序',
   `status` tinyint(1) DEFAULT '1' COMMENT '是否可用',
@@ -2228,6 +2230,7 @@ CREATE TABLE IF NOT EXISTS ai_contest_entry (
   CONSTRAINT fk_ai_entry_contest FOREIGN KEY (cid) REFERENCES contest(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Published tutoring materials bound to a specific statement; existing installations use ai-problem-help.sql.
 CREATE TABLE IF NOT EXISTS ai_problem_help (
   pid BIGINT NOT NULL,
   statement_hash CHAR(64) NOT NULL,
@@ -2316,6 +2319,10 @@ CREATE TABLE IF NOT EXISTS external_submission (
  submitted_at BIGINT NOT NULL,
  individual TINYINT(1) NOT NULL,
  seen_scan VARCHAR(36) NOT NULL,
+ cf_virtual TINYINT(1) NOT NULL DEFAULT 0,
+ programming_language VARCHAR(255) NULL,
+ time_ms INT NULL,
+ memory_kb INT NULL,
  PRIMARY KEY(account_id,external_id),
  KEY idx_external_evidence(account_id,problem_key,verdict),
  CONSTRAINT fk_external_submission_account FOREIGN KEY(account_id) REFERENCES external_account(id) ON DELETE CASCADE

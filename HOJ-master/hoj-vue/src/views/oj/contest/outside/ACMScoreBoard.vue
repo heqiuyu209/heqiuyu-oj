@@ -204,7 +204,8 @@
           :title="$t('m.Contest_Rank_Seq')"
         >
           <template v-slot="{ row }">
-            <template v-if="row.rank == -1">
+            <span v-if="row.upsolveOnly" :title="$t('m.Contest_Upsolve')">—</span>
+            <template v-else-if="row.rank == -1">
               <span>*</span>
             </template>
             <template v-else>
@@ -363,7 +364,8 @@
           min-width="60"
         >
           <template v-slot="{ row }">
-            <span style="color:rgb(87, 163, 243);font-weight: 600;font-size: 14px;">{{ row.ac }}
+            <span v-if="row.upsolveOnly">—</span>
+            <span v-else style="color:rgb(87, 163, 243);font-weight: 600;font-size: 14px;">{{ row.ac }}
             </span>
           </template>
         </vxe-table-column>
@@ -373,7 +375,8 @@
           min-width="60"
         >
           <template v-slot="{ row }">
-            <el-tooltip
+            <span v-if="row.upsolveOnly">—</span>
+            <el-tooltip v-else
               effect="dark"
               placement="top"
             >
@@ -448,7 +451,7 @@
                 <span
                   v-if="row.submissionInfo[problem.displayId].isAC"
                   class="submission-time"
-                >{{ row.submissionInfo[problem.displayId].isAfterContest?'*': row.submissionInfo[problem.displayId].ACTime}}<br />
+                >{{ row.submissionInfo[problem.displayId].ACTime }}<br />
                 </span>
               </el-tooltip>
 
@@ -478,6 +481,8 @@
                 }}
               </span>
             </span>
+            <ContestUpsolveMarks v-if="isContainsAfterContestJudge && row.upsolveInfo"
+              :progress="row.upsolveInfo[problem.displayId]" />
           </template>
         </vxe-table-column>
       </vxe-table>
@@ -574,9 +579,7 @@ export default {
             rank[problemID].ACTime = parseInt(rank[problemID].ACTime / 60);
           }
           let status = info[problemID];
-          if(status.isAfterContest && status.isAC){
-            cellClass[problemID] = "after-ac";
-          } else if (status.isFirstAC) {
+          if (status.isFirstAC) {
             cellClass[problemID] = "first-ac";
           } else if (status.isAC) {
             cellClass[problemID] = "ac";

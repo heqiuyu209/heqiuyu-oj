@@ -3,9 +3,10 @@ import { mapGetters, mapState } from 'vuex'
 import { CONTEST_STATUS, buildContestRankConcernedKey } from '@/common/constants'
 import storage from '@/common/storage';
 import { responseData } from '@/common/objective';
+import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 import ContestRatingBanner from '@/components/oj/contest/ContestRatingBanner.vue';
 export default {
-  components: { ContestRatingBanner },
+  components: { ContestUpsolveMarks, ContestRatingBanner },
   data () {
     return {
       rankRequestGeneration: 0,
@@ -43,7 +44,7 @@ export default {
         }
         this.total = res.data.data.total
         if (page === 1) {
-          this.applyToChart(res.data.data.records)
+          this.applyToChart(res.data.data.records.filter(row => !row.upsolveOnly))
         }
         this.applyToTable(res.data.data.records)
         this.loadRatingPrediction(res.data.data.records)
@@ -101,7 +102,7 @@ export default {
       }
       const uids = Array.from(new Set(
         (records || [])
-          .filter(row => row && row.uid && row.rank !== -1)
+          .filter(row => row && row.uid && !row.upsolveOnly && row.rank !== -1)
           .map(row => row.uid)
       ));
       const generation = ++this.ratingPredictGeneration;

@@ -37,6 +37,7 @@
                   </template>
                 </div>
               </template>
+              <ContestUpsolveMarks :progress="item.upsolve" />
             </div>
             <li
               class="dataNavListItem"
@@ -85,7 +86,9 @@
 <script>
 import { JUDGE_STATUS } from "@/common/constants";
 import api from "@/common/api";
+import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 export default {
+  components: { ContestUpsolveMarks },
   props: {
     pid: {
       type: Number,

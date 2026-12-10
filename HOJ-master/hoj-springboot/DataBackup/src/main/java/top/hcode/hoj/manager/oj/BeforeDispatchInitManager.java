@@ -34,7 +34,7 @@ import top.hcode.hoj.validator.GroupValidator;
 import top.hcode.hoj.validator.TrainingValidator;
 
 import javax.annotation.Resource;
-import java.util.Objects;
+import java.util.Date;
 
 /**
  * @Author: Himit_ZH
@@ -149,13 +149,6 @@ public class BeforeDispatchInitManager {
         if (contest == null) {
             throw new StatusNotFoundException("对不起，该比赛不存在！");
         }
-        // 首先判断一下比赛的状态是否是正在进行，结束状态都不能提交(除非开启允许赛后提交)，比赛前比赛管理员可以提交
-        if (!resultSync && Objects.equals(contest.getAllowEndSubmit(), false)){
-            if (contest.getStatus().intValue() == Constants.Contest.STATUS_ENDED.getCode()) {
-                throw new StatusForbiddenException("比赛已结束，不可再提交！");
-            }
-        }
-
         // 是否为超级管理员或者该比赛的创建者，则为比赛管理者
         boolean isRoot = SecurityUtils.getSubject().hasRole("root");
         if (!isRoot && !contest.getUid().equals(userRolesVo.getUid())
@@ -190,6 +183,10 @@ public class BeforeDispatchInitManager {
 
         if (problem.getAuth() == 2) {
             throw new StatusForbiddenException("错误！当前题目已被隐藏，不可提交！");
+        }
+        if (!resultSync) {
+            ContestUpsolveManager.validateSubmission(contest, problem,
+                    judge.getSubmitTime() == null ? new Date() : judge.getSubmitTime());
         }
 
         if (problem.getIsGroup()){

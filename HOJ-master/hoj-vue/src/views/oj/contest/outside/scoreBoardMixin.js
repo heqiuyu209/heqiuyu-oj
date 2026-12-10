@@ -4,7 +4,9 @@ import { CONTEST_STATUS,CONTEST_STATUS_REVERSE,CONTEST_TYPE_REVERSE,RULE_TYPE, b
 import { mapState, mapGetters, mapActions } from 'vuex';
 import moment from 'moment';
 import storage from '@/common/storage';
+import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 export default {
+  components: { ContestUpsolveMarks },
   methods: {
     init(){
     this.contestID = this.$route.params.contestID;

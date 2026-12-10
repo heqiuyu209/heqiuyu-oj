@@ -9,12 +9,13 @@ const state = {
   forceUpdate: false, // 强制实时榜单
   removeStar: false, // 榜单去除打星队伍
   concernedList:[], // 关注队伍
-  isContainsAfterContestJudge: false, // 是否包含比赛结束后的提交
+  isContainsAfterContestJudge: true, // 是否显示补题标记
   contest: {
     auth: CONTEST_TYPE.PUBLIC,
     openPrint: false,
     rankShowName:'username',
     allowEndSubmit: false,
+    upsolveDays: 7,
   },
   contestProblems: [],
   itemVisible: {
@@ -76,7 +77,7 @@ const getters = {
   problemSubmitDisabled: (state, getters, _, rootGetters) => {
     // 比赛结束不可交题, 除非开启了允许
     if (getters.contestStatus === CONTEST_STATUS.ENDED) {
-      return !state.contest.allowEndSubmit
+      return !rootGetters.isAuthenticated || !getters.contestUpsolveOpen
     } else if (getters.contestStatus === CONTEST_STATUS.SCHEDULED) {
       // 比赛未开始不可交题，除非是比赛管理者
       return !getters.isContestAdmin
@@ -94,6 +95,13 @@ const getters = {
   },
   contestEndTime: (state) => {
     return moment(state.contest.endTime)
+  },
+  contestUpsolveDeadline: (state, getters) => {
+    return getters.contestEndTime.add((state.contest.upsolveDays || 7) * 86400, 'seconds')
+  },
+  contestUpsolveOpen: (state, getters) => {
+    return getters.contestStatus === CONTEST_STATUS.ENDED && !!state.contest.allowEndSubmit &&
+      state.now.isBefore(getters.contestUpsolveDeadline)
   },
   // 比赛计时文本显示
   countdown: (state, getters) => {
@@ -151,7 +159,7 @@ const getters = {
   },
 
   isShowContestSetting:(state, getters)=>{
-    return getters.contestStatus === CONTEST_STATUS.ENDED && state.contest.allowEndSubmit
+    return getters.contestStatus === CONTEST_STATUS.ENDED && !state.contest.mixedPaperId
   }
 }
 
@@ -207,7 +215,7 @@ const mutations = {
     state.forceUpdate = false
     state.removeStar = false
     state.groupContestAuth = 0
-    state.isContainsAfterContestJudge = false
+    state.isContainsAfterContestJudge = true
   },
   now(state, payload) {
     state.now = payload.now
@@ -253,7 +261,7 @@ const actions = {
 
   getContestProblems ({commit, rootState}) {
     return new Promise((resolve, reject) => {
-      api.getContestProblemList(rootState.route.params.contestID, rootState.contest.isContainsAfterContestJudge).then(res => {
+      api.getContestProblemList(rootState.route.params.contestID, false).then(res => {
         resolve(res)
         commit('changeContestProblems', {contestProblems: res.data.data})
       }, (err) => {

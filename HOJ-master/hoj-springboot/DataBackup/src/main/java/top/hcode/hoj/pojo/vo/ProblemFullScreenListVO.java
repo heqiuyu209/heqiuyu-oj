@@ -18,4 +18,6 @@ public class ProblemFullScreenListVO {
     private Integer status;
 
     private Integer score;
+
+    private ContestUpsolveVO upsolve;
 }

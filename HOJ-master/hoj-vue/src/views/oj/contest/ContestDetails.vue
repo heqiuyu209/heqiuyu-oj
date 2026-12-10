@@ -93,7 +93,8 @@
             </el-row>
           </div>
           <el-alert v-if="contest.auth === 0 && contest.status === 0" title="公开赛进行期间，打开比赛题目即进入参赛，AI 助教暂停至比赛结束；仅查看首页和榜单不受影响。" type="info" :closable="false" show-icon />
-          <VirtualPractice v-if="!contest.mixedPaperId" :contest-id="$route.params.contestID" :contest="contest" />
+          <ProgrammingVirtualEntry v-if="!contest.mixedPaperId" kind="contest" :target-id="$route.params.contestID"
+            :eligible="contest.status === 0 || contest.status === 1" />
           <div class="slider">
             <el-slider
               v-model="progressValue"
@@ -359,11 +360,11 @@ import {
 import myMessage from '@/common/message';
 import storage from '@/common/storage';
 import Markdown from "@/components/oj/common/Markdown";
-import VirtualPractice from '@/components/oj/contest/VirtualPractice';
+import ProgrammingVirtualEntry from '@/components/oj/contest/ProgrammingVirtualEntry';
 export default {
   name: 'ContestDetails',
   components: {
-    Markdown, VirtualPractice
+    Markdown, ProgrammingVirtualEntry
   },
   data() {
     return {
@@ -394,13 +395,14 @@ export default {
       this.changeDomTitle({ title: res.data.data.title });
       let data = res.data.data;
       let endTime = moment(data.endTime);
-      // 如果当前时间还是在比赛结束前的时间，需要计算倒计时，同时开启获取比赛公告的定时器
-      if (endTime.isAfter(moment(data.now))) {
-        // 实时更新时间
+      const beforeEnd = endTime.isAfter(moment(data.now));
+      if (beforeEnd || this.contestUpsolveOpen) {
         this.timer = setInterval(() => {
           this.$store.commit('nowAdd1s');
         }, 1000);
+      }
 
+      if (beforeEnd) {
         // 每分钟获取一次是否存在未阅读的公告
         this.announceTimer = setInterval(() => {
           let key = buildContestAnnounceKey(this.userInfo.uid, this.contestID);
@@ -495,6 +497,7 @@ export default {
       'contestStatus',
       'countdown',
       'isShowContestSetting',
+      'contestUpsolveOpen',
       'BeginToNowDuration',
       'isContestAdmin',
       'isSuperAdmin',

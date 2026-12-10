@@ -49,6 +49,9 @@ public class ProblemManager {
     private JudgeEntityService judgeEntityService;
 
     @Autowired
+    private ContestUpsolveManager contestUpsolveManager;
+
+    @Autowired
     private TagEntityService tagEntityService;
 
     @Autowired
@@ -136,7 +139,8 @@ public class ProblemManager {
 
         // 需要获取一下该token对应用户的数据
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-        HashMap<Long, Object> result = new HashMap<>();
+        Map<Long, Map<String, Object>> result = new HashMap<>();
+        Set<Long> acceptedInContest = new HashSet<>();
         // 先查询判断该用户对于这些题是否已经通过，若已通过，则无论后续再提交结果如何，该题都标记为通过
         QueryWrapper<Judge> queryWrapper = new QueryWrapper<>();
         queryWrapper.isNull("paper_run_id");
@@ -159,7 +163,7 @@ public class ProblemManager {
         List<Judge> judges = judgeEntityService.list(queryWrapper);
 
         boolean isACMContest = true;
-        boolean isContainsContestEndJudge = false;
+        long contestStartTime = 0L;
         long contestEndTime = 0L;
         Contest contest = null;
         if (pidListDto.getIsContestProblemList()) {
@@ -168,8 +172,7 @@ public class ProblemManager {
                 throw new StatusNotFoundException("错误：该比赛不存在！");
             }
             isACMContest = contest.getType().intValue() == Constants.Contest.TYPE_ACM.getCode();
-            isContainsContestEndJudge = Objects.equals(contest.getAllowEndSubmit(), true)
-                    && Objects.equals(pidListDto.getContainsEnd(), true);
+            contestStartTime = contest.getStartTime().getTime();
             contestEndTime = contest.getEndTime().getTime();
         }
         boolean isSealRank = false;
@@ -182,8 +185,8 @@ public class ProblemManager {
             HashMap<String, Object> temp = new HashMap<>();
             if (pidListDto.getIsContestProblemList()) { // 如果是比赛的题目列表状态
 
-                // 如果是隐藏比赛后的提交，需要判断提交时间进行过滤
-                if (!isContainsContestEndJudge && judge.getSubmitTime().getTime() >= contestEndTime) {
+                long submittedAt = judge.getSubmitTime().getTime();
+                if (submittedAt >= contestEndTime) {
                     continue;
                 }
 
@@ -203,6 +206,9 @@ public class ProblemManager {
                     }
                 } else {
                     if (judge.getStatus().intValue() == Constants.Judge.STATUS_ACCEPTED.getStatus()) {
+                        if (submittedAt >= contestStartTime && submittedAt < contestEndTime) {
+                            acceptedInContest.add(judge.getPid());
+                        }
                         // 如果该题目已通过，且同时是为不封榜前提交的，则强制写为通过（0）
                         temp.put("status", Constants.Judge.STATUS_ACCEPTED.getStatus());
                         temp.put("score", null);
@@ -228,25 +234,21 @@ public class ProblemManager {
             }
         }
 
-        // 再次检查，应该可能从未提交过该题，则状态写为-10
+        Map<Long, ContestUpsolveVO> upsolve = contest == null ? Collections.emptyMap()
+                : contestUpsolveManager.personalProgress(contest, userRolesVo.getUid());
         for (Long pid : pidListDto.getPidList()) {
-            // 如果是比赛的题目列表状态
-            if (pidListDto.getIsContestProblemList()) {
-                if (!result.containsKey(pid)) {
-                    HashMap<String, Object> temp = new HashMap<>();
-                    temp.put("score", null);
-                    temp.put("status", Constants.Judge.STATUS_NOT_SUBMITTED.getStatus());
-                    result.put(pid, temp);
-                }
-            } else {
-                if (!result.containsKey(pid)) {
-                    HashMap<String, Object> temp = new HashMap<>();
-                    temp.put("status", Constants.Judge.STATUS_NOT_SUBMITTED.getStatus());
-                    result.put(pid, temp);
-                }
+            Map<String, Object> status = result.computeIfAbsent(pid, ignored -> {
+                Map<String, Object> empty = new HashMap<>();
+                empty.put("status", Constants.Judge.STATUS_NOT_SUBMITTED.getStatus());
+                if (pidListDto.getIsContestProblemList()) empty.put("score", null);
+                return empty;
+            });
+            if (pidListDto.getIsContestProblemList() && isACMContest) {
+                status.put("acceptedInContest", acceptedInContest.contains(pid));
             }
+            if (upsolve.containsKey(pid)) status.put("upsolve", upsolve.get(pid));
         }
-        return result;
+        return new HashMap<>(result);
 
     }
 
