@@ -1,11 +1,1220 @@
 [
-  {"code":"input-output","name":"基本输入输出","aliases":["输入输出","读入","cin","cout"],"requires":[],"exercise":"读入两个整数，再原样输出，确认两次读入都成功。"},
-  {"code":"loops","name":"for 循环","aliases":["for","for循环","循环"],"requires":[],"exercise":"用一个 for 循环依次输出 1、2、3，手算每轮的循环变量。"},
-  {"code":"addition","name":"变量相加","aliases":["加法","相加","A+B"],"requires":["input-output"],"exercise":"读入 1 和 2，把两个变量的和保存后输出。"},
-  {"code":"arrays","name":"数组","aliases":["一维数组","数组遍历"],"requires":["loops"],"exercise":"把 3 个整数存进数组，用 for 循环逐项读出。"},
-  {"code":"basics.binary-search","name":"二分查找","aliases":["二分","binary search"],"requires":["arrays"],"exercise":"在有序数组 [1, 4, 7, 9] 里找 7，每次写下排除的那一半。"},
-  {"code":"graph.general","name":"图的表示与邻接表","aliases":["图论基础","邻接表","图的表示","graphs"],"requires":["arrays"],"exercise":"记下 A→B、A→C、C→B 三条边，用循环找出从 A 出发能到达哪些点。"},
-  {"code":"graph.shortest-path","name":"带权路径与距离更新","aliases":["最短路","最短路径","松弛","更新距离","shortest paths"],"requires":["graph.general"],"exercise":"比较 A→B 花 5 与 A→C→B 各花 1 的路线，写下发现短路线后 B 的新距离。"},
-  {"code":"data-structure.heap","name":"优先队列","aliases":["堆与优先队列","堆","priority queue"],"requires":["arrays"],"exercise":"把距离 5、1、3 放进最小优先队列，预测每次取出的值。"},
-  {"code":"dijkstra","name":"Dijkstra 最短路","aliases":["Dijkstra"],"requires":["graph.shortest-path","data-structure.heap"],"exercise":"在三点小图上，每轮先取当前距离最小的点，再尝试更新它的邻居。"}
+  {
+    "code": "input-output",
+    "name": "基本输入输出",
+    "aliases": [
+      "输入输出",
+      "读入",
+      "cin",
+      "cout"
+    ],
+    "requires": [],
+    "exercise": "读入两个整数，再原样输出，确认两次读入都成功。"
+  },
+  {
+    "code": "loops",
+    "name": "for 循环",
+    "aliases": [
+      "for",
+      "for循环",
+      "循环"
+    ],
+    "requires": [],
+    "exercise": "用一个 for 循环依次输出 1、2、3，手算每轮的循环变量。"
+  },
+  {
+    "code": "addition",
+    "name": "变量相加",
+    "aliases": [
+      "加法",
+      "相加",
+      "A+B"
+    ],
+    "requires": [
+      "input-output"
+    ],
+    "exercise": "读入 1 和 2，把两个变量的和保存后输出。"
+  },
+  {
+    "code": "arrays",
+    "name": "数组",
+    "aliases": [
+      "一维数组",
+      "数组遍历"
+    ],
+    "requires": [
+      "loops"
+    ],
+    "exercise": "把 3 个整数存进数组，用 for 循环逐项读出。"
+  },
+  {
+    "code": "basics.binary-search",
+    "name": "二分查找",
+    "aliases": [
+      "二分",
+      "binary search"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "在有序数组 [1, 4, 7, 9] 里找 7，每次写下排除的那一半。"
+  },
+  {
+    "code": "graph.general",
+    "name": "图的表示与邻接表",
+    "aliases": [
+      "图论基础",
+      "邻接表",
+      "图的表示",
+      "graphs"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "记下 A→B、A→C、C→B 三条边，用循环找出从 A 出发能到达哪些点。"
+  },
+  {
+    "code": "graph.shortest-path",
+    "name": "带权路径与距离更新",
+    "aliases": [
+      "最短路",
+      "最短路径",
+      "松弛",
+      "更新距离",
+      "shortest paths"
+    ],
+    "requires": [
+      "graph.general"
+    ],
+    "exercise": "比较 A→B 花 5 与 A→C→B 各花 1 的路线，写下发现短路线后 B 的新距离。"
+  },
+  {
+    "code": "data-structure.heap",
+    "name": "优先队列",
+    "aliases": [
+      "堆与优先队列",
+      "堆",
+      "priority queue"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "把距离 5、1、3 放进最小优先队列，预测每次取出的值。"
+  },
+  {
+    "code": "dijkstra",
+    "name": "Dijkstra 最短路",
+    "aliases": [
+      "Dijkstra"
+    ],
+    "requires": [
+      "graph.shortest-path",
+      "data-structure.heap"
+    ],
+    "exercise": "在三点小图上，每轮先取当前距离最小的点，再尝试更新它的邻居。"
+  },
+  {
+    "code": "basics.general",
+    "name": "算法基础",
+    "aliases": [
+      "implementation",
+      "基础与模拟"
+    ],
+    "requires": [
+      "loops"
+    ],
+    "exercise": "按题目规则模拟步骤，逐行核对边界条件和分支输出。"
+  },
+  {
+    "code": "basics.complexity",
+    "name": "复杂度分析",
+    "aliases": [
+      "complexity"
+    ],
+    "requires": [
+      "basics.general"
+    ],
+    "exercise": "数出单层和双层循环随 n 变化的执行次数，估算 1 秒内能否跑完。"
+  },
+  {
+    "code": "basics.simulation",
+    "name": "模拟",
+    "aliases": [
+      "simulation"
+    ],
+    "requires": [
+      "basics.general"
+    ],
+    "exercise": "按网格坐标 [1,2,3] 模拟一步状态移动，检查下标是否越界。"
+  },
+  {
+    "code": "basics.enumeration",
+    "name": "枚举",
+    "aliases": [
+      "brute force",
+      "枚举算法"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "在 [1, 3, 5] 中枚举两数下标 i < j，列出全部合法组合。"
+  },
+  {
+    "code": "basics.sorting",
+    "name": "排序",
+    "aliases": [
+      "sortings",
+      "sorting"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "手算把 [4, 1, 3, 2] 按升序排好后，对比第 2 个元素的下标变化。"
+  },
+  {
+    "code": "basics.prefix-sum",
+    "name": "前缀和与差分",
+    "aliases": [
+      "prefix sums",
+      "prefix sum",
+      "前缀和",
+      "差分"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "对 [2, 5, 1, 3] 构造前缀和数组 s，用 s[r] - s[l-1] 求第 2 到 4 项之和。"
+  },
+  {
+    "code": "basics.two-pointers",
+    "name": "双指针",
+    "aliases": [
+      "two pointers",
+      "双指针与滑动窗口"
+    ],
+    "requires": [
+      "basics.sorting"
+    ],
+    "exercise": "在有序数组 [1, 2, 4, 6] 两端放左右指针，记录每步缩小的方向。"
+  },
+  {
+    "code": "basics.greedy",
+    "name": "贪心",
+    "aliases": [
+      "greedy"
+    ],
+    "requires": [
+      "basics.sorting"
+    ],
+    "exercise": "按结束时间排序两个区间 [1,3]、[2,4]，选出最早结束的区间。"
+  },
+  {
+    "code": "basics.divide-conquer",
+    "name": "分治",
+    "aliases": [
+      "divide and conquer"
+    ],
+    "requires": [
+      "basics.sorting"
+    ],
+    "exercise": "把 [8, 3, 5, 2] 从中点拆成两半分别找最大值，再合并比较。"
+  },
+  {
+    "code": "basics.constructive",
+    "name": "构造",
+    "aliases": [
+      "constructive algorithms"
+    ],
+    "requires": [
+      "basics.general"
+    ],
+    "exercise": "根据 n = 4 构造满足前后差不相等的排列，检验是否满足条件。"
+  },
+  {
+    "code": "basics.bitmask",
+    "name": "位运算",
+    "aliases": [
+      "bitmasks",
+      "bit manipulation"
+    ],
+    "requires": [
+      "addition"
+    ],
+    "exercise": "写出整数 5 和 3 的二进制，手算 5 & 3、5 | 3 与 (5 >> 1) & 1。"
+  },
+  {
+    "code": "basics.randomized",
+    "name": "随机化",
+    "aliases": [
+      "randomized",
+      "randomization"
+    ],
+    "requires": [
+      "basics.general"
+    ],
+    "exercise": "写出用随机下标交换打乱 3 元素数组 [1,2,3] 的步骤。"
+  },
+  {
+    "code": "basics.meet-in-middle",
+    "name": "折半搜索",
+    "aliases": [
+      "meet-in-the-middle"
+    ],
+    "requires": [
+      "basics.enumeration",
+      "basics.binary-search"
+    ],
+    "exercise": "把 4 个数拆成前 2 个与后 2 个分别求子集和，再查另一半的补数。"
+  },
+  {
+    "code": "search.general",
+    "name": "搜索基础",
+    "aliases": [
+      "search"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "画出从起点出发按固定顺序尝试 2 个分支的状态树。"
+  },
+  {
+    "code": "search.dfs",
+    "name": "深度优先搜索",
+    "aliases": [
+      "dfs",
+      "depth first search",
+      "深搜"
+    ],
+    "requires": [
+      "search.general"
+    ],
+    "exercise": "对三节点小树从根开始递归进入左子树并回退，标出访问顺序。"
+  },
+  {
+    "code": "search.bfs",
+    "name": "广度优先搜索",
+    "aliases": [
+      "bfs",
+      "breadth first search",
+      "广搜"
+    ],
+    "requires": [
+      "search.general",
+      "data-structure.stack-queue"
+    ],
+    "exercise": "用队列从点 1 出发逐层扩散邻接点，记录每个点首次入队的步数。"
+  },
+  {
+    "code": "search.backtracking",
+    "name": "回溯与剪枝",
+    "aliases": [
+      "backtracking"
+    ],
+    "requires": [
+      "search.dfs"
+    ],
+    "exercise": "生成 {1, 2} 的全排列时，在第二层撤销已选标记后再试下一个数。"
+  },
+  {
+    "code": "search.bidirectional",
+    "name": "双向搜索",
+    "aliases": [],
+    "requires": [
+      "search.bfs"
+    ],
+    "exercise": "同时从起点和终点各走 1 层 BFS，检查两层边界是否出现交点。"
+  },
+  {
+    "code": "search.iterative",
+    "name": "迭代加深",
+    "aliases": [],
+    "requires": [
+      "search.dfs"
+    ],
+    "exercise": "依次设置最大递归深度上限 maxDepth = 1、2，观察何时首次搜到目标。"
+  },
+  {
+    "code": "search.astar",
+    "name": "启发式搜索",
+    "aliases": [
+      "a*",
+      "astar"
+    ],
+    "requires": [
+      "search.bfs",
+      "data-structure.heap"
+    ],
+    "exercise": "对两个候选状态计算 g(n)+h(n)，选出估价和更小的状态先出队。"
+  },
+  {
+    "code": "search.dancing-links",
+    "name": "精确覆盖与舞蹈链",
+    "aliases": [
+      "dancing links",
+      "dlx"
+    ],
+    "requires": [
+      "search.backtracking"
+    ],
+    "exercise": "在 2 行 2 列 01 矩阵中选第 1 行并划掉它覆盖的列，观察剩余列。"
+  },
+  {
+    "code": "dp.general",
+    "name": "动态规划基础",
+    "aliases": [
+      "dp",
+      "dynamic programming",
+      "动态规划"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "写出递推式 f[i] = f[i-1] + f[i-2]，从 f[0]=1,f[1]=1 手算到 f[4]。"
+  },
+  {
+    "code": "dp.knapsack",
+    "name": "背包 DP",
+    "aliases": [
+      "knapsack",
+      "背包问题",
+      "背包dp"
+    ],
+    "requires": [
+      "dp.general"
+    ],
+    "exercise": "容量为 4，物品体积 [2,3] 价值 [3,4]，倒序枚举容量更新 dp[4..0]。"
+  },
+  {
+    "code": "dp.linear",
+    "name": "线性 DP",
+    "aliases": [
+      "linear dp"
+    ],
+    "requires": [
+      "dp.general"
+    ],
+    "exercise": "对序列 [3, 1, 4, 2]，依次计算以每个元素结尾的最长上升子序列长度。"
+  },
+  {
+    "code": "dp.interval",
+    "name": "区间 DP",
+    "aliases": [
+      "interval dp"
+    ],
+    "requires": [
+      "dp.general",
+      "basics.prefix-sum"
+    ],
+    "exercise": "对 3 堆石子合并，先算所有长度为 2 的区间最优解，再合并出区间 [1,3]。"
+  },
+  {
+    "code": "dp.tree",
+    "name": "树形 DP",
+    "aliases": [
+      "tree dp"
+    ],
+    "requires": [
+      "dp.general",
+      "graph.trees"
+    ],
+    "exercise": "从 3 节点树的叶子向上汇总子树大小 size[u] = 1 + sum(size[v])。"
+  },
+  {
+    "code": "dp.bitmask",
+    "name": "状态压缩 DP",
+    "aliases": [
+      "bitmask dp",
+      "状压dp"
+    ],
+    "requires": [
+      "dp.general",
+      "basics.bitmask"
+    ],
+    "exercise": "用 3 位二进制 mask=101 表示已选集合，枚举添加第 2 位后的新 mask。"
+  },
+  {
+    "code": "dp.digit",
+    "name": "数位 DP",
+    "aliases": [
+      "digit dp"
+    ],
+    "requires": [
+      "dp.general",
+      "search.dfs"
+    ],
+    "exercise": "按高位到低位拆分数字 25，标出第一位选 1 和选 2 时后续位的上界差异。"
+  },
+  {
+    "code": "dp.probability",
+    "name": "概率与期望 DP",
+    "aliases": [
+      "probability dp"
+    ],
+    "requires": [
+      "dp.general",
+      "math.probability"
+    ],
+    "exercise": "抛一次硬币正面步进 1、反面停留，列出到终点只差 1 步时的期望方程。"
+  },
+  {
+    "code": "dp.counting",
+    "name": "计数 DP",
+    "aliases": [
+      "counting dp"
+    ],
+    "requires": [
+      "dp.general",
+      "math.modular"
+    ],
+    "exercise": "在 2x2 网格中只能向右或向下走，逐格写出到达每格的方案数。"
+  },
+  {
+    "code": "dp.dag",
+    "name": "DAG 上的 DP",
+    "aliases": [
+      "dag dp"
+    ],
+    "requires": [
+      "dp.general",
+      "graph.topological"
+    ],
+    "exercise": "在 1->2->3 且 1->3 的 DAG 上按拓扑序更新从 1 出发的最长路。"
+  },
+  {
+    "code": "dp.optimization",
+    "name": "DP 优化",
+    "aliases": [
+      "dp optimization",
+      "斜率优化",
+      "四边形不等式优化"
+    ],
+    "requires": [
+      "dp.linear",
+      "data-structure.stack-queue"
+    ],
+    "exercise": "比较两个一次函数在 x=3 处的取值，理解下凸壳上排除无用直线的条件。"
+  },
+  {
+    "code": "data-structure.general",
+    "name": "数据结构基础",
+    "aliases": [
+      "data structures",
+      "data structure"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "在数组下标 2 位置插入一个数时，写出后面元素右移的下标范围。"
+  },
+  {
+    "code": "data-structure.stack-queue",
+    "name": "栈与队列",
+    "aliases": [
+      "stack",
+      "queue",
+      "stack and queue"
+    ],
+    "requires": [
+      "data-structure.general"
+    ],
+    "exercise": "依次入栈 1、2、3 后弹出两次，对比同序列用队列入队出队的结果差异。"
+  },
+  {
+    "code": "data-structure.dsu",
+    "name": "并查集",
+    "aliases": [
+      "dsu",
+      "disjoint set union"
+    ],
+    "requires": [
+      "data-structure.general"
+    ],
+    "exercise": "初始 4 个独立点，合并 (1,2) 与 (2,3) 后，画出每个点的 parent 指向。"
+  },
+  {
+    "code": "data-structure.fenwick",
+    "name": "树状数组",
+    "aliases": [
+      "fenwick tree",
+      "bit"
+    ],
+    "requires": [
+      "basics.prefix-sum",
+      "basics.bitmask"
+    ],
+    "exercise": "计算 lowbit(6) 与 6 + lowbit(6)，跟踪单点修改时树状数组更新的下标。"
+  },
+  {
+    "code": "data-structure.segment-tree",
+    "name": "线段树",
+    "aliases": [
+      "segment tree"
+    ],
+    "requires": [
+      "data-structure.general",
+      "basics.divide-conquer"
+    ],
+    "exercise": "对长度 4 的数组画出线段树节点区间 [1,4]、[1,2]、[3,4]，自底向上求和。"
+  },
+  {
+    "code": "data-structure.sparse-table",
+    "name": "ST 表",
+    "aliases": [
+      "sparse table",
+      "rmq"
+    ],
+    "requires": [
+      "basics.prefix-sum",
+      "basics.bitmask"
+    ],
+    "exercise": "对 [4, 2, 7, 1] 计算 st[0][2] = min(st[0][1], st[2][1]) 理解倍增合并。"
+  },
+  {
+    "code": "data-structure.balanced-tree",
+    "name": "平衡树",
+    "aliases": [
+      "balanced tree",
+      "treap",
+      "splay"
+    ],
+    "requires": [
+      "data-structure.general",
+      "search.dfs"
+    ],
+    "exercise": "在二叉搜索树插入 3、1、5 后中序遍历，确认键值的有序性。"
+  },
+  {
+    "code": "data-structure.persistent",
+    "name": "可持久化数据结构",
+    "aliases": [
+      "persistent data structures",
+      "主席树"
+    ],
+    "requires": [
+      "data-structure.segment-tree"
+    ],
+    "exercise": "单点修改版本 1 的叶子节点时，画出只复制一条根到叶路径的新版本指针。"
+  },
+  {
+    "code": "data-structure.hld",
+    "name": "树链剖分",
+    "aliases": [
+      "heavy light decomposition",
+      "hld"
+    ],
+    "requires": [
+      "graph.trees",
+      "data-structure.segment-tree"
+    ],
+    "exercise": "对 4 节点树标出每个节点的重儿子与两条重链，看链顶 top[u] 的取值。"
+  },
+  {
+    "code": "data-structure.lct",
+    "name": "动态树",
+    "aliases": [
+      "link cut tree",
+      "lct"
+    ],
+    "requires": [
+      "data-structure.hld",
+      "data-structure.balanced-tree"
+    ],
+    "exercise": "想象把虚边切换为实边时，一次 access 操作串联起根到 u 的唯一路径。"
+  },
+  {
+    "code": "data-structure.mo",
+    "name": "莫队算法",
+    "aliases": [
+      "mo algorithm",
+      "mo's algorithm"
+    ],
+    "requires": [
+      "basics.sorting",
+      "data-structure.block"
+    ],
+    "exercise": "把询问 [1,4] 和 [2,3] 按左端点所在块排序，手算指针移动步数。"
+  },
+  {
+    "code": "data-structure.block",
+    "name": "分块",
+    "aliases": [
+      "sqrt decomposition"
+    ],
+    "requires": [
+      "arrays",
+      "basics.prefix-sum"
+    ],
+    "exercise": "把长度为 9 的数组分成每块 3 个元素，写出整块与边角累加的步骤。"
+  },
+  {
+    "code": "graph.traversal",
+    "name": "图的遍历",
+    "aliases": [
+      "dfs and similar"
+    ],
+    "requires": [
+      "graph.general",
+      "search.dfs",
+      "search.bfs"
+    ],
+    "exercise": "在 1-2-3-1 的无向图上用 vis 数组防重访，写出从 1 出发的遍历序列。"
+  },
+  {
+    "code": "graph.trees",
+    "name": "树与倍增",
+    "aliases": [
+      "trees",
+      "树",
+      "binary lifting"
+    ],
+    "requires": [
+      "graph.traversal"
+    ],
+    "exercise": "以 1 为根遍历 4 节点树，记下每个节点的父节点 fa[u] 与深度 dep[u]。"
+  },
+  {
+    "code": "graph.mst",
+    "name": "最小生成树",
+    "aliases": [
+      "minimum spanning tree",
+      "mst"
+    ],
+    "requires": [
+      "graph.general",
+      "basics.greedy",
+      "data-structure.dsu"
+    ],
+    "exercise": "按边权从小到大排序三条边 (1,2,3)、(2,3,1)、(1,3,2)，选边直到连通。"
+  },
+  {
+    "code": "graph.topological",
+    "name": "拓扑排序",
+    "aliases": [
+      "topological sort"
+    ],
+    "requires": [
+      "graph.general",
+      "data-structure.stack-queue"
+    ],
+    "exercise": "统计有向边 1->2、1->3、2->3 的入度，先把入度为 0 的点放入队列。"
+  },
+  {
+    "code": "graph.scc",
+    "name": "强连通分量",
+    "aliases": [
+      "strongly connected components",
+      "scc",
+      "tarjan"
+    ],
+    "requires": [
+      "graph.traversal",
+      "data-structure.stack-queue"
+    ],
+    "exercise": "对环 1->2->3->1 手算 dfn 与 low 数组，看何时在点 1 触发退栈成分量。"
+  },
+  {
+    "code": "graph.biconnected",
+    "name": "双连通分量",
+    "aliases": [
+      "biconnected components",
+      "割点",
+      "桥"
+    ],
+    "requires": [
+      "graph.traversal"
+    ],
+    "exercise": "在带一条桥边 (2,3) 的图中比较 low[3] > dfn[2]，验证为什么 (2,3) 是桥。"
+  },
+  {
+    "code": "graph.matching",
+    "name": "二分图匹配",
+    "aliases": [
+      "matchings",
+      "bipartite matching"
+    ],
+    "requires": [
+      "graph.traversal"
+    ],
+    "exercise": "二分图左侧 {1,2} 连向右侧 {A,B}，为节点 2 找一条交错增广路调整匹配。"
+  },
+  {
+    "code": "graph.flow",
+    "name": "网络流",
+    "aliases": [
+      "flows",
+      "network flow",
+      "最大流",
+      "最小割",
+      "费用流"
+    ],
+    "requires": [
+      "graph.traversal",
+      "search.bfs"
+    ],
+    "exercise": "在源点到汇点容量为 3 的边上送出 2 单位流量后，写出反向边的剩余容量。"
+  },
+  {
+    "code": "graph.lca",
+    "name": "最近公共祖先",
+    "aliases": [
+      "lca",
+      "lowest common ancestor"
+    ],
+    "requires": [
+      "graph.trees",
+      "basics.bitmask"
+    ],
+    "exercise": "已知节点 4 深度为 3、节点 5 深度为 2，先把节点 4 上跳 1 步再同步上跳。"
+  },
+  {
+    "code": "graph.sat",
+    "name": "2-SAT",
+    "aliases": [
+      "2-sat",
+      "2sat"
+    ],
+    "requires": [
+      "graph.scc"
+    ],
+    "exercise": "把逻辑条件 x1 OR x2 改写为 (!x1 -> x2) 和 (!x2 -> x1) 两条有向蕴含边。"
+  },
+  {
+    "code": "graph.euler",
+    "name": "欧拉图",
+    "aliases": [
+      "eulerian path"
+    ],
+    "requires": [
+      "graph.traversal"
+    ],
+    "exercise": "检查 3 个点的路径图各点度数奇偶，找出满足一笔画的起点。"
+  },
+  {
+    "code": "graph.centroid",
+    "name": "点分治",
+    "aliases": [
+      "centroid decomposition"
+    ],
+    "requires": [
+      "graph.trees",
+      "dp.tree"
+    ],
+    "exercise": "计算 5 节点链中心点的最大子树大小，比较它是否为整棵树重心。"
+  },
+  {
+    "code": "graph.virtual-tree",
+    "name": "虚树",
+    "aliases": [
+      "virtual tree"
+    ],
+    "requires": [
+      "graph.lca",
+      "basics.sorting"
+    ],
+    "exercise": "选树上两个关键点与它们的 LCA，按 DFS 序排序后用单调栈连出虚树。"
+  },
+  {
+    "code": "math.general",
+    "name": "数学基础",
+    "aliases": [
+      "math",
+      "mathematics",
+      "数学"
+    ],
+    "requires": [
+      "addition"
+    ],
+    "exercise": "手算等差数列 1 + 2 + ... + 5 与等比数列公比累加的公式结果。"
+  },
+  {
+    "code": "math.number-theory",
+    "name": "数论",
+    "aliases": [
+      "number theory"
+    ],
+    "requires": [
+      "math.general"
+    ],
+    "exercise": "把整数 12 和 18 分别分解质因数，对比两数的共同质因子幂次。"
+  },
+  {
+    "code": "math.gcd",
+    "name": "最大公约数与扩展欧几里得",
+    "aliases": [
+      "gcd",
+      "extended euclid"
+    ],
+    "requires": [
+      "math.number-theory"
+    ],
+    "exercise": "用辗转相除法依次算 gcd(24, 18) -> gcd(18, 6) -> gcd(6, 0)。"
+  },
+  {
+    "code": "math.sieve",
+    "name": "素数与筛法",
+    "aliases": [
+      "prime sieve",
+      "sieve",
+      "primes"
+    ],
+    "requires": [
+      "math.number-theory",
+      "arrays"
+    ],
+    "exercise": "在 2 到 10 的标记数组里依次划去 2 和 3 的倍数，列出剩下的素数。"
+  },
+  {
+    "code": "math.modular",
+    "name": "模运算与逆元",
+    "aliases": [
+      "modular arithmetic",
+      "modular inverse"
+    ],
+    "requires": [
+      "math.gcd"
+    ],
+    "exercise": "计算 (3 * 5) mod 7，并用费马小定理验算 3^(7-2) mod 7 是否互为逆元。"
+  },
+  {
+    "code": "math.combinatorics",
+    "name": "组合数学",
+    "aliases": [
+      "combinatorics"
+    ],
+    "requires": [
+      "math.modular"
+    ],
+    "exercise": "画出杨辉三角前 5 行，用 C(n,k)=C(n-1,k-1)+C(n-1,k) 读出 C(4,2)。"
+  },
+  {
+    "code": "math.probability",
+    "name": "概率与期望",
+    "aliases": [
+      "probabilities",
+      "probability"
+    ],
+    "requires": [
+      "math.combinatorics"
+    ],
+    "exercise": "掷两次均匀硬币列出全部 4 种等可能结果，数出至少一次正面的比例。"
+  },
+  {
+    "code": "math.game",
+    "name": "博弈论",
+    "aliases": [
+      "games",
+      "game theory"
+    ],
+    "requires": [
+      "math.general",
+      "basics.bitmask"
+    ],
+    "exercise": "在两堆石子 [3, 5] 中计算 Nim 和 3 XOR 5，判断是否先手必胜。"
+  },
+  {
+    "code": "math.linear-algebra",
+    "name": "线性代数",
+    "aliases": [
+      "linear algebra",
+      "gaussian elimination"
+    ],
+    "requires": [
+      "math.modular",
+      "arrays"
+    ],
+    "exercise": "用第一行消去 2x2 线性方程组第二行的首个未知数，回代求解。"
+  },
+  {
+    "code": "math.matrix",
+    "name": "矩阵与快速幂",
+    "aliases": [
+      "matrices",
+      "matrix exponentiation"
+    ],
+    "requires": [
+      "math.linear-algebra",
+      "basics.bitmask"
+    ],
+    "exercise": "写出把斐波那契转移矩阵求 5 次幂时快速幂拆分成 M^4 * M^1 的步骤。"
+  },
+  {
+    "code": "math.polynomial",
+    "name": "多项式与 FFT/NTT",
+    "aliases": [
+      "fft",
+      "ntt",
+      "polynomials"
+    ],
+    "requires": [
+      "math.matrix"
+    ],
+    "exercise": "将多项式 (1+2x)(1+3x) 的系数卷积，对比逐项展开每阶系数。"
+  },
+  {
+    "code": "math.mobius",
+    "name": "莫比乌斯反演",
+    "aliases": [
+      "mobius inversion"
+    ],
+    "requires": [
+      "math.sieve"
+    ],
+    "exercise": "写出前 6 个正整数的莫比乌斯函数值 mu(1)..mu(6)，核对平方因子的贡献。"
+  },
+  {
+    "code": "math.crt",
+    "name": "中国剩余定理",
+    "aliases": [
+      "chinese remainder theorem",
+      "crt"
+    ],
+    "requires": [
+      "math.gcd",
+      "math.modular"
+    ],
+    "exercise": "找一个最小的非负整数 x 同时满足 x % 3 = 2 且 x % 5 = 3。"
+  },
+  {
+    "code": "math.numerical",
+    "name": "数值计算",
+    "aliases": [
+      "numerical methods"
+    ],
+    "requires": [
+      "basics.binary-search",
+      "math.general"
+    ],
+    "exercise": "用二分法求 f(x)=x^2-2 在 [1, 2] 上的零点，走完前两步区间缩小。"
+  },
+  {
+    "code": "math.integration",
+    "name": "积分与数值积分",
+    "aliases": [
+      "integration"
+    ],
+    "requires": [
+      "math.numerical"
+    ],
+    "exercise": "用区间 [0, 2] 中点处的矩形面积与梯形公式近似估算 y = x^2 积分。"
+  },
+  {
+    "code": "string.general",
+    "name": "字符串基础",
+    "aliases": [
+      "strings",
+      "string",
+      "字符串"
+    ],
+    "requires": [
+      "arrays"
+    ],
+    "exercise": "比较两个长度为 4 的字符串逐字符下标，找出第一个不同的位置。"
+  },
+  {
+    "code": "string.hash",
+    "name": "字符串哈希",
+    "aliases": [
+      "hashing",
+      "string hashing"
+    ],
+    "requires": [
+      "string.general",
+      "math.modular"
+    ],
+    "exercise": "选进制 base=131 与模数，把字符串 \"ab\" 编码成整数 97*131+98。"
+  },
+  {
+    "code": "string.kmp",
+    "name": "KMP",
+    "aliases": [
+      "kmp",
+      "prefix function"
+    ],
+    "requires": [
+      "string.general"
+    ],
+    "exercise": "手工写出模式串 \"ababa\" 每个前缀的最长相等真前后缀长度 next[i]。"
+  },
+  {
+    "code": "string.z-function",
+    "name": "Z 函数",
+    "aliases": [
+      "z-function",
+      "extended kmp"
+    ],
+    "requires": [
+      "string.general"
+    ],
+    "exercise": "对 \"aaaba\" 计算 z[1..4]，写出每个后缀与整串的最长公共前缀长度。"
+  },
+  {
+    "code": "string.trie",
+    "name": "字典树",
+    "aliases": [
+      "trie"
+    ],
+    "requires": [
+      "string.general",
+      "graph.general"
+    ],
+    "exercise": "把 \"ab\" 和 \"ac\" 依次插入字典树，数出根节点外共创建了几个边与节点。"
+  },
+  {
+    "code": "string.aho-corasick",
+    "name": "AC 自动机",
+    "aliases": [
+      "aho-corasick",
+      "ac automaton"
+    ],
+    "requires": [
+      "string.trie",
+      "search.bfs"
+    ],
+    "exercise": "为含模式串 \"he\" 与 \"she\" 的 Trie 树补上失配指针 fail 指向。"
+  },
+  {
+    "code": "string.suffix-array",
+    "name": "后缀数组",
+    "aliases": [
+      "suffix array",
+      "sa"
+    ],
+    "requires": [
+      "string.general",
+      "basics.sorting"
+    ],
+    "exercise": "列出 \"banana\" 的全部 6 个后缀并按字典序排序，记下起始下标 sa。"
+  },
+  {
+    "code": "string.suffix-automaton",
+    "name": "后缀自动机",
+    "aliases": [
+      "suffix automaton",
+      "sam"
+    ],
+    "requires": [
+      "string.trie"
+    ],
+    "exercise": "把 \"abb\" 逐字符建状态，对比结束位置集合 endpos({\"b\"}) 与 endpos({\"ab\"})。"
+  },
+  {
+    "code": "string.palindrome",
+    "name": "回文算法",
+    "aliases": [
+      "manacher",
+      "palindromes",
+      "回文树"
+    ],
+    "requires": [
+      "string.general"
+    ],
+    "exercise": "把 \"aba\" 插分隔符改成 \"#a#b#a#\"，写出每个位置的最大回文半径。"
+  },
+  {
+    "code": "string.lyndon",
+    "name": "Lyndon 分解",
+    "aliases": [
+      "lyndon factorization"
+    ],
+    "requires": [
+      "string.general"
+    ],
+    "exercise": "把 \"bcab\" 按前段严格小于后段的条件切分成 Lyndon 串分解。"
+  },
+  {
+    "code": "geometry.general",
+    "name": "计算几何基础",
+    "aliases": [
+      "geometry",
+      "computational geometry",
+      "计算几何"
+    ],
+    "requires": [
+      "math.general"
+    ],
+    "exercise": "在平面坐标系画出点 (1,2) 与 (4,6)，求两点间距离的平方避开浮点误差。"
+  },
+  {
+    "code": "geometry.vectors",
+    "name": "向量与点线位置关系",
+    "aliases": [
+      "vectors"
+    ],
+    "requires": [
+      "geometry.general"
+    ],
+    "exercise": "对向量 (2,1) 与 (1,3) 计算点积和二维叉积，根据叉积正负判断方向。"
+  },
+  {
+    "code": "geometry.convex-hull",
+    "name": "凸包",
+    "aliases": [
+      "convex hull"
+    ],
+    "requires": [
+      "geometry.vectors",
+      "basics.sorting"
+    ],
+    "exercise": "把逆时针点序中的右拐点踢出栈，保留形成凸包边界的 3 个顶点。"
+  },
+  {
+    "code": "geometry.intersection",
+    "name": "扫描线与几何交",
+    "aliases": [
+      "sweep line"
+    ],
+    "requires": [
+      "geometry.vectors",
+      "data-structure.segment-tree"
+    ],
+    "exercise": "按 x 坐标从小到大扫描两条水平线段，记录各自加入与离开的时间点。"
+  },
+  {
+    "code": "geometry.half-plane",
+    "name": "半平面交",
+    "aliases": [
+      "half plane intersection"
+    ],
+    "requires": [
+      "geometry.vectors",
+      "data-structure.stack-queue"
+    ],
+    "exercise": "用直线 x=1 和 y=1 的左半平面取交集，画出可行区域的边界。"
+  },
+  {
+    "code": "geometry.circle",
+    "name": "圆与球",
+    "aliases": [
+      "circles"
+    ],
+    "requires": [
+      "geometry.vectors",
+      "math.numerical"
+    ],
+    "exercise": "用圆心距 d 与两圆半径之和 r1+r2 比较，判断相离、外切还是相交。"
+  },
+  {
+    "code": "geometry.rotating-calipers",
+    "name": "旋转卡壳",
+    "aliases": [
+      "rotating calipers"
+    ],
+    "requires": [
+      "geometry.convex-hull",
+      "basics.two-pointers"
+    ],
+    "exercise": "在凸三角形的三条边上用叉积比较对面顶点高度，跟踪最远点下标。"
+  },
+  {
+    "code": "geometry.closest-pair",
+    "name": "平面最近点对",
+    "aliases": [
+      "closest pair"
+    ],
+    "requires": [
+      "geometry.general",
+      "basics.divide-conquer"
+    ],
+    "exercise": "把 4 个点按 x 分治求左右最小距 d，仅检查中线两侧距离小于 d 的点对。"
+  }
 ]

@@ -2,8 +2,10 @@ package top.hcode.hoj.manager.oj.ai;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
+import top.hcode.hoj.manager.oj.AlgorithmCatalog;
 import top.hcode.hoj.pojo.dto.AiDTO;
 
 import java.io.IOException;
@@ -21,6 +23,9 @@ public class AiTutoringTopics {
         public List<String> aliases;
         public List<String> requires;
     }
+
+    @Autowired(required = false)
+    private AlgorithmCatalog catalog;
 
     private final Map<String, Topic> topics = new LinkedHashMap<>();
     private final Map<String, String> aliases = new HashMap<>();
@@ -54,7 +59,14 @@ public class AiTutoringTopics {
 
     Topic get(String code) { return topics.get(code); }
 
-    String forTag(String tag) { return aliases.get(normalize(tag)); }
+    String forTag(String tag) {
+        if (tag == null) return null;
+        String direct = aliases.get(normalize(tag));
+        if (direct != null) return direct;
+        if (catalog == null) return null;
+        AlgorithmCatalog.Topic mapped = catalog.topicForTag(tag);
+        return mapped != null && topics.containsKey(mapped.getCode()) ? mapped.getCode() : null;
+    }
 
     private static String normalize(String text) { return text.trim().toLowerCase(Locale.ROOT); }
 
