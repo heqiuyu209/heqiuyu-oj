@@ -15,6 +15,9 @@
             ></vxe-input>
           </span>
           <span>
+            <CodeforcesTrainingImport @imported="getTrainingList(currentPage)" />
+          </span>
+          <span>
             <el-button
               type="primary"
               size="small"
@@ -132,11 +135,13 @@
 
 <script>
 import api from '@/common/api';
+import CodeforcesTrainingImport from '@/components/admin/CodeforcesTrainingImport.vue';
 import { TRAINING_TYPE } from '@/common/constants';
 import { mapGetters } from 'vuex';
 import myMessage from '@/common/message';
 export default {
   name: 'TrainingList',
+  components: { CodeforcesTrainingImport },
   data() {
     return {
       pageSize: 10,

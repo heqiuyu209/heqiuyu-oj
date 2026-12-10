@@ -9,6 +9,7 @@ import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.common.result.ResultStatus;
 import top.hcode.hoj.manager.oj.TrainingManager;
 import top.hcode.hoj.pojo.dto.RegisterTrainingDTO;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
 import top.hcode.hoj.pojo.vo.AccessVO;
 import top.hcode.hoj.pojo.vo.ProblemVO;
 import top.hcode.hoj.pojo.vo.TrainingRankVO;
@@ -17,6 +18,7 @@ import top.hcode.hoj.service.oj.TrainingService;
 
 import javax.annotation.Resource;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @Author: Himit_ZH
@@ -30,9 +32,13 @@ public class TrainingServiceImpl implements TrainingService {
     private TrainingManager trainingManager;
 
     @Override
-    public CommonResult<IPage<TrainingVO>> getTrainingList(Integer limit, Integer currentPage,
-                                                           String keyword, Long categoryId, String auth) {
-        return CommonResult.successResponse(trainingManager.getTrainingList(limit, currentPage, keyword, categoryId, auth));
+    public CommonResult<IPage<TrainingVO>> getTrainingList(TrainingListQuery query) {
+        return CommonResult.successResponse(trainingManager.getTrainingList(query));
+    }
+
+    @Override
+    public CommonResult<Map<String, Object>> getTrainingFilters() {
+        return CommonResult.successResponse(trainingManager.getTrainingFilters());
     }
 
     @Override

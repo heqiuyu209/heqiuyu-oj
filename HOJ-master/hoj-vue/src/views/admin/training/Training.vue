@@ -38,14 +38,24 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="$t('m.Category')" required>
-              <el-select v-model="trainingCategoryId">
-                <el-option
-                  :label="category.name"
-                  :value="category.id"
-                  v-for="(category, index) in trainingCategoryList"
-                  :key="index"
-                ></el-option>
+              <el-select v-model="trainingCategoryId" filterable>
+                <el-option-group v-if="courseCategories.length" label="训练大类">
+                  <el-option v-for="category in courseCategories" :key="category.id"
+                    :label="category.name" :value="category.id" />
+                </el-option-group>
+                <el-option-group v-if="additionalCategories.length" label="其他分类">
+                  <el-option v-for="category in additionalCategories" :key="category.id"
+                    :label="category.name" :value="category.id" />
+                </el-option-group>
               </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :md="8" :xs="24">
+            <el-form-item label="训练来源" required>
+              <el-select v-model="training.sourcePlatform" :disabled="!sources.length">
+                <el-option v-for="source in sources" :key="source.code" :label="source.name" :value="source.code" />
+              </el-select>
+              <el-button v-if="filterError" type="text" @click="getTrainingFilters">重新加载来源</el-button>
             </el-form-item>
           </el-col>
           <el-col :md="8" :xs="24">
@@ -94,6 +104,7 @@ const emptyTraining = () => ({
   description: '',
   privatePwd: '',
   auth: 'Public',
+  sourcePlatform: 'HOJ',
 });
 export default {
   name: 'CreateTraining',
@@ -106,6 +117,9 @@ export default {
       training: emptyTraining(),
       trainingCategoryId: null,
       trainingCategoryList: [],
+      courseCategories: [],
+      sources: [],
+      filterError: false,
       loading: false,
       saving: false,
       ready: false,
@@ -135,6 +149,10 @@ export default {
   },
   computed: {
     ...mapGetters(['userInfo']),
+    additionalCategories() {
+      const courseIds = new Set(this.courseCategories.map(category => category.id));
+      return this.trainingCategoryList.filter(category => !courseIds.has(category.id));
+    },
   },
   methods: {
     resetTraining() {
@@ -148,6 +166,7 @@ export default {
     },
     init() {
       const request = this.trainingRequest;
+      this.getTrainingFilters();
       api.getTrainingCategoryList().then((res) => {
         if (!this.formActive) return;
         let data = res.data.data;
@@ -179,6 +198,17 @@ export default {
       });
     },
 
+    getTrainingFilters() {
+      this.filterError = false;
+      api.getTrainingFilters().then(({ data }) => {
+        if (!this.formActive) return;
+        this.courseCategories = data.data.categories.filter(category => category.course !== 'other');
+        this.sources = data.data.sources;
+      }).catch(() => {
+        if (this.formActive) this.filterError = true;
+      });
+    },
+
     getTraining() {
       if (this.$route.name !== 'admin-edit-training') return;
       this.resetTraining();
@@ -191,7 +221,7 @@ export default {
           if (request !== this.trainingRequest || this.$route.name !== 'admin-edit-training' || String(this.$route.params.trainingId) !== trainingId) return;
           let data = res.data.data;
           if (!data.training || String(data.training.id) !== trainingId) throw new Error('Unexpected training');
-          this.training = data.training;
+          this.training = { ...data.training, sourcePlatform: data.training.sourcePlatform || 'HOJ' };
           this.trainingCategoryId = data.trainingCategory ? data.trainingCategory.id : null;
           this.ready = true;
         })

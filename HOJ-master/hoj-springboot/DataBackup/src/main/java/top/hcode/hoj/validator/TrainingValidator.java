@@ -12,6 +12,7 @@ import top.hcode.hoj.pojo.entity.training.Training;
 import top.hcode.hoj.pojo.entity.training.TrainingRegister;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
+import top.hcode.hoj.utils.TrainingPlatform;
 
 import javax.annotation.Resource;
 import java.util.Objects;
@@ -36,6 +37,9 @@ public class TrainingValidator {
     public void validateTraining(Training training) throws StatusFailException {
         commonValidator.validateContent(training.getTitle(), "训练标题", 500);
         commonValidator.validateContentLength(training.getDescription(), "训练描述", 65535);
+        if (training.getSourcePlatform() != null && !TrainingPlatform.supports(training.getSourcePlatform())) {
+            throw new StatusFailException("请选择有效的训练来源");
+        }
         if (!Objects.equals(training.getAuth(), "Public")
                 && !Objects.equals(training.getAuth(), "Private")) {
             throw new StatusFailException("训练的权限类型必须为公开训练(Public)、私有训练(Private)！");

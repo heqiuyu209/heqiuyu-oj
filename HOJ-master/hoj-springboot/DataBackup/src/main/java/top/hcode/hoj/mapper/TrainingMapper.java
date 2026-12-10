@@ -5,10 +5,13 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.entity.training.Training;
 import top.hcode.hoj.pojo.vo.TrainingVO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @Author: Himit_ZH
@@ -19,8 +22,12 @@ import java.util.List;
 @Repository
 public interface TrainingMapper extends BaseMapper<Training> {
 
-    List<TrainingVO> getTrainingList(IPage page,
-                                     @Param("categoryId") Long categoryId,
-                                     @Param("auth") String auth,
-                                     @Param("keyword") String keyword);
+    List<TrainingVO> getTrainingList(IPage<TrainingVO> page, @Param("query") TrainingListQuery query);
+
+    List<Map<String, Object>> getTrainingCategoryOptions();
+
+    List<Tag> getTrainingFilterTags();
+
+    List<Map<String, Object>> getTrainingAlgorithmTags(@Param("ids") List<Long> trainingIds,
+                                                       @Param("preferredTagId") Long preferredTagId);
 }

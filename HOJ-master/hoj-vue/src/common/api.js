@@ -486,6 +486,9 @@ const ojApi = {
     return ajax('/api/get-training-category', 'get')
   },
 
+  getTrainingFilters() {
+    return ajax('/api/get-training-filters', 'get')
+  },
 
   // 获取训练列表
   getTrainingList(currentPage, limit, query) {
@@ -1723,6 +1726,15 @@ const adminApi = {
     return ajax('/api/admin/training/get-training-list', 'get', {
       params: params
     })
+  },
+  admin_getCodeforcesContests() {
+    return axios.get('/api/admin/training/codeforces/contests', { hojInlineError: true })
+  },
+  admin_previewCodeforcesTraining(data) {
+    return axios.post('/api/admin/training/codeforces/preview', data, { hojInlineError: true })
+  },
+  admin_importCodeforcesTraining(data) {
+    return axios.post('/api/admin/training/codeforces/import', data, { hojInlineError: true })
   },
   admin_changeTrainingStatus(tid, status, author) {
     return ajax('/api/admin/training/change-training-status', 'put', {

@@ -43,6 +43,8 @@ public class Training implements Serializable {
     @ApiModelProperty(value = "训练题单权限类型：Public、Private")
     private String auth;
 
+    private String sourcePlatform;
+
     @ApiModelProperty(value = "训练题单权限为Private时的密码")
     private String privatePwd;
 

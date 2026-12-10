@@ -81,7 +81,7 @@
               "
               v-for="tag in row.tags"
               :key="tag.id"
-              >{{ tag.name }}</span
+              >{{ algorithmTagLabel(tag.name, $i18n.locale) }}</span
             >
           </div>
         </template>
@@ -113,6 +113,7 @@ import { mapState, mapGetters } from 'vuex';
 import utils from '@/common/utils';
 import { JUDGE_STATUS } from '@/common/constants';
 import api from '@/common/api';
+import { algorithmTagLabel } from '@/i18n/algorithmTags';
 export default {
   name: 'TrainingProblemList',
   data() {
@@ -135,6 +136,7 @@ export default {
     this.getTrainingProblemList();
   },
   methods: {
+    algorithmTagLabel,
     getTrainingProblemList() {
       this.$store.dispatch('getTrainingProblemList').then((res) => {
         if (this.isAuthenticated) {

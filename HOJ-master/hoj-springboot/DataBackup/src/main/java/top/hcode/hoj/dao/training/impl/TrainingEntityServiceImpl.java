@@ -7,16 +7,19 @@ import org.springframework.util.StringUtils;
 import top.hcode.hoj.dao.training.TrainingEntityService;
 import top.hcode.hoj.dao.training.TrainingProblemEntityService;
 import top.hcode.hoj.mapper.TrainingMapper;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.entity.training.Training;
 import top.hcode.hoj.pojo.entity.training.TrainingProblem;
 import top.hcode.hoj.pojo.vo.TrainingVO;
 
 import javax.annotation.Resource;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
-
-;
 
 /**
  * @Author: Himit_ZH
@@ -26,6 +29,8 @@ import java.util.stream.Collectors;
 @Service
 public class TrainingEntityServiceImpl extends ServiceImpl<TrainingMapper, Training> implements TrainingEntityService {
 
+    private static final int VISIBLE_TAGS_PER_TRAINING = 4;
+
     @Resource
     private TrainingMapper trainingMapper;
 
@@ -34,17 +39,13 @@ public class TrainingEntityServiceImpl extends ServiceImpl<TrainingMapper, Train
 
 
     @Override
-    public Page<TrainingVO> getTrainingList(int limit,
-                                            int currentPage,
-                                            Long categoryId,
-                                            String auth,
-                                            String keyword,
-                                            String currentUid) {
-
-        //新建分页
+    public Page<TrainingVO> getTrainingList(TrainingListQuery query, String currentUid) {
+        int currentPage = query.getCurrentPage() == null || query.getCurrentPage() < 1 ? 1 : query.getCurrentPage();
+        int limit = query.getLimit() == null || query.getLimit() < 1 ? 20 : query.getLimit();
         Page<TrainingVO> page = new Page<>(currentPage, limit);
 
-        List<TrainingVO> trainingList = trainingMapper.getTrainingList(page, categoryId, auth, keyword);
+        List<TrainingVO> trainingList = trainingMapper.getTrainingList(page, query);
+        populateAlgorithmTags(trainingList, query.getTagId());
 
         // 当前用户有登录，且训练列表不为空，则查询用户对于每个训练的做题进度
         if (!StringUtils.isEmpty(currentUid) && trainingList.size() > 0) {
@@ -68,5 +69,24 @@ public class TrainingEntityServiceImpl extends ServiceImpl<TrainingMapper, Train
         return page;
     }
 
-
+    private void populateAlgorithmTags(List<TrainingVO> trainingList, Long preferredTagId) {
+        List<Long> publicIds = trainingList.stream()
+                .filter(training -> "Public".equals(training.getAuth()))
+                .map(TrainingVO::getId)
+                .collect(Collectors.toList());
+        Map<Long, List<Tag>> tagsByTraining = new HashMap<>();
+        if (!publicIds.isEmpty()) {
+            for (Map<String, Object> row : trainingMapper.getTrainingAlgorithmTags(publicIds, preferredTagId)) {
+                Long trainingId = ((Number) row.get("training_id")).longValue();
+                List<Tag> tags = tagsByTraining.computeIfAbsent(trainingId, ignored -> new ArrayList<>());
+                if (tags.size() < VISIBLE_TAGS_PER_TRAINING) {
+                    tags.add(new Tag().setId(((Number) row.get("id")).longValue())
+                            .setName((String) row.get("name")).setOj((String) row.get("oj")));
+                }
+            }
+        }
+        for (TrainingVO training : trainingList) {
+            training.setAlgorithmTags(tagsByTraining.getOrDefault(training.getId(), Collections.emptyList()));
+        }
+    }
 }

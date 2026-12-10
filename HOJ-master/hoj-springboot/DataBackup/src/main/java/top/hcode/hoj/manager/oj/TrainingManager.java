@@ -19,13 +19,17 @@ import top.hcode.hoj.dao.judge.JudgeEntityService;
 import top.hcode.hoj.dao.training.*;
 import top.hcode.hoj.dao.user.UserInfoEntityService;
 import top.hcode.hoj.manager.admin.training.AdminTrainingRecordManager;
+import top.hcode.hoj.mapper.TrainingMapper;
 import top.hcode.hoj.pojo.bo.Pair_;
 import top.hcode.hoj.pojo.dto.RegisterTrainingDTO;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
 import top.hcode.hoj.pojo.entity.judge.Judge;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.entity.training.*;
 import top.hcode.hoj.pojo.vo.*;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
+import top.hcode.hoj.utils.TrainingPlatform;
 import top.hcode.hoj.validator.GroupValidator;
 import top.hcode.hoj.validator.TrainingValidator;
 
@@ -43,6 +47,12 @@ public class TrainingManager {
 
     @Resource
     private TrainingEntityService trainingEntityService;
+
+    @Resource
+    private TrainingMapper trainingMapper;
+
+    @Resource
+    private ProblemTagCatalog problemTagCatalog;
 
     @Resource
     private TrainingRegisterEntityService trainingRegisterEntityService;
@@ -74,35 +84,33 @@ public class TrainingManager {
     @Resource
     private TrainingValidator trainingValidator;
 
-    /**
-     * @param limit
-     * @param currentPage
-     * @param keyword
-     * @param categoryId
-     * @param auth
-     * @MethodName getTrainingList
-     * @Description 获取训练题单列表，可根据关键词、类别、权限、类型过滤
-     * @Return
-     * @Since 2021/11/20
-     */
-    public IPage<TrainingVO> getTrainingList(Integer limit,
-                                             Integer currentPage,
-                                             String keyword,
-                                             Long categoryId,
-                                             String auth) {
+    public IPage<TrainingVO> getTrainingList(TrainingListQuery query) {
+        AccountProfile profile = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        if (query.getTagId() != null) {
+            query.setTagId(problemTagCatalog.resolveFilterIds(Collections.singletonList(query.getTagId())).get(0));
+        }
+        return trainingEntityService.getTrainingList(query, profile == null ? null : profile.getUid());
+    }
 
-        // 页数，每页题数若为空，设置默认值
-        if (currentPage == null || currentPage < 1) currentPage = 1;
-        if (limit == null || limit < 1) limit = 20;
-
-        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-
-        String currentUid = null;
-        if (userRolesVo != null) {
-            currentUid = userRolesVo.getUid();
+    public Map<String, Object> getTrainingFilters() {
+        List<Map<String, Object>> categories = trainingMapper.getTrainingCategoryOptions();
+        Map<String, Map<String, String>> courses = new LinkedHashMap<>();
+        for (Map<String, Object> category : categories) {
+            String code = (String) category.get("course");
+            Map<String, String> course = new LinkedHashMap<>();
+            course.put("code", code);
+            course.put("name", "other".equals(code) ? "其他专题" : (String) category.get("name"));
+            courses.putIfAbsent(code, course);
         }
 
-        return trainingEntityService.getTrainingList(limit, currentPage, categoryId, auth, keyword, currentUid);
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("sources", TrainingPlatform.options());
+        filters.put("courses", courses.values());
+        filters.put("categories", categories);
+        List<Tag> tags = trainingMapper.getTrainingFilterTags();
+        problemTagCatalog.addSearchMetadata(tags);
+        filters.put("tags", tags);
+        return filters;
     }
 
 

@@ -3,12 +3,14 @@ package top.hcode.hoj.service.oj;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.pojo.dto.RegisterTrainingDTO;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
 import top.hcode.hoj.pojo.vo.AccessVO;
 import top.hcode.hoj.pojo.vo.ProblemVO;
 import top.hcode.hoj.pojo.vo.TrainingRankVO;
 import top.hcode.hoj.pojo.vo.TrainingVO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @Author: Himit_ZH
@@ -17,8 +19,9 @@ import java.util.List;
  */
 public interface TrainingService {
 
-    public CommonResult<IPage<TrainingVO>> getTrainingList(Integer limit, Integer currentPage,
-                                                           String keyword, Long categoryId, String auth);
+    CommonResult<IPage<TrainingVO>> getTrainingList(TrainingListQuery query);
+
+    CommonResult<Map<String, Object>> getTrainingFilters();
 
     public CommonResult<TrainingVO> getTraining(Long tid);
 

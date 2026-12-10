@@ -1,33 +1,47 @@
 <template>
   <div class="collection-page training-page">
     <header class="collection-heading">
-      <div><h1>{{ $t('m.NavBar_Training') }}</h1><p>按知识点积累，在每一份题集中稳步推进。</p></div>
+      <h1>{{ $t('m.NavBar_Training') }}</h1>
       <span class="collection-count">{{ total }} 份训练</span>
     </header>
     <el-card class="collection-filters" shadow="never">
+      <nav class="training-sources filter-chips" aria-label="训练来源">
+        <button type="button" class="filter-chip" :aria-pressed="String(!query.sourcePlatform)"
+          @click="selectSource(null)">全部训练</button>
+        <button v-for="source in sources" :key="source.code" type="button" class="filter-chip"
+          :aria-pressed="String(query.sourcePlatform === source.code)" @click="selectSource(source.code)">{{ source.name }}</button>
+        <el-button v-if="filterError" type="text" @click="getTrainingFilters">重新加载筛选项</el-button>
+      </nav>
       <div class="collection-search">
-        <span>{{ $t('m.Search_Training') }}</span>
-        <vxe-input v-model="query.keyword" :placeholder="$t('m.Enter_keyword')" type="search" size="medium"
+        <vxe-input v-model="query.keyword" :placeholder="$t('m.Search_Training')" type="search" size="medium"
           @keyup.enter.native="filterByKeyword" @search-click="filterByKeyword" />
+        <el-select v-if="tagOptions.length && query.auth !== 'Private'" class="training-tag-filter"
+          :value="selectedTagId" size="small" filterable clearable :placeholder="$t('m.Algorithm_Tags')"
+          :aria-label="$t('m.Algorithm_Tags')" :filter-method="searchTags" @visible-change="tagSearch = ''"
+          @change="setFilter('tagId', $event)">
+          <el-option v-for="tag in visibleTagOptions" :key="tag.id" :label="tag.label" :value="String(tag.id)" />
+        </el-select>
       </div>
       <section class="collection-filter-row">
         <b>{{ $t('m.Training_Auth') }}</b>
         <div class="filter-chips">
-          <button class="filter-chip" :aria-pressed="!query.auth" @click="filterByAuthType(null)">{{ $t('m.All') }}</button>
-          <button v-for="item in TRAINING_TYPE" :key="item.name" class="filter-chip" :aria-pressed="query.auth === item.name"
-            @click="filterByAuthType(item.name)">{{ $t('m.Training_' + item.name) }}</button>
+          <button class="filter-chip" :aria-pressed="String(!query.auth)" @click="setFilter('auth', null)">{{ $t('m.All') }}</button>
+          <button v-for="item in TRAINING_TYPE" :key="item.name" class="filter-chip" :aria-pressed="String(query.auth === item.name)"
+            @click="setFilter('auth', item.name)">{{ $t('m.Training_' + item.name) }}</button>
         </div>
       </section>
       <section class="collection-filter-row">
         <b>{{ $t('m.Training_Category') }}</b>
         <div class="filter-chips">
-          <button class="filter-chip" :aria-pressed="!query.categoryId" @click="filterByCategory(null)">{{ $t('m.All') }}</button>
-          <button v-for="category in categoryList" :key="category.id" class="filter-chip" :aria-pressed="query.categoryId == category.id"
-            @click="filterByCategory(category.id)">{{ category.name }}</button>
+          <button class="filter-chip" :aria-pressed="String(!query.course && !query.categoryId)"
+            @click="setFilter('course', null)">{{ $t('m.All') }}</button>
+          <button v-for="course in courses" :key="course.code" class="filter-chip" :aria-pressed="String(query.course === course.code)"
+            @click="setFilter('course', course.code)">{{ course.name }}</button>
+          <span v-if="query.categoryId" class="training-legacy-category">{{ legacyCategoryName }}</span>
         </div>
       </section>
     </el-card>
-    <section class="collection-results" v-loading="loading" :aria-busy="loading" aria-label="训练列表">
+    <section class="collection-results" v-loading="loading" :aria-busy="String(loading)" aria-label="训练列表">
       <ListFeedback :error="loadError" :loading="loading" :empty="!trainingList.length" @retry="getTrainingList" />
       <div v-if="!loadError" class="collection-grid">
         <article v-spotlight v-for="training in trainingList" :key="training.id" class="collection-card training-card">
@@ -36,7 +50,17 @@
             <el-tag size="small" :type="(TRAINING_TYPE[training.auth] || {}).color" effect="plain">{{ $t('m.Training_' + training.auth) }}</el-tag>
           </div>
           <h2><button class="collection-title" :title="training.title" @click="toTraining(training.id)">{{ training.title }}</button></h2>
-          <div class="collection-meta"><span class="collection-tag">{{ training.categoryName || $t('m.Unclassified') }}</span><span>{{ training.problemCount }} 道题</span><span v-if="training.rank != null">{{ $t('m.Number') }} {{ training.rank }}</span></div>
+          <div class="collection-meta">
+            <span v-if="training.sourcePlatform !== 'HOJ' && sourceNames[training.sourcePlatform]">{{ sourceNames[training.sourcePlatform] }}</span>
+            <span v-if="courseLabel(training)">{{ courseLabel(training) }}</span>
+            <span>{{ training.problemCount }} 道题</span>
+            <span v-if="training.rank != null">{{ $t('m.Number') }} {{ training.rank }}</span>
+          </div>
+          <div v-if="training.algorithmTags && training.algorithmTags.length" class="training-algorithm-tags" :aria-label="$t('m.Algorithm_Tags')">
+            <button v-for="tag in training.algorithmTags" :key="tag.id" type="button" class="collection-tag"
+              :aria-pressed="String(selectedTagId === String(tag.id))"
+              @click="setFilter('tagId', selectedTagId === String(tag.id) ? null : String(tag.id))">{{ algorithmTagLabel(tag.name, $i18n.locale) }}</button>
+          </div>
           <div v-if="isAuthenticated" class="training-progress">
             <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>
             <el-progress :percentage="getPassingRate(training.acCount, training.problemCount)" :show-text="false" :stroke-width="5" />
@@ -58,6 +82,7 @@ import ListFeedback from '@/components/oj/common/ListFeedback';
 import utils from '@/common/utils';
 import { TRAINING_TYPE } from '@/common/constants';
 import myMessage from '@/common/message';
+import { algorithmTagLabel, matchesAlgorithmTag } from '@/i18n/algorithmTags';
 import { mapGetters } from 'vuex';
 const Pagination = () => import('@/components/oj/common/Pagination');
 export default {
@@ -72,32 +97,48 @@ export default {
         keyword: '',
         categoryId: null,
         auth: null,
+        sourcePlatform: null,
+        course: null,
+        tagId: null,
       },
       total: 0,
       currentPage: 1,
       limit: 15,
-      categoryList: [],
+      sources: [],
+      courses: [],
+      tags: [],
+      tagSearch: '',
       trainingList: [],
       TRAINING_TYPE: {},
       loading: false,
       loadError: false,
+      filterError: false,
+      listRequest: 0,
     };
   },
   created() {
-    let route = this.$route.query;
-    this.currentPage = parseInt(route.currentPage) || 1;
     this.TRAINING_TYPE = Object.assign({}, TRAINING_TYPE);
-    this.getTrainingCategoryList();
+    this.getTrainingFilters();
   },
   mounted() {
     this.init();
   },
   methods: {
+    algorithmTagLabel,
+    searchTags(query) {
+      this.tagSearch = query;
+    },
+
     init() {
-      let route = this.$route.query;
-      this.query.keyword = route.keyword || '';
-      this.query.categoryId = route.categoryId || null;
-      this.query.auth = route.auth || null;
+      const route = this.$route.query;
+      this.query = {
+        keyword: route.keyword || '',
+        categoryId: route.categoryId || null,
+        auth: route.auth || null,
+        sourcePlatform: route.sourcePlatform || null,
+        course: route.course || null,
+        tagId: route.auth === 'Private' ? null : route.tagId || null,
+      };
       this.currentPage = parseInt(route.currentPage) || 1;
       this.getTrainingList();
     },
@@ -107,14 +148,20 @@ export default {
       this.filterByChange();
     },
 
-    filterByCategory(categoryId) {
-      this.query.categoryId = categoryId;
+    selectSource(sourcePlatform) {
+      if (this.query.sourcePlatform === sourcePlatform) return;
+      this.query.sourcePlatform = sourcePlatform;
+      this.query.course = null;
+      this.query.categoryId = null;
+      this.query.tagId = null;
       this.currentPage = 1;
       this.filterByChange();
     },
 
-    filterByAuthType(auth) {
-      this.query.auth = auth;
+    setFilter(key, value) {
+      this.query[key] = value || null;
+      if (key === 'course') this.query.categoryId = null;
+      if (key === 'auth' && value === 'Private') this.query.tagId = null;
       this.currentPage = 1;
       this.filterByChange();
     },
@@ -133,25 +180,37 @@ export default {
       });
     },
     getTrainingList() {
+      const request = ++this.listRequest;
       this.loading = true;
       this.loadError = false;
-      let query = Object.assign({}, this.query);
-      api.getTrainingList(this.currentPage, this.limit, query).then(
-        (res) => {
-          this.trainingList = res.data.data.records;
-          this.total = res.data.data.total;
-          this.loading = false;
-        },
-        (err) => {
-          this.loadError = true;
-          this.loading = false;
-        }
-      );
+      api.getTrainingList(this.currentPage, this.limit, this.query)
+        .then(({ data }) => {
+          if (request !== this.listRequest) return;
+          this.trainingList = data.data.records;
+          this.total = data.data.total;
+        })
+        .catch(() => {
+          if (request === this.listRequest) this.loadError = true;
+        })
+        .finally(() => {
+          if (request === this.listRequest) this.loading = false;
+        });
     },
-    getTrainingCategoryList() {
-      api.getTrainingCategoryList().then((res) => {
-        this.categoryList = res.data.data;
+    getTrainingFilters() {
+      this.filterError = false;
+      api.getTrainingFilters().then(({ data }) => {
+        this.sources = data.data.sources;
+        this.courses = data.data.courses;
+        this.tags = data.data.tags;
+      }).catch(() => {
+        this.filterError = true;
       });
+    },
+    courseLabel(training) {
+      const label = training.course === 'other'
+        ? training.categoryName
+        : this.courseNames[training.course] || training.categoryName;
+      return label || this.$t('m.Unclassified');
     },
 
     toTraining(trainingID) {
@@ -181,6 +240,32 @@ export default {
   },
   computed: {
     ...mapGetters(['isAuthenticated']),
+    sourceNames() {
+      return Object.fromEntries(this.sources.map(source => [source.code, source.name]));
+    },
+    courseNames() {
+      return Object.fromEntries(this.courses.map(course => [course.code, course.name]));
+    },
+    tagOptions() {
+      return this.tags.map(tag => ({
+        ...tag,
+        label: algorithmTagLabel(tag.name, this.$i18n.locale),
+      }));
+    },
+    selectedTagId() {
+      if (!this.query.tagId) return null;
+      const id = String(this.query.tagId);
+      const tag = this.tags.find(item => (item.legacyIds || []).some(oldId => String(oldId) === id));
+      return tag ? String(tag.id) : id;
+    },
+    visibleTagOptions() {
+      if (!this.tagSearch) return this.tagOptions;
+      return this.tagOptions.filter(tag => [tag.name, tag.label, ...(tag.aliases || [])]
+        .some(name => matchesAlgorithmTag(name, this.tagSearch)));
+    },
+    legacyCategoryName() {
+      return this.trainingList[0]?.categoryName || '原分类';
+    },
   },
   watch: {
     $route(newVal, oldVal) {
@@ -188,9 +273,38 @@ export default {
         this.init();
       }
     },
-    isAuthenticated(newVal, oldVal){
-      this.init();
-    }
+    isAuthenticated() {
+      this.getTrainingList();
+    },
   },
 };
 </script>
+
+<style scoped>
+.training-sources {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.training-tag-filter {
+  width: 210px;
+  max-width: 100%;
+}
+
+.training-legacy-category {
+  color: var(--accent);
+  font-size: 13px;
+  padding: 6px 12px;
+}
+
+.training-algorithm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.training-algorithm-tags [aria-pressed='true'] {
+  border-color: var(--accent) !important;
+}
+</style>

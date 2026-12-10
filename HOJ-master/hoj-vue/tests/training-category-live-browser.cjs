@@ -1,6 +1,6 @@
 // Real Vue routes and HTTP. Fetch pauses delay real responses; no response content is mocked.
 const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert').strict,{spawn}=require('child_process');
-module.exports=async function verify({account,output,first,second,categoryId,presetId}){
+module.exports=async function verify({account,output,first,second,categoryId,presetId,catalogue}){
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'hoj-training-category-')),browser=spawn(process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--no-first-run','--disable-extensions','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'}),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));let ws,held,delayNext=false,heldCategories,delayCategories=false;
  const report={apiMocked:false,realResponsesDelayed:true,validated:false,checks:[],screenshots:[]};
  try{
@@ -23,10 +23,18 @@ module.exports=async function verify({account,output,first,second,categoryId,pre
   assert.equal(await ev(`${form}._uid`),instance,'Exercise component reuse');report.categoryAfterUnclassified=await ev(`${form}.trainingCategoryId`);
   await capture('training-real-unclassified.png');assert.equal(report.categoryAfterUnclassified,null,'Unclassified B must not retain A category');
   const before=writes.length;await ev(`${save}.click();true`);await sleep(350);assert.equal(writes.length,before,'Missing category must block save');
-  await ev(`${form}.$el.querySelector('.el-select input').click();true`);const name=await ev(`${form}.trainingCategoryList.find(item=>item.id===${presetId}).name`);
+  await wait(`${form}.sources.length>0`);
+  const name=await ev(`[...${form}.courseCategories,...${form}.trainingCategoryList].find(item=>item.id===${presetId}).name`);
+  await ev(`${form}.$el.querySelector('.el-select input').click();true`);
   await wait(`Array.from(document.querySelectorAll('.el-select-dropdown__item')).some(node=>node.getClientRects().length&&node.textContent.trim()===${JSON.stringify(name)})`);
   await ev(`Array.from(document.querySelectorAll('.el-select-dropdown__item')).find(node=>node.getClientRects().length&&node.textContent.trim()===${JSON.stringify(name)}).click();true`);
-  await ev(`${save}.click();true`);await wait(`${app}.$route.name==='admin-training-list'`);assert(writes.some(write=>write.training.id===second.id&&write.trainingCategory.id===presetId));
+  const sourceInput = `Array.from(${form}.$el.querySelectorAll('.el-form-item')).find(row=>row.querySelector('label')?.textContent==='训练来源').querySelector('input')`;
+  const sourceOption = "Array.from(document.querySelectorAll('.el-select-dropdown__item')).find(node=>node.getClientRects().length&&node.textContent.trim()==='牛客比赛')";
+  await wait(`${form}.sources.length>0`);
+  await ev(`${sourceInput}.click();true`);
+  await wait(`Boolean(${sourceOption})`);
+  await ev(`${sourceOption}.click();true`);
+  await ev(`${save}.click();true`);await wait(`${app}.$route.name==='admin-training-list'`);assert(writes.some(write=>write.training.id===second.id&&write.trainingCategory.id===presetId&&write.training.sourcePlatform==='NOWCODER'));
   report.checks.push('Reused editor clears a deleted category, requires explicit reselection and saves B with the selected preset category through the real PUT.');
   await route('/admin/training/'+first.id+'/edit');await wait(`${form}?.training?.id===${first.id}`);await route('/admin/training/create');await wait(`${app}.$route.name==='admin-create-training'&&${form}?.training?.title===''`);assert.equal(await ev(`${form}.trainingCategoryId`),null);assert.equal(await ev(`${form}.training.id??null`),null);await capture('training-real-create-empty.png');
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/admin/training?*',requestStage:'Response'}]});delayNext=true;await route('/admin/training/'+first.id+'/edit');for(let i=0;i<200&&!held;i++)await sleep(100);assert(held,'Actual A response was held');
@@ -37,7 +45,25 @@ module.exports=async function verify({account,output,first,second,categoryId,pre
   await route('/admin/training/'+second.id+'/edit');await wait(`${form}?.training?.id===${second.id}&&${form}.ready`);const editedTitle=second.title+' 未保存编辑';
   await ev(`(()=>{const row=Array.from(${form}.$el.querySelectorAll('.el-form-item')).find(node=>node.querySelector('label')?.textContent.includes('标题'));const input=row.querySelector('input');input.value=${JSON.stringify(editedTitle)};input.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
   assert.equal(await ev(`${form}.training.title`),editedTitle);await cdp('Fetch.continueResponse',{requestId:heldCategories});heldCategories=null;await wait(`${form}.trainingCategoryList.length>0`);await sleep(500);assert.equal(await ev(`${form}.training.title`),editedTitle);assert.equal(await ev(`${form}.training.id`),second.id);await capture('training-real-late-categories-preserve-edits.png');await cdp('Fetch.disable');
-  assert.equal(errors.length,0,JSON.stringify(errors));report.checks.push('A delayed initial category list only fills options after navigation; it cannot restart B loading or discard an actual unsaved title edit.');report.validated=true;
+  report.checks.push('A delayed initial category list only fills options after navigation; it cannot restart B loading or discard an actual unsaved title edit.');
+
+  const titles = "Array.from(document.querySelectorAll('.training-card .collection-title'),node=>node.textContent.trim())";
+  const ready = "document.querySelector('.training-page .collection-results')?.getAttribute('aria-busy')==='false'";
+  const source = name => `Array.from(document.querySelectorAll('.training-sources button')).find(node=>node.textContent.trim()===${JSON.stringify(name)})`;
+  await route({path:'/training',query:{keyword:catalogue.cf.title.split('_')[1]}});
+  await wait(`Boolean(${source('Codeforces 比赛')})`);
+  for (const name of ['AtCoder 比赛', '牛客比赛']) assert(await ev(`Boolean(${source(name)})`));
+  await ev(`${source('Codeforces 比赛')}.click();true`);
+  await wait(`${ready}&&${titles}.join()===${JSON.stringify(catalogue.cf.title)}`);
+  assert.equal(await ev(`${source('Codeforces 比赛')}.getAttribute('aria-pressed')`),'true');
+  await ev(`${source('专题训练')}.click();true`);
+  await wait(`${ready}&&Boolean(document.querySelector('.training-algorithm-tags button'))`);
+  await ev("document.querySelector('.training-algorithm-tags button').click();true");
+  await wait(`${ready}&&new URLSearchParams(location.search).get('tagId')===${JSON.stringify(String(catalogue.publicTagId))}&&${titles}.join()===${JSON.stringify(catalogue.normal.title)}`);
+  await capture('training-catalogue.png');
+  assert.equal(errors.length,0,JSON.stringify(errors));
+  report.checks.push('The admin saves a platform through the real form. Public platform tabs and the actual problem tag update the results and URL.');
+  report.validated=true;
  }catch(error){report.failure=error.stack;throw error;}finally{
   fs.writeFileSync(path.join(output,'browser.json'),JSON.stringify(report,null,2));if(ws)ws.close();browser.kill();if(browser.exitCode===null)await Promise.race([new Promise(resolve=>browser.once('exit',resolve)),sleep(3000)]);const target=path.resolve(profile),temporary=path.resolve(os.tmpdir())+path.sep;assert(target.startsWith(temporary)&&path.basename(target).startsWith('hoj-training-category-'));fs.rmSync(target,{recursive:true,force:true,maxRetries:10,retryDelay:100});
  }

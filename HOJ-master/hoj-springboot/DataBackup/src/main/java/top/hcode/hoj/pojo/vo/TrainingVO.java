@@ -3,9 +3,11 @@ package top.hcode.hoj.pojo.vo;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
+import top.hcode.hoj.pojo.entity.problem.Tag;
 
 import java.io.Serializable;
 import java.util.Date;
+import java.util.List;
 
 /**
  * @Author: Himit_ZH
@@ -30,6 +32,12 @@ public class TrainingVO implements Serializable {
 
     @ApiModelProperty(value = "训练题单权限类型：Public、Private")
     private String auth;
+
+    private String sourcePlatform;
+
+    private String course;
+
+    private List<Tag> algorithmTags;
 
     @ApiModelProperty(value = "训练题单的分类名称")
     private String categoryName;

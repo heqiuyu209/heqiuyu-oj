@@ -7,11 +7,13 @@ import org.springframework.web.bind.annotation.*;
 import top.hcode.hoj.annotation.AnonApi;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.pojo.dto.RegisterTrainingDTO;
+import top.hcode.hoj.pojo.dto.TrainingListQuery;
 import top.hcode.hoj.pojo.vo.*;
 import top.hcode.hoj.service.oj.TrainingService;
 
 import javax.annotation.Resource;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @Author: Himit_ZH
@@ -26,28 +28,17 @@ public class TrainingController {
     @Resource
     private TrainingService trainingService;
 
-    /**
-     * @param limit
-     * @param currentPage
-     * @param keyword
-     * @param categoryId
-     * @param auth
-     * @MethodName getTrainingList
-     * @Description 获取训练题单列表，可根据关键词、类别、权限、类型过滤
-     * @Return
-     * @Since 2021/11/20
-     */
     @GetMapping("/get-training-list")
     @AnonApi
-    public CommonResult<IPage<TrainingVO>> getTrainingList(@RequestParam(value = "limit", required = false) Integer limit,
-                                                           @RequestParam(value = "currentPage", required = false) Integer currentPage,
-                                                           @RequestParam(value = "keyword", required = false) String keyword,
-                                                           @RequestParam(value = "categoryId", required = false) Long categoryId,
-                                                           @RequestParam(value = "auth", required = false) String auth) {
-
-        return trainingService.getTrainingList(limit, currentPage, keyword, categoryId, auth);
+    public CommonResult<IPage<TrainingVO>> getTrainingList(@ModelAttribute TrainingListQuery query) {
+        return trainingService.getTrainingList(query);
     }
 
+    @GetMapping("/get-training-filters")
+    @AnonApi
+    public CommonResult<Map<String, Object>> getTrainingFilters() {
+        return trainingService.getTrainingFilters();
+    }
 
     /**
      * @param tid

@@ -23,6 +23,7 @@
           {{ training.acCount + ' / ' + training.problemCount }}
         </div>
       </template>
+      <ProgrammingVirtualEntry kind="training" :target-id="$route.params.trainingID" :eligible="!!training.id && !trainingMenuDisabled" />
     </el-card>
     <div class="card-top">
       <el-tabs @tab-click="tabClick" v-model="route_name">
@@ -203,9 +204,10 @@ import { mapState, mapGetters, mapActions } from 'vuex';
 import myMessage from '@/common/message';
 import api from '@/common/api';
 import Markdown from '@/components/oj/common/Markdown';
+import ProgrammingVirtualEntry from '@/components/oj/contest/ProgrammingVirtualEntry';
 export default {
   components: { 
-    Markdown
+    Markdown, ProgrammingVirtualEntry
   },
   data() {
     return {
