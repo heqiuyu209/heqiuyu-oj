@@ -21,18 +21,49 @@ import java.util.regex.*;
 /** Reads a normal public page. Access challenges are reported, never solved or bypassed. */
 @Component
 public class CodeforcesStatementClient {
-    private static final Pattern KEY=Pattern.compile("cf:contest:([1-9][0-9]{0,18}):([A-Z0-9]{1,16})");
+    private static final Pattern KEY=Pattern.compile("cf:(contest|gym):([1-9][0-9]{0,18}):([A-Z0-9]{1,16})");
     private static final int MAX_HTML_BYTES = 4 * 1024 * 1024;
     private static final Pattern TITLE_INDEX = Pattern.compile("^([A-Z0-9]{1,16})\\.\\s+");
-    private static final Pattern PAGE_PATH = Pattern.compile("^/(?:problemset/problem/([1-9][0-9]{0,18})/([A-Z0-9]{1,16})|contest/([1-9][0-9]{0,18})/problem/([A-Z0-9]{1,16}))/?$");
+    private static final Pattern PAGE_PATH = Pattern.compile(
+            "/(?:problemset/problem/([1-9][0-9]{0,18})/([A-Z0-9]{1,16})|(contest|gym)/([1-9][0-9]{0,18})/problem/([A-Z0-9]{1,16}))/?");
 
     private final ScheduledExecutorService deadlines=Executors.newSingleThreadScheduledExecutor(task->{Thread t=new Thread(task,"cf-statement-deadline");t.setDaemon(true);return t;});
     @PreDestroy public void close(){deadlines.shutdownNow();}
+    private static Matcher matchKey(String key) {
+        Matcher match = KEY.matcher(key == null ? "" : key);
+        if (!match.matches()) throw new ObjectiveException(400, "题源编号无效");
+        try {
+            Long.parseLong(match.group(2));
+        } catch (NumberFormatException error) {
+            throw new ObjectiveException(400, "题源编号无效");
+        }
+        return match;
+    }
+
+    static boolean isGym(String key) {
+        return key != null && key.startsWith("cf:gym:");
+    }
+
+    static long contestId(String key) {
+        return Long.parseLong(matchKey(key).group(2));
+    }
+
+    static String displayId(String key) {
+        Matcher match = matchKey(key);
+        return (isGym(key) ? "GYM-" : "CF-") + match.group(2) + match.group(3);
+    }
+
+    static String keyFromPath(String pathname) {
+        Matcher path = PAGE_PATH.matcher(pathname);
+        if (!path.matches()) return null;
+        if (path.group(3) == null) return "cf:contest:" + path.group(1) + ":" + path.group(2);
+        return "cf:" + path.group(3) + ":" + path.group(4) + ":" + path.group(5);
+    }
+
     public static String sourceUrl(String key) {
-        Matcher match=KEY.matcher(key==null?"":key);
-        if(!match.matches()) throw new ObjectiveException(400,"题源编号无效");
-        try {Long.parseLong(match.group(1));}catch(NumberFormatException e){throw new ObjectiveException(400,"题源编号无效");}
-        return "https://codeforces.com/problemset/problem/"+match.group(1)+"/"+match.group(2);
+        Matcher match = matchKey(key);
+        String suffix = isGym(key) ? "gym/" + match.group(2) + "/problem/" : "problemset/problem/" + match.group(2) + "/";
+        return "https://codeforces.com/" + suffix + match.group(3);
     }
     static final class AccessRejected extends ObjectiveException {
         AccessRejected() {
@@ -102,12 +133,8 @@ public class CodeforcesStatementClient {
             return;
         }
         if (!"codeforces.com".equalsIgnoreCase(page.getHost()) && !"www.codeforces.com".equalsIgnoreCase(page.getHost())) return;
-        Matcher path = PAGE_PATH.matcher(page.getRawPath());
-        if (!path.matches()) return;
-        String pageKey = "cf:contest:" + (path.group(1) == null
-                ? path.group(3) + ":" + path.group(4)
-                : path.group(1) + ":" + path.group(2));
-        if (!pageKey.equals(key)) throw new ObjectiveException(400, "网页题号与当前选择的 CF 题目不一致");
+        String pageKey = keyFromPath(page.getRawPath());
+        if (pageKey != null && !pageKey.equals(key)) throw new ObjectiveException(400, "网页题号与当前选择的 CF 题目不一致");
     }
 
     private void restoreMath(Element statement) {

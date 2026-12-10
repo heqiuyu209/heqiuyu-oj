@@ -234,8 +234,17 @@ class ExternalAccountManagerTest {
         assertEquals(501,jdbc.queryForObject("SELECT COUNT(*) FROM external_submission WHERE account_id=?",Integer.class,id));
     }
     @Test void verdictsReconcileAndRemovedSubmissionsPruneOnlyAfterCompleteFullScan() {
-        long id=link();String code=proof(id);ready(code);apply(page(submission(9,"OK",10,"A",1500,false),submission(8,"OK",11,"B",1300,false)));
+        long id=link();String code=proof(id);ready(code);
+        ObjectNode row=submission(9,"OK",10,"A",1500,false);
+        row.put("programmingLanguage","Python 3").put("timeConsumedMillis",0).put("memoryConsumedBytes",2147483648L);
+        apply(page(row,submission(8,"OK",11,"B",1300,false)));
+        assertEquals("Python 3",jdbc.queryForObject("SELECT programming_language FROM external_submission WHERE account_id=? AND external_id=9",String.class,id));
+        assertEquals(0,jdbc.queryForObject("SELECT time_ms FROM external_submission WHERE account_id=? AND external_id=9",Integer.class,id));
+        assertEquals(2097152,jdbc.queryForObject("SELECT memory_kb FROM external_submission WHERE account_id=? AND external_id=9",Integer.class,id));
         clock+=900001;ready("");apply(page(submission(9,"WRONG_ANSWER",10,"A",0,false),submission(8,"OK",11,"B",0,false)));assertEquals(1L,own().get("solved"));
+        assertEquals("Python 3",jdbc.queryForObject("SELECT programming_language FROM external_submission WHERE account_id=? AND external_id=9",String.class,id));
+        assertEquals(0,jdbc.queryForObject("SELECT time_ms FROM external_submission WHERE account_id=? AND external_id=9",Integer.class,id));
+        assertEquals(2097152,jdbc.queryForObject("SELECT memory_kb FROM external_submission WHERE account_id=? AND external_id=9",Integer.class,id));
         assertEquals(1500,jdbc.queryForObject("SELECT rating FROM external_problem WHERE problem_key='cf:contest:10:A'",Integer.class));
         clock+=86400001;ready("");apply(json.createArrayNode());assertEquals(0L,own().get("solved"));assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM external_submission",Integer.class));
     }

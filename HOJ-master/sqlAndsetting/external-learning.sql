@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS external_submission (
  submitted_at BIGINT NOT NULL,
  individual TINYINT(1) NOT NULL,
  seen_scan VARCHAR(36) NOT NULL,
+ cf_virtual TINYINT(1) NOT NULL DEFAULT 0,
+ programming_language VARCHAR(255) NULL,
+ time_ms INT NULL,
+ memory_kb INT NULL,
  PRIMARY KEY(account_id,external_id),
  KEY idx_external_evidence(account_id,problem_key,verdict),
  CONSTRAINT fk_external_submission_account FOREIGN KEY(account_id) REFERENCES external_account(id) ON DELETE CASCADE

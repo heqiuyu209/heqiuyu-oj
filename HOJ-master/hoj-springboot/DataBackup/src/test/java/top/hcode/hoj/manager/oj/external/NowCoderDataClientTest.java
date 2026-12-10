@@ -53,6 +53,16 @@ class NowCoderDataClientTest {
         body=page();JsonNode result=client.fetch("STATUS","12345",1);assertEquals(1,result.path("solved").asInt());assertEquals("nowcoder:acm:218144",result.path("items").get(0).path("problemKey").asText());assertEquals("OK",result.path("items").get(0).path("verdict").asText());assertEquals(1737192346L,result.path("items").get(0).path("submittedAt").asLong());
         assertTrue(requests.get(0).contains("page=1&pageSize=50"));assertTrue(requests.get(0).contains("statusTypeFilter=-1"));client.fetch("VERIFY","12345",7);assertEquals(requests.get(0),requests.get(1));
     }
+    @Test void displayedRuntimeAndOutputLimitErrorsAreIncludedInPublicHistory() {
+        for (String verdict : Arrays.asList("段错误", "输出超限")) {
+            body=page().replace("答案正确",verdict)
+                    .replace("<div class='state-num'>1</div><span>题已通过</span>","<div class='state-num'>0</div><span>题已通过</span>");
+            JsonNode result=client.fetch("STATUS","12345",1);
+            assertEquals(0,result.path("solved").asInt());
+            assertEquals(1,result.path("items").size());
+            assertEquals("RUNTIME_ERROR",result.path("items").get(0).path("verdict").asText());
+        }
+    }
     @Test void incompletePagesUnknownVerdictsBadIdentityAndExternalLinksCannotBecomeEvidence(){
         for(String value:Arrays.asList(page().replace("uid=12345","uid=777"),page().replace("答案正确","新状态"),page().replace("/acm/problem/218144","https://other.test/acm/problem/218144"),page().replace("data-total='1'","data-total='2'"),page().replace("<span>次提交</span>","<span>unknown</span>"),page().replace("2025-01-18","2025-02-30"),page().replace("<td>100</td>",""))){
             body=value;assertThrows(ObjectiveException.class,()->client.fetch("STATUS","12345",1));

@@ -55,7 +55,15 @@ public class RemoteCredentialManager {
         });
         RemoteSession session;
         try{session=RemoteSession.parse((String)snapshot.get("platform"),cookieHeader);}
-        catch(IllegalArgumentException e){throw new ObjectiveException(400,"请粘贴源站请求中的完整 Cookie 值，不要粘贴密码、整段请求或浏览器脚本");}
+        catch (RemoteSession.CookieFieldException e) {
+            String field=e.cookieName();
+            throw new ObjectiveException(400,e.isMissing()
+                    ? "Cookie 缺少登录字段 " + field + "。请登录源站后，从页面请求头重新复制 Cookie。"
+                    : "Cookie 中有多个 " + field + " 字段。请从一条源站页面请求中复制 Cookie，并只保留一个 " + field + "。");
+        }
+        catch (IllegalArgumentException e) {
+            throw new ObjectiveException(400,"Cookie 格式有误，请复制源站请求头里 Cookie 一栏的值，格式为 名称=值。");
+        }
         sessions.verify(id,(String)snapshot.get("platform"),(String)snapshot.get("handle_key"),session);
         return tx(()->{
             Map<String,Object> owner=account(id,actor,true);verified(owner);Map<String,Object> old=credential(id);long version=checkVersion(old,expectedVersion);

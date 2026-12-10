@@ -9,8 +9,14 @@ import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.*;
 import org.apache.http.impl.client.*;
 import org.apache.http.message.BasicNameValuePair;
+import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.entity.ContentType;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpOutputMessage;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.FormHttpMessageConverter;
+import org.springframework.util.LinkedMultiValueMap;
 import java.io.*;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -21,10 +27,18 @@ import java.util.function.Consumer;
 
 /** Per-operation fixed-origin transport. Code POST has no automatic retry or redirect. */
 public class PersonalRemoteTransport implements AutoCloseable {
+    public enum RedirectTarget { NONE, UNKNOWN, SIGN_IN, HOME, SUBMIT_FORM, SUBMISSIONS, OTHER_PAGE, OTHER_ORIGIN }
+
     public static final class Reply {
         public final int status;
+        public final boolean challenge;
+        public final RedirectTarget redirectTarget;
         private final String body;
-        public Reply(int status,String body){this.status=status;this.body=body;}
+        public Reply(int status,String body){this(status,body,false);}
+        Reply(int status,String body,boolean challenge){this(status,body,challenge,RedirectTarget.NONE);}
+        Reply(int status,String body,boolean challenge,RedirectTarget redirectTarget){
+            this.status=status;this.body=body;this.challenge=challenge;this.redirectTarget=redirectTarget;
+        }
         public String body(){return body;}
         @Override public String toString(){return "RemoteReply[status="+status+"]";}
     }
@@ -64,7 +78,22 @@ public class PersonalRemoteTransport implements AutoCloseable {
         Reply result=exchange(new HttpGet(endpoint(path)),null);
         return checked(result);
     }
-    /** Only this fixed metadata service can be read without the imported browser session. */
+    /** Confirm what the same session sees on the homepage after a code POST. */
+    Reply codeforcesSubmissionHome() {
+        if (!session.belongsTo("CODEFORCES")) throw new IllegalArgumentException("Source session mismatch");
+        return exchange(new HttpGet(endpoint("/")), null);
+    }
+    /** This official API lookup is public and cannot replace the session used for the submit form. */
+    public String codeforcesStatus(String handle) {
+        if (!session.belongsTo("CODEFORCES") || handle == null || !handle.matches("[A-Za-z0-9_.-]{1,64}"))
+            throw new IllegalArgumentException("Invalid Codeforces handle");
+        Reply reply = exchange(new HttpGet(endpoint("/api/user.status?handle="+handle+"&from=1&count=50")),null,false);
+        if (!reply.challenge && (reply.status == 401 || reply.status >= 300 && reply.status < 400))
+            throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
+        return checked(reply);
+    }
+
+    /** Only this fixed NowCoder metadata service can be read without the imported browser session. */
     public String nowcoderQuestion(String questionId) {
         if(!session.belongsTo("NOWCODER") || questionId==null || !questionId.matches("[1-9][0-9]{0,15}"))throw new IllegalArgumentException("Invalid NowCoder question");
         return checked(exchange(new HttpGet(questionEndpoint(questionId)),null,false));
@@ -97,12 +126,17 @@ public class PersonalRemoteTransport implements AutoCloseable {
     }
     /** Login cookies are allowed only at the reviewed first-party OAuth gateway, never the judge. */
     public String nowcoderAccessToken(){
-        nowcoder();String csrf=cookie("csrf_token");if(csrf==null || csrf.isEmpty())throw new RemoteSourceFailure(RemoteSourceFailure.Kind.AUTH_REQUIRED);
-        Map<String,String> fields=new LinkedHashMap<>();fields.put("sceneType","2");fields.put("token",csrf);fields.put("lang","zh-CN");
+        nowcoder();
+        String csrf = cookie("csrf_token");
+        // The NowCoder editor sends an empty query value when this cookie is absent.
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("token", csrf == null ? "" : csrf);
+        fields.put("lang", "zh-CN");
+        fields.put("sceneType", "2");
         List<String> selected=new ArrayList<>();for(String pair:session.cookieHeader().split("; ")){
             String name=pair.substring(0,pair.indexOf('='));if(Arrays.asList("t","csrf_token","NOWCODERUID","NOWCODERCLINETID").contains(name))selected.add(pair);
         }
-        return checked(exchange(new HttpGet(query(nowcoderService("oauth"),fields)),null,String.join("; ",selected),false,"https://d.nowcoder.com"));
+        return checked(exchange(new HttpGet(query(nowcoderService("oauth"),fields)),null,String.join("; ",selected),false,"https://ac.nowcoder.com"));
     }
     /** Source code crosses the durable caller barrier once; no Cookie or browser Authorization follows it. */
     public String nowcoderSubmit(String json,Runnable beginPost){
@@ -116,6 +150,7 @@ public class PersonalRemoteTransport implements AutoCloseable {
         return checked(exchange(new HttpGet(query(nowcoderService("status"),fields)),null,null,false,"https://ac.nowcoder.com"));
     }
     private String checked(Reply result) {
+        if(result.challenge)throw new RemoteSourceFailure(RemoteSourceFailure.Kind.CHALLENGE);
         if(result.status==401 || result.status>=300 && result.status<400)throw new RemoteSourceFailure(RemoteSourceFailure.Kind.AUTH_REQUIRED);
         if(result.status==403 || result.status==429)throw new RemoteSourceFailure(RemoteSourceFailure.Kind.CHALLENGE);
         if(result.status!=200)throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
@@ -163,6 +198,31 @@ public class PersonalRemoteTransport implements AutoCloseable {
         request.setEntity(new UrlEncodedFormEntity(pairs,StandardCharsets.UTF_8));
         return exchange(request,Objects.requireNonNull(beginPost));
     }
+
+    Reply postMultipartCode(String path, Map<String, String> fields, boolean emptySourceFile, Runnable beginPost) {
+        LinkedMultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        fields.forEach(parts::add);
+        if (emptySourceFile) {
+            HttpHeaders fileHeaders = new HttpHeaders();
+            fileHeaders.set(HttpHeaders.CONTENT_DISPOSITION, "form-data; name=\"sourceFile\"; filename=\"\"");
+            fileHeaders.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+            parts.add("sourceFile", new org.springframework.http.HttpEntity<>(new byte[0], fileHeaders));
+        }
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        HttpHeaders headers = new HttpHeaders();
+        HttpOutputMessage output = new HttpOutputMessage() {
+            @Override public OutputStream getBody() { return body; }
+            @Override public HttpHeaders getHeaders() { return headers; }
+        };
+        try {
+            new FormHttpMessageConverter().write(parts, MediaType.MULTIPART_FORM_DATA, output);
+        } catch (IOException e) {
+            throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
+        }
+        HttpPost request = new HttpPost(endpoint(path));
+        request.setEntity(new ByteArrayEntity(body.toByteArray(), ContentType.parse(headers.getContentType().toString())));
+        return exchange(request, Objects.requireNonNull(beginPost));
+    }
     protected Reply exchange(HttpRequestBase request,Runnable beginPost) {
         return exchange(request,beginPost,true);
     }
@@ -186,11 +246,42 @@ public class PersonalRemoteTransport implements AutoCloseable {
                     }
                 }
                 if(rotate)updateCookies(response, request.getURI());
-                return new Reply(response.getStatusLine().getStatusCode(),new String(buffer.toByteArray(),StandardCharsets.UTF_8));
+                int status = response.getStatusLine().getStatusCode();
+                Header mitigation = response.getFirstHeader("cf-mitigated");
+                return new Reply(status,new String(buffer.toByteArray(),StandardCharsets.UTF_8),
+                        mitigation != null && "challenge".equalsIgnoreCase(mitigation.getValue()),
+                        codeforcesRedirect(request,response,status));
             }
         } catch(RemoteSourceFailure e){throw e;}
         catch(IOException e){throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);}
         finally{deadline.cancel(false);request.releaseConnection();}
     }
+
+    private RedirectTarget codeforcesRedirect(HttpRequestBase request, CloseableHttpResponse response, int status) {
+        if (!session.belongsTo("CODEFORCES") || !"POST".equals(request.getMethod()) || status < 300 || status >= 400)
+            return RedirectTarget.NONE;
+        Header location = response.getFirstHeader("Location");
+        String value = location == null ? null : location.getValue();
+        if (value == null || value.trim().isEmpty()) return RedirectTarget.UNKNOWN;
+        value = value.trim();
+        URI current = request.getURI(), target;
+        try {
+            target = current.resolve(value.startsWith("?") ? current.getRawPath() + value : value);
+        } catch (IllegalArgumentException e) {
+            return RedirectTarget.UNKNOWN;
+        }
+        if (!Objects.equals(origin.getScheme(),target.getScheme()) || !Objects.equals(origin.getHost(),target.getHost())
+                || origin.getPort()!=target.getPort() || target.getUserInfo()!=null)
+            return RedirectTarget.OTHER_ORIGIN;
+        String path = target.getPath();
+        if ("/enter".equals(path)) return RedirectTarget.SIGN_IN;
+        if (path.isEmpty() || "/".equals(path)) return RedirectTarget.HOME;
+        if (current.getPath().equals(path) || "/problemset/submit".equals(path)) return RedirectTarget.SUBMIT_FORM;
+        String parent = current.getPath().substring(0,current.getPath().lastIndexOf('/'));
+        if (path.equals(parent+"/my") || path.equals(parent+"/status") || path.startsWith(parent+"/submission/"))
+            return RedirectTarget.SUBMISSIONS;
+        return RedirectTarget.OTHER_PAGE;
+    }
+
     @Override public void close(){deadlines.shutdownNow();try{client.close();}catch(IOException ignored){}}
 }

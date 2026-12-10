@@ -123,6 +123,47 @@ class PersonalRemoteRunnerMySqlTest {
     @ParameterizedTest(name="{0}: synthetic verdict {1}") @MethodSource("verdicts")
     void actualHttpAndMySqlCommitSyntheticAcWaAndTleExactlyOnce(Platform platform,int verdict) throws Exception {prepare(platform,verdict);identify();step();completed(verdict);}
 
+    @Test void ownerCanCloseOnlyAnExpiredUnconfirmedCodeforcesAttemptAndReleaseTheLane() throws Exception {
+        prepare(Platform.CODEFORCES, 0);
+        PersonalRemoteTaskStore tasks = store();
+        String lease = (String) tasks.claim("CODEFORCES").get("lease_token");
+        assertTrue(tasks.beginPost(1, lease, 100));
+        tasks.review(1, lease, PersonalRemoteTaskStore.Error.SOURCE_REJECTED);
+        assertEquals(false, tasks.status(1, "alice").get("canCloseUnconfirmed"));
+        assertThrows(PersonalRemoteTaskStore.Conflict.class, () -> tasks.closeUnconfirmed(1, "alice"));
+
+        jdbc.update("INSERT INTO judge(submit_id,uid,pid,cid,language,code,status) VALUES(2,'alice',1,0,?,?,5)", "C++ 23", CODE);
+        new TransactionTemplate(transactions).execute(status -> tasks.enqueue("alice", 2, 1, "request_local_simulation_02", "5400"));
+        clock.addAndGet(PersonalRemoteSource.POST_MATCH_WINDOW_MILLIS + PersonalRemoteSource.POST_MATCH_EARLY_TOLERANCE_MILLIS + 1);
+        assertNull(tasks.claim("CODEFORCES"));
+        assertEquals(true, tasks.status(1, "alice").get("canCloseUnconfirmed"));
+        tasks.reconcile(1, "alice");
+        Map<String,Object> reading = tasks.claim("CODEFORCES");
+        assertEquals(1L, ((Number) reading.get("submit_id")).longValue());
+        assertEquals("RECONCILING", reading.get("state"));
+        assertEquals(true, tasks.status(1, "alice").get("canCloseUnconfirmed"));
+        assertThrows(PersonalRemoteTaskStore.Conflict.class, () -> tasks.closeUnconfirmed(1, "bob"));
+        jdbc.update("UPDATE personal_remote_task SET remote_submit_id=101 WHERE submit_id=1");
+        assertEquals(false, tasks.status(1, "alice").get("canCloseUnconfirmed"));
+        assertThrows(PersonalRemoteTaskStore.Conflict.class, () -> tasks.closeUnconfirmed(1, "alice"));
+        jdbc.update("UPDATE personal_remote_task SET remote_submit_id=NULL WHERE submit_id=1");
+
+        tasks.closeUnconfirmed(1, "alice");
+        assertThrows(PersonalRemoteTaskStore.Conflict.class, () -> tasks.accepted(1, (String) reading.get("lease_token"), 101));
+        Map<String,Object> closed = tasks.status(1, "alice");
+        assertEquals("FAILED", closed.get("state"));
+        assertEquals("OWNER_CLOSED", closed.get("error_code"));
+        assertEquals(1, ((Number) closed.get("submit_attempts")).intValue());
+        assertEquals(100L, jdbc.queryForObject("SELECT baseline_id FROM personal_remote_task WHERE submit_id=1", Long.class));
+        assertNull(closed.get("remote_submit_id"));
+        assertEquals(PersonalRemoteTaskStore.hash(CODE), jdbc.queryForObject("SELECT code_hash FROM personal_remote_task WHERE submit_id=1", String.class));
+
+        assertEquals(2L, ((Number) tasks.claim("CODEFORCES").get("submit_id")).longValue());
+        tasks.closeUnconfirmed(1, "alice");
+        assertEquals(2L, jdbc.queryForObject("SELECT active_submit_id FROM personal_remote_lane", Long.class));
+        assertEquals(0, source.posts.get());
+    }
+
     @ParameterizedTest @EnumSource(Platform.class)
     void droppedPostReplyRecoversOnlyProvableResultsAndNeverReposts(Platform platform) throws Exception {
         prepare(platform,0);source.dropPostReply=true;step();assertEquals("RECONCILING",state());advance();step();
@@ -197,7 +238,7 @@ class PersonalRemoteRunnerMySqlTest {
         String nav(){return platform==Platform.NOWCODER?"<script>\nwindow.isLogin=true;\nwindow.globalInfo={ownerId:'12345'};\n</script>":platform==Platform.ATCODER?"<div id='navbar-collapse'><ul class='navbar-right'><span class='username'>tourist</span></ul></div><form method='POST' action='/logout'></form>":"<div class='lang-chooser'><a href='/profile/tourist'>tourist</a><a href='/logout?csrf_token=synthetic'>Logout</a></div>";}
         void handle(HttpExchange exchange){
             try{
-                String path=exchange.getRequestURI().getPath();boolean service=path.equals("/question") || path.equals("/nc/submit") || path.equals("/nc/status");
+                String path=exchange.getRequestURI().getPath();boolean service=path.equals("/question") || path.equals("/nc/submit") || path.equals("/nc/status") || path.equals("/api/user.status");
                 if(service){assertNull(exchange.getRequestHeaders().getFirst("Cookie"));assertNull(exchange.getRequestHeaders().getFirst("Authorization"));}
                 else assertEquals(platform==Platform.NOWCODER?"t=synthetic; csrf_token=synthetic":platform==Platform.ATCODER?"REVEL_SESSION=synthetic":"JSESSIONID=synthetic",exchange.getRequestHeaders().getFirst("Cookie"));
                 boolean resultRead=path.equals("/api/user.status") || path.endsWith("/submissions/me") || path.equals("/nc/status");

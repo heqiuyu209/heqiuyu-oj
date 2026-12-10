@@ -4,6 +4,20 @@ import java.util.*;
 
 /** A source-scoped, explicitly imported browser session. Never serialize or log its contents. */
 public final class RemoteSession {
+    public static final class CookieFieldException extends IllegalArgumentException {
+        private final String cookieName;
+        private final boolean missing;
+
+        private CookieFieldException(String cookieName, boolean missing) {
+            super(missing ? "Missing source session cookie" : "Conflicting source cookie");
+            this.cookieName = cookieName;
+            this.missing = missing;
+        }
+
+        public String cookieName() { return cookieName; }
+        public boolean isMissing() { return missing; }
+    }
+
     private final String header;
     private final String platform;
 
@@ -12,13 +26,14 @@ public final class RemoteSession {
     public static RemoteSession parse(String platform, String input) {
         Set<String> allowed;
         String required;
+        boolean nowcoder = "NOWCODER".equals(platform);
         if ("CODEFORCES".equals(platform)) {
             allowed = new LinkedHashSet<>(Arrays.asList("JSESSIONID", "39ce7", "cf_clearance", "__cf_bm"));
             required = "JSESSIONID";
         } else if ("ATCODER".equals(platform)) {
             allowed = new LinkedHashSet<>(Arrays.asList("REVEL_SESSION", "cf_clearance", "__cf_bm"));
             required = "REVEL_SESSION";
-        } else if ("NOWCODER".equals(platform)) {
+        } else if (nowcoder) {
             allowed = new LinkedHashSet<>(Arrays.asList("t", "csrf_token", "NOWCODERUID", "NOWCODERCLINETID", "acw_tc"));
             required = "t";
         } else throw new IllegalArgumentException("Unsupported session platform");
@@ -40,16 +55,26 @@ public final class RemoteSession {
             int equals = pair.indexOf('=');
             if (equals < 1) throw new IllegalArgumentException("Invalid cookie pair");
             String name = pair.substring(0, equals).trim(), secret = pair.substring(equals + 1).trim();
-            if (!name.matches("[A-Za-z0-9_!#$%&'*+.^`|~-]{1,64}") || !seen.add(name))
-                throw new IllegalArgumentException("Invalid or duplicate cookie name");
+            if (!name.matches("[A-Za-z0-9_!#$%&'*+.^`|~-]{1,64}"))
+                throw new IllegalArgumentException("Invalid cookie name");
             String octets = secret;
             if (octets.length() >= 2 && octets.startsWith("\"") && octets.endsWith("\""))
                 octets = octets.substring(1, octets.length() - 1);
             if (!octets.matches("[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*"))
                 throw new IllegalArgumentException("Invalid cookie value");
+            if (nowcoder && !allowed.contains(name)) continue;
+            if (!seen.add(name)) {
+                if (nowcoder && "acw_tc".equals(name)) {
+                    // The request header omits domain and path. Drop ambiguous optional edge cookies.
+                    if (!Objects.equals(cookies.get(name), secret)) cookies.remove(name);
+                    continue;
+                }
+                if (nowcoder) throw new CookieFieldException(name, false);
+                throw new IllegalArgumentException("Duplicate cookie name");
+            }
             if (allowed.contains(name) && !octets.isEmpty()) cookies.put(name, secret);
         }
-        if (!cookies.containsKey(required)) throw new IllegalArgumentException("Missing source session cookie");
+        if (!cookies.containsKey(required)) throw new CookieFieldException(required, true);
         List<String> selected = new ArrayList<>();
         for (String name : allowed) if (cookies.containsKey(name)) selected.add(name + "=" + cookies.get(name));
         return new RemoteSession(platform, String.join("; ", selected));

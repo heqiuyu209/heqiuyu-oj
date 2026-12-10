@@ -159,6 +159,7 @@ class CodeforcesBrowserSubmitMySqlTest {
         assertEquals(1, countJudges());
         assertEquals(CODE, jdbc.queryForObject("SELECT code FROM judge WHERE pid=?", String.class, pid));
         assertEquals(0, jdbc.queryForObject("SELECT status FROM judge WHERE pid=?", Integer.class, pid));
+        assertEquals(21, jdbc.queryForObject("SELECT time FROM judge WHERE pid=?", Integer.class, pid));
         assertEquals(16, jdbc.queryForObject("SELECT memory FROM judge WHERE pid=?", Integer.class, pid));
         assertEquals("", jdbc.queryForObject("SELECT code FROM codeforces_browser_submit WHERE id=?", String.class, id));
     }
@@ -180,14 +181,19 @@ class CodeforcesBrowserSubmitMySqlTest {
         long id = start("task-fixture-manual");
         String receipt = authorize(id);
         attach(id, receipt, 120L);
-        jdbc.update("INSERT INTO judge(pid,display_pid,uid,username,submit_time,status,code,cid,cpid,judger,vjudge_submit_id) "
-                        + "VALUES(?,?,?,?,?,7,'',0,0,'CodeforcesSync',120)",
+        jdbc.update("INSERT INTO judge(pid,display_pid,uid,username,submit_time,status,code,cid,cpid,judger,vjudge_submit_id,memory) "
+                        + "VALUES(?,?,?,?,?,7,'',0,0,'CodeforcesSync',120,8)",
                 pid, PROBLEM, OWNER, OWNER, new Timestamp(clock));
         Long known = jdbc.queryForObject("SELECT submit_id FROM judge WHERE pid=?", Long.class, pid);
         jdbc.update("INSERT INTO codeforces_sync_projection(kind,scope_id,slot_id,external_id,submit_id) VALUES('PRACTICE',0,?,120,?)", pid, known);
-        manager.acceptPublicResult(id, apiResult(120L, "WRONG_ANSWER", "A"));
+        JsonNode result = apiResult(120L, "WRONG_ANSWER", "A");
+        ((ObjectNode) result.get(0)).remove("memoryConsumedBytes");
+        manager.acceptPublicResult(id, result);
         assertEquals(String.valueOf(known), manager.status(id).get("submitId"));
         assertEquals(-1, jdbc.queryForObject("SELECT status FROM judge WHERE pid=?", Integer.class, pid));
+        assertEquals(API_LANGUAGE, jdbc.queryForObject("SELECT language FROM judge WHERE pid=?", String.class, pid));
+        assertEquals(21, jdbc.queryForObject("SELECT time FROM judge WHERE pid=?", Integer.class, pid));
+        assertEquals(8, jdbc.queryForObject("SELECT memory FROM judge WHERE pid=?", Integer.class, pid));
         assertEquals(1, countJudges());
     }
 

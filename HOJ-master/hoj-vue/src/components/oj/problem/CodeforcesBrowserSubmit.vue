@@ -1,14 +1,13 @@
 <template>
   <div class="cf-browser-submit">
     <el-button type="primary" size="small" data-hoj-cf-submit :loading="busy" :disabled="disabled || reading || !code.trim() || active && !canRetry"
-      @click="submit">{{ canRetry ? '重新连接 HOJCom' : '通过 HOJCom 提交' }}</el-button>
+      :title="account.handle ? '使用 CF 账号 ' + account.handle : undefined"
+      @click="submit">{{ canRetry ? '重新连接 HOJKit' : '远程提交' }}</el-button>
     <span v-if="message" class="cf-submit-message" role="alert">{{ message }}</span>
     <div v-if="task" class="cf-submit-status" role="status" aria-live="polite">
       {{ taskLabel }}
       <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer">CF #{{ task.remoteId }}</a>
       <router-link v-if="task.submitId" :to="{ name: 'SubmissionDetails', params: { submitID: task.submitId } }">本站记录 #{{ task.submitId }}</router-link>
-      <a v-if="task.state === 'NEEDS_REVIEW' && !sourceUrl" :href="historyUrl" target="_blank" rel="noopener noreferrer">查看 CF 提交记录</a>
-      <el-button v-if="active" type="text" size="mini" :disabled="reading || busy" @click="refresh(true)">刷新状态</el-button>
     </div>
   </div>
 </template>
@@ -19,7 +18,7 @@ import { codeforcesVerdictLabel } from '@/common/externalApi';
 import { errorMessage, requestId, responseData } from '@/common/objective';
 
 const states = {
-  QUEUED: '等待 HOJCom 接收任务', CLAIMED: '正在准备 CF 提交',
+  QUEUED: '等待 HOJKit 接收任务', CLAIMED: '正在准备 CF 提交',
   SENT: '正在确认 CF 是否收到代码', VERIFYING: '已取得 CF 提交编号，正在核对判定',
   COMPLETED: 'CF 判题完成',
 };
@@ -31,10 +30,10 @@ const errors = {
   SOURCE_FORM_UNAVAILABLE: 'CF 提交表单未就绪，请查看原站页面。',
   SOURCE_HISTORY_UNAVAILABLE: '暂时无法读取 CF 提交记录。',
   LANGUAGE_UNAVAILABLE: 'CF 提交页没有所选的 C++ 标准。',
-  BRIDGE_FAILED: 'HOJCom 无法准备这次提交。',
+  BRIDGE_FAILED: 'HOJKit 无法准备这次提交。',
   HOJ_ACCESS_CHANGED: '公开评测已关闭或题目已变化，本次提交已停止。',
   EXPIRED: '这次提交准备超时。',
-  RECEIPT_UNKNOWN: '未能核对 CF 提交编号，请先查看 CF 记录。',
+  RECEIPT_UNKNOWN: '提交待核对，可同步 CF 记录。',
   RECEIPT_MISMATCH: 'CF 记录与本次提交信息不一致。',
   RESULT_UNAVAILABLE: '暂时无法同步 CF 判定。',
   ACCOUNT_CHANGED: 'HOJ 绑定的 CF 账号已变更。',
@@ -43,12 +42,12 @@ const errors = {
 const pending = ['QUEUED', 'CLAIMED', 'SENT', 'VERIFYING'];
 const channel = 'hoj-codeforces-submit-v1';
 const bridgeErrors = {
-  HOJ_NOT_CONNECTED: '请在 HOJCom 设置中连接当前 HOJ 站点。',
-  USER_CLICK_REQUIRED: 'HOJCom 没有收到本次点击，请重新点击提交。',
+  HOJ_NOT_CONNECTED: '请在 HOJKit 设置中连接当前 HOJ 站点。',
+  USER_CLICK_REQUIRED: 'HOJKit 没有收到本次点击，请重新点击提交。',
   INTENT_EXPIRED: '本次连接已超时。',
-  INVALID_TASK: 'HOJCom 无法读取本次任务。',
-  CLAIM_FAILED: 'HOJCom 暂未确认本次任务。',
-  CLAIM_IN_PROGRESS: 'HOJCom 正在接收本次任务。',
+  INVALID_TASK: 'HOJKit 无法读取本次任务。',
+  CLAIM_FAILED: 'HOJKit 暂未确认本次任务。',
+  CLAIM_IN_PROGRESS: 'HOJKit 正在接收本次任务。',
 };
 
 function askExtension(action, data = {}) {
@@ -90,7 +89,7 @@ export default {
     },
     taskLabel() {
       const { state, error, verdict, sendStarted } = this.task;
-      if (state === 'COMPLETED' && verdict) return codeforcesVerdictLabel(verdict);
+      if (state === 'COMPLETED' && verdict) return '本次远程提交 · ' + codeforcesVerdictLabel(verdict);
       if (state === 'FAILED') {
         if (error === 'DUPLICATE_CODE') return 'CF 已拒绝相同代码的重复提交。';
         const status = sendStarted === false ? '代码未发往 CF。' : '提交未完成。';
@@ -99,7 +98,6 @@ export default {
       return errors[error] || states[state] || '请查看 CF 提交记录。';
     },
     contest() { return /^CF-([1-9][0-9]*)(?=[a-z])/i.exec(this.problem); },
-    historyUrl() { return this.contest ? 'https://codeforces.com/contest/' + this.contest[1] + '/my' : 'https://codeforces.com/'; },
     sourceUrl() {
       return this.contest && this.task && /^[0-9]+$/.test(this.task.remoteId || '')
         ? 'https://codeforces.com/contest/' + this.contest[1] + '/submission/' + this.task.remoteId : '';
@@ -115,20 +113,20 @@ export default {
         if (this.handoff.retry) this.message = '';
         this.handoff = null;
       }
-      if (task && task.state === 'COMPLETED' && (!previous || previous.state !== task.state || previous.id !== task.id)) this.$emit('synced');
+      if (task && task.state === 'COMPLETED' && (!previous || previous.state !== task.state || previous.id !== task.id)) this.$emit('synced', task.remoteId);
     },
     schedule() {
       clearTimeout(this.timer);
       if (!this.disposed && this.active) this.timer = setTimeout(() => this.refresh(), 5000);
     },
-    async refresh(manual = false) {
+    async refresh() {
       if (this.reading || this.busy || this.disposed) return;
       this.reading = true;
       try {
         const response = this.task ? await api.codeforcesBrowserSubmission(this.task.id) : await api.latestCodeforcesBrowserSubmission(this.problem);
         if (!this.disposed) this.remember(responseData(response));
-      } catch (error) {
-        if (manual && !this.disposed) this.message = errorMessage(error);
+      } catch (_) {
+        // The next scheduled check retries reads for a pending submission.
       } finally {
         this.reading = false;
         this.schedule();
@@ -143,7 +141,7 @@ export default {
         return;
       }
       attempt.retry = true;
-      this.message = ((ack && bridgeErrors[ack.reason]) || 'HOJCom 暂未响应。') + '可重新连接本次任务。';
+      this.message = ((ack && bridgeErrors[ack.reason]) || 'HOJKit 暂未响应。') + '可重新连接本次任务。';
       await this.readHandoff(attempt.id);
     },
     async readHandoff(id) {
@@ -163,11 +161,11 @@ export default {
         if (this.disposed) return;
         if (!extension || !extension.ok || !extension.permit) {
           this.message = (extension && bridgeErrors[extension.reason]) ||
-            'HOJCom 暂未响应。请重新加载扩展，再刷新题页。';
+            'HOJKit 暂未响应。请重新加载扩展，再刷新题页。';
           return;
         }
         if (extension.submitMode !== 'background') {
-          this.message = '当前 HOJCom 不支持后台提交。请更新扩展，再刷新题页。';
+          this.message = '当前 HOJKit 不支持后台提交。请更新扩展，再刷新题页。';
           return;
         }
         if (this.canRetry) {
@@ -203,8 +201,10 @@ export default {
 </script>
 
 <style scoped>
-.cf-browser-submit { margin: 12px 0 0; }
-.cf-submit-message, .cf-submit-status { display: block; margin-top: 6px; font-size: 13px; line-height: 1.55; }
+.cf-browser-submit { display: contents; }
+.cf-browser-submit > .el-button { margin: 0; }
+.cf-submit-message, .cf-submit-status { flex: 0 0 100%; min-width: 0; font-size: 12px; line-height: 1.7; }
 .cf-submit-message { color: var(--danger, #b23b34); }
-.cf-submit-status a, .cf-submit-status button { margin-left: 8px; }
+.cf-submit-status { color: var(--muted, #68828f); }
+.cf-submit-status a { margin-left: 6px; color: var(--accent, #2086a2); }
 </style>

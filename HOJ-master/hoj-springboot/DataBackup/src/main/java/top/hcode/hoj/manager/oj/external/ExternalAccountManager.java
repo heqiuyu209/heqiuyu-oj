@@ -223,8 +223,12 @@ public class ExternalAccountManager {
             JsonNode members=submission.path("author").path("members");
             boolean individual=members.isArray() && members.size()==1 && members.get(0).path("handle").asText().equalsIgnoreCase((String)account.get("handle")) && !submission.path("author").has("teamId");
             String verdict=submission.path("verdict").asText("PENDING");if(!verdict.matches("[A-Z_]{1,32}"))throw new IllegalArgumentException("Invalid verdict");
-            submissions.add(new Object[]{id,sid,key,verdict,created,individual,job.get("scan_token")});
-            canonical.add(Arrays.asList(sid,created,key,verdict,individual,name,rating,tags));
+            String language = CodeforcesDataClient.submissionLanguage(submission);
+            Integer timeMs = CodeforcesDataClient.submissionTimeMs(submission);
+            Integer memoryKb = CodeforcesDataClient.submissionMemoryKb(submission);
+            boolean virtual = "VIRTUAL".equals(submission.path("author").path("participantType").asText());
+            submissions.add(new Object[]{id,sid,key,verdict,created,individual,job.get("scan_token"),language,timeMs,memoryKb,virtual});
+            canonical.add(Arrays.asList(sid,created,key,verdict,individual,name,rating,tags,language,timeMs,memoryKb,virtual));
         }
         String pageHash=RemoteCatalogManager.hash(write(canonical));
         if(verify){
@@ -235,7 +239,11 @@ public class ExternalAccountManager {
         }
         // Validate the whole page and its boundary before changing any imported rows.
         if(!problems.isEmpty())jdbc.batchUpdate("INSERT INTO external_problem(problem_key,platform,title,rating,tags_json,synced_at) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),rating=COALESCE(VALUES(rating),rating),tags_json=VALUES(tags_json),synced_at=VALUES(synced_at)",new ArrayList<>(problems.values()));
-        if(!submissions.isEmpty())jdbc.batchUpdate("INSERT INTO external_submission(account_id,external_id,problem_key,verdict,submitted_at,individual,seen_scan) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE problem_key=VALUES(problem_key),verdict=VALUES(verdict),submitted_at=VALUES(submitted_at),individual=VALUES(individual),seen_scan=VALUES(seen_scan)",submissions);
+        if(!submissions.isEmpty())jdbc.batchUpdate("INSERT INTO external_submission(account_id,external_id,problem_key,verdict,submitted_at,individual,seen_scan,programming_language,time_ms,memory_kb,cf_virtual) "
+                + "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE problem_key=VALUES(problem_key),verdict=VALUES(verdict),"
+                + "submitted_at=VALUES(submitted_at),individual=VALUES(individual),seen_scan=VALUES(seen_scan),"
+                + "programming_language=COALESCE(VALUES(programming_language),programming_language),"
+                + "time_ms=COALESCE(VALUES(time_ms),time_ms),memory_kb=COALESCE(VALUES(memory_kb),memory_kb),cf_virtual=VALUES(cf_virtual)",submissions);
         boolean full=flag(job.get("full_scan"));String head=from==1&&!verify?pageHash:(String)job.get("cf_head_hash");
         if(verify){
             if(full)jdbc.update("DELETE FROM external_submission WHERE account_id=? AND seen_scan<>?",id,job.get("scan_token"));

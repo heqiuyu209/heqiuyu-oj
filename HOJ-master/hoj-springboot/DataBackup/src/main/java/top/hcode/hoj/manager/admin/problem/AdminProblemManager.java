@@ -33,6 +33,12 @@ import top.hcode.hoj.validator.ProblemValidator;
 import javax.annotation.Resource;
 import java.io.File;
 import java.util.List;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import top.hcode.hoj.manager.oj.CommonManager;
+import top.hcode.hoj.pojo.entity.problem.Language;
 
 /**
  * @Author: Himit_ZH
@@ -111,7 +117,7 @@ public class AdminProblemManager {
             boolean isProblemAdmin = SecurityUtils.getSubject().hasRole("problem_admin");
             // 只有超级管理员和题目管理员、题目创建者才能操作
             if (!isRoot && !isProblemAdmin && !userRolesVo.getUsername().equals(problem.getAuthor())) {
-                throw new StatusForbiddenException("对不起，你无权限查看题目！");
+                throw new StatusForbiddenException("只有题目创建者、题目管理员或超级管理员可以检查与开放这道题");
             }
 
             return problem;
@@ -135,6 +141,25 @@ public class AdminProblemManager {
         }
     }
 
+    @Autowired private CommonManager commonManager;
+
+    void validateLanguages(ProblemDTO dto, Long pid) throws StatusFailException {
+        if (dto.getLanguages() == null || dto.getLanguages().isEmpty())
+            throw new StatusFailException("请至少选择一种编程语言");
+        Map<String, Long> saved = new LinkedHashMap<>();
+        Set<Long> ids = new HashSet<>();
+        for (Language lang : dto.getLanguages()) {
+            if (lang != null && lang.getId() == null && pid != null) {
+                if (saved.isEmpty())
+                    for (Language bound : commonManager.getProblemLanguages(pid)) saved.put(bound.getName(), bound.getId());
+                lang.setId(saved.get(lang.getName()));
+            }
+            if (lang == null || lang.getId() == null)
+                throw new StatusFailException("无法识别所选编程语言，请刷新编辑页后重新选择");
+            if (!ids.add(lang.getId())) throw new StatusFailException("所选编程语言重复，请重新选择");
+        }
+    }
+
     public void addProblem(ProblemDTO problemDto) throws StatusFailException {
 
         problemValidator.validateProblem(problemDto.getProblem());
@@ -146,6 +171,7 @@ public class AdminProblemManager {
             throw new StatusFailException("该题目的Problem ID已存在，请更换！");
         }
 
+        validateLanguages(problemDto, null);
         boolean isOk = problemEntityService.adminAddProblem(problemDto);
         if (!isOk) {
             throw new StatusFailException("添加失败");
@@ -155,19 +181,15 @@ public class AdminProblemManager {
     @Transactional(rollbackFor = Exception.class)
     public void updateProblem(ProblemDTO problemDto) throws StatusForbiddenException, StatusFailException {
 
-        problemValidator.validateProblemUpdate(problemDto.getProblem());
-
-        // 获取当前登录的用户
+        Problem requested = problemDto == null ? null : problemDto.getProblem();
+        problemValidator.validateProblemUpdate(requested);
+        Problem stored = getProblem(requested.getId());
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-
-        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
-        boolean isProblemAdmin = SecurityUtils.getSubject().hasRole("problem_admin");
-        // 只有超级管理员和题目管理员、题目创建者才能操作
-        if (!isRoot && !isProblemAdmin && !userRolesVo.getUsername().equals(problemDto.getProblem().getAuthor())) {
-            throw new StatusForbiddenException("对不起，你无权限修改题目！");
-        }
-
-        String problemId = problemDto.getProblem().getProblemId().toUpperCase();
+        requested.setAuthor(stored.getAuthor());
+        requested.setIsRemote(stored.getIsRemote());
+        String problemId = Boolean.TRUE.equals(stored.getIsRemote())
+                ? stored.getProblemId() : requested.getProblemId().toUpperCase(java.util.Locale.ROOT);
+        requested.setProblemId(problemId);
         QueryWrapper<Problem> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("problem_id", problemId);
         Problem problem = problemEntityService.getOne(queryWrapper);
@@ -180,6 +202,7 @@ public class AdminProblemManager {
         // 记录修改题目的用户
         problemDto.getProblem().setModifiedUser(userRolesVo.getUsername());
 
+        validateLanguages(problemDto, problemDto.getProblem().getId());
         boolean result = problemEntityService.adminUpdateProblem(problemDto);
         if (result) { // 更新成功
             if (problem == null) { // 说明改了problemId，同步一下judge表
@@ -255,7 +278,7 @@ public class AdminProblemManager {
         boolean problemAdmin = SecurityUtils.getSubject().hasRole("problem_admin");
 
         if (!problemAdmin && !root && problem.getAuth() == 1) {
-            throw new StatusForbiddenException("修改失败！你无权限公开题目！");
+            throw new StatusForbiddenException("从题目列表公开题目需要题目管理员或超级管理员权限");
         }
 
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();

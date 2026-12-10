@@ -34,6 +34,19 @@ class CodeforcesDataClientTest {
         assertTrue(client.fetch("VERIFY_STATUS","tourist",1).isArray());
         assertEquals(Collections.singletonList("/api/user.status?handle=tourist&from=1&count=500"),requests);
     }
+    @Test void gymDirectoryAllowsOnlyFinishedPublicContestsAndReusesTheAnonymousList() {
+        body = "{\"status\":\"OK\",\"result\":[{\"id\":104493,\"phase\":\"FINISHED\"},{\"id\":104494,\"phase\":\"CODING\"}]}";
+        assertTrue(client.isPublicFinishedGym(104493));
+        assertFalse(client.isPublicFinishedGym(104494));
+        assertFalse(client.isPublicFinishedGym(104495));
+        assertEquals(Collections.singletonList("/api/contest.list?gym=true"), requests);
+    }
+    @Test void anUnavailableGymDirectoryFailsClosedWithABackoff() {
+        status = 503;
+        assertFalse(client.isPublicFinishedGym(104493));
+        assertFalse(client.isPublicFinishedGym(104494));
+        assertEquals(1, requests.size());
+    }
     @Test void redirectsAreNotFollowedAndRemoteErrorsAreNotReflected(){
         status=302;assertThrows(ObjectiveException.class,()->client.fetch("PROFILE","tourist",1));assertEquals(0,redirected.get());
         status=200;body="{\"status\":\"FAILED\",\"comment\":\"sensitive-upstream-text\"}";

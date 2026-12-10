@@ -1,5 +1,6 @@
 package top.hcode.hoj.remote;
 
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.*;
@@ -24,8 +25,10 @@ class PersonalRemoteTaskRunnerTest {
     PersonalRemoteTaskRunner runner;
     AtomicLong now;
     AtomicLong sourceSubmittedAt;
-    AtomicInteger posts, reads, writes;
+    AtomicInteger posts, reads, writes, homeReads;
     boolean lostPost, pending, ambiguous, failWrite, changeLanguage;
+    int homeRedirectStatus;
+    boolean homeUnavailable;
     Runnable onRequest = () -> {};
     String code = "#include <iostream>\nint main() { std::cout << 42; }\n";
 
@@ -51,7 +54,7 @@ class PersonalRemoteTaskRunnerTest {
         sourceSubmittedAt = new AtomicLong();
         store = new PersonalRemoteTaskStore(jdbc, transactions, now::get);
         new TransactionTemplate(transactions).execute(status -> store.enqueue("alice", 1, 1, "request_0000000001", "5400"));
-        posts = new AtomicInteger(); reads = new AtomicInteger(); writes = new AtomicInteger();
+        posts = new AtomicInteger(); reads = new AtomicInteger(); writes = new AtomicInteger(); homeReads = new AtomicInteger();
         runner = new PersonalRemoteTaskRunner(jdbc, store, cipher,
                 (platform, session, before) -> new FakeTransport(platform, session, before),
                 platform -> assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "Network must not hold row locks"),
@@ -70,9 +73,17 @@ class PersonalRemoteTaskRunnerTest {
         @Override public String get(String path) {
             onRequest.run(); before.run(); reads.incrementAndGet();
             if (path.contains("/submit?")) return nav() + "<form method='post' action='/contest/4/submit'><input type='hidden' name='csrf_token' value='synthetic'><input name='submittedProblemIndex' value='A'><select name='programTypeId'><option value='5400'>" + (changeLanguage ? "changed language" : "C++ 23") + "</option></select></form>";
-            if (path.startsWith("/api/user.status")) return "{\"status\":\"OK\",\"result\":[" + row(posts.get() == 0 ? 100 : 101) + (ambiguous && posts.get() > 0 ? "," + row(102) : "") + "]}";
             if (path.contains("/submission/")) return nav() + "<pre id='program-source-text'>" + code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</pre>";
             throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
+        }
+        @Override public String codeforcesStatus(String handle) {
+            onRequest.run(); before.run(); reads.incrementAndGet();
+            return "{\"status\":\"OK\",\"result\":[" + row(posts.get() == 0 ? 100 : 101) + (ambiguous && posts.get() > 0 ? "," + row(102) : "") + "]}";
+        }
+        @Override Reply codeforcesSubmissionHome() {
+            before.run(); homeReads.incrementAndGet();
+            if (homeUnavailable) throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
+            return new Reply(200, nav() + "<script>Codeforces.showMessage(\"Invalid CSRF token.\"); Codeforces.reformatTimes();</script>");
         }
         @Override public Reply postCode(String path, Map<String, String> fields, Runnable barrier) {
             onRequest.run(); before.run(); barrier.run();
@@ -80,6 +91,7 @@ class PersonalRemoteTaskRunnerTest {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             assertEquals(code, fields.get("source")); sourceSubmittedAt.set(now.get()); posts.incrementAndGet();
             if (lostPost) throw new RemoteSourceFailure(RemoteSourceFailure.Kind.UNAVAILABLE);
+            if (homeRedirectStatus != 0) return new Reply(homeRedirectStatus, "", false, RedirectTarget.HOME);
             return new Reply(302, "synthetic response is not acceptance evidence");
         }
     }
@@ -99,6 +111,22 @@ class PersonalRemoteTaskRunnerTest {
     @Test void connectionLostAfterPostOnlyTriggersReadRecovery() {
         lostPost = true; postAndMatch(); step();
         assertEquals("COMPLETED", state()); assertEquals(1, posts.get()); assertEquals(1, attempts());
+    }
+    @Test void homeRedirectIsReadOnceAndItsNoticeCannotOverrideIndependentReconciliation() {
+        homeRedirectStatus = 302;
+        postAndMatch(); step();
+        assertEquals("COMPLETED", state()); assertEquals(1, posts.get()); assertEquals(1, homeReads.get());
+    }
+    @Test void unavailableHomePageCannotPreventReadOnlyReconciliation() {
+        homeRedirectStatus = 303; homeUnavailable = true;
+        postAndMatch(); step();
+        assertEquals("COMPLETED", state()); assertEquals(1, posts.get()); assertEquals(1, homeReads.get());
+    }
+    @Test void homeNoticeUsesThePageShellAndReturnsOnlyARecognizedCategory() {
+        String flash = "<script>Codeforces.showMessage(\"Invalid CSRF token.\"); Codeforces.reformatTimes();</script>";
+        assertEquals("CSRF_REJECTED", PersonalRemoteTaskRunner.codeforcesHomeNotice(Jsoup.parse(flash)));
+        assertEquals("OTHER_NOTICE", PersonalRemoteTaskRunner.codeforcesHomeNotice(Jsoup.parse(flash.replace("Invalid CSRF token.", "Synthetic private text"))));
+        assertEquals("NONE", PersonalRemoteTaskRunner.codeforcesHomeNotice(Jsoup.parse("<div id='pageContent'>" + flash + "</div>")));
     }
     @Test void leaseExpiredAfterDurablePostDoesNotSendCodeAgain() {
         Map<String, Object> task = store.claim("CODEFORCES");
@@ -157,7 +185,7 @@ class PersonalRemoteTaskRunnerTest {
     }
     @Test void changedLanguageStopsBeforeTheBaselineAndBeforeAnyCodePost() {
         changeLanguage = true; step(); assertEquals("FAILED", state()); assertEquals(0, posts.get());
-        assertEquals("LANGUAGE_CHANGED", store.status(1, "alice").get("error_code")); assertEquals(1, reads.get());
+        assertEquals("LANGUAGE_CHANGED", store.status(1, "alice").get("error_code")); assertEquals(2, reads.get());
     }
     @Test void changedJudgeVersionDuringPollingCannotBeOverwritten() {
         postAndMatch(); jdbc.update("UPDATE judge SET version=1 WHERE submit_id=1"); step();
@@ -196,19 +224,30 @@ class PersonalRemoteTaskRunnerTest {
     }
     @Test void realLocalHttpRotationIsEncryptedAndAvailableToTheNextWorkerStep() throws Exception {
         com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        List<String> requests = Collections.synchronizedList(new ArrayList<>());
         List<ch.qos.logback.classic.Level> levels = new ArrayList<>();
         for (String loggerName : Arrays.asList("org.apache.http.wire","org.apache.http.headers")) {
             ch.qos.logback.classic.Logger logger=(ch.qos.logback.classic.Logger)org.slf4j.LoggerFactory.getLogger(loggerName);levels.add(logger.getLevel());logger.setLevel(ch.qos.logback.classic.Level.OFF);
         }
         server.createContext("/", exchange -> {
             String path=exchange.getRequestURI().toString(),body;
-            if(path.contains("/submit?") && "GET".equals(exchange.getRequestMethod())) {
+            if(path.startsWith("/api/user.status")) {
+                requests.add("public history");
+                assertNull(exchange.getRequestHeaders().getFirst("Cookie"));
+                exchange.getResponseHeaders().add("Set-Cookie","JSESSIONID=synthetic-public; Path=/");
+                body="{\"status\":\"OK\",\"result\":["+row(posts.get()==0?100:101)+"]}";
+            } else if(path.contains("/submit?") && "GET".equals(exchange.getRequestMethod())) {
+                requests.add("submit form");
+                assertEquals("JSESSIONID=synthetic-cookie",exchange.getRequestHeaders().getFirst("Cookie"));
                 exchange.getResponseHeaders().add("Set-Cookie","JSESSIONID=synthetic-rotated; Path=/; HttpOnly");
                 body=nav()+"<form method='POST' action='/contest/4/submit'><input type='hidden' name='csrf_token' value='synthetic'><input name='submittedProblemIndex' value='A'><select name='programTypeId'><option value='5400'>C++ 23</option></select></form>";
             } else {
                 assertEquals("JSESSIONID=synthetic-rotated",exchange.getRequestHeaders().getFirst("Cookie"));
-                if(path.startsWith("/api/user.status")) body="{\"status\":\"OK\",\"result\":["+row(posts.get()==0?100:101)+"]}";
-                else if("POST".equals(exchange.getRequestMethod())) {posts.incrementAndGet();body="synthetic accepted response, not evidence";}
+                if("POST".equals(exchange.getRequestMethod())) {
+                    requests.add("submit code");
+                    posts.incrementAndGet();
+                    body="synthetic accepted response, not evidence";
+                }
                 else body=nav()+"<pre id='program-source-text'>"+code.replace("<","&lt;").replace(">","&gt;")+"</pre>";
             }
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
@@ -219,6 +258,7 @@ class PersonalRemoteTaskRunnerTest {
                     (platform,session,before)->new PersonalRemoteTransport(java.net.URI.create("http://127.0.0.1:"+server.getAddress().getPort()),session,before),
                     platform->{},(id,result,stopped)->jdbc.update("UPDATE judge SET status=? WHERE submit_id=?",result.verdict,id));
             assertTrue(real.runOne("CODEFORCES"));assertEquals("RECONCILING",state());
+            assertEquals(Arrays.asList("public history","submit form","submit code"),requests);
             String encrypted=jdbc.queryForObject("SELECT credential_ciphertext FROM remote_user_credential WHERE account_id=1",String.class);
             assertTrue(encrypted.startsWith("s1:"));assertFalse(encrypted.contains("synthetic-rotated"));
             assertEquals("JSESSIONID=synthetic-rotated",cipher.decryptSession(1,"alice","CODEFORCES","tourist",encrypted));

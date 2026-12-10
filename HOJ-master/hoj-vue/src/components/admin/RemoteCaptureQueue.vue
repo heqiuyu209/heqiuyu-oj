@@ -130,6 +130,7 @@ export default {
       try {
         const result = responseData(await axios.post(endpoint + '/import', this.batch.map(row => row.problemKey), request));
         this.notice = `已导入 ${result.imported} 题，已跳过 ${result.skipped} 题`;
+        if (result.drafts) this.notice += `。其中 ${result.drafts} 道 Gym 题已存为草稿，公开状态待核对。`;
         this.previewRequest++;
         this.preview = null;
         if (result.imported) this.$emit('imported');

@@ -26,6 +26,8 @@ import static org.mockito.Mockito.*;
 class RemoteCaptureMySqlTest {
     private static final String CF_KEY = "cf:contest:4:A";
     private static final String CF_URL = "https://codeforces.com/problemset/problem/4/A";
+    private static final String GYM_KEY = "cf:gym:104493:A";
+    private static final String GYM_URL = "https://codeforces.com/gym/104493/problem/A";
     private static final String AT_KEY = "atcoder:task:abc086_a";
     private static final String AT_URL = "https://atcoder.jp/contests/abc086/tasks/abc086_a";
     private static final String REVIEWER = "capture-test-admin";
@@ -46,14 +48,17 @@ class RemoteCaptureMySqlTest {
     private final CodeforcesStatementClient cf = new CodeforcesStatementClient();
     private final AtCoderStatementClient at = new AtCoderStatementClient();
     private RemoteCaptureManager captures;
+    private CodeforcesDataClient codeforcesData;
     private RemoteProblemManager repository;
     private String primaryKey;
 
     @BeforeAll static void connectToDisposableDatabase() throws Exception {
         database = new DruidDataSource();
-        database.setUrl("jdbc:mysql://" + System.getenv("HOJ_CAPTURE_TEST_CONTAINER") + ":3306/hoj?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false");
+        String port = System.getenv("HOJ_CAPTURE_TEST_PORT");
+        String address = port == null ? System.getenv("HOJ_CAPTURE_TEST_CONTAINER") + ":3306" : "127.0.0.1:" + Integer.parseInt(port);
+        database.setUrl("jdbc:mysql://" + address + "/hoj?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false");
         database.setUsername("root");
-        database.setPassword("");
+        database.setPassword(Optional.ofNullable(System.getenv("HOJ_CAPTURE_TEST_PASSWORD")).orElse(""));
         database.setMaxActive(32);
         database.setMaxWait(10000);
         database.init();
@@ -68,9 +73,9 @@ class RemoteCaptureMySqlTest {
     @BeforeEach void prepareFixtures() {
         jdbc.update("DELETE FROM remote_capture_queue");
         jdbc.update("DELETE FROM remote_capture_credential");
-        jdbc.update("DELETE FROM remote_problem_import WHERE problem_key IN (?,?)", CF_KEY, AT_KEY);
-        jdbc.update("DELETE FROM remote_statement_current WHERE problem_key IN (?,?)", CF_KEY, AT_KEY);
-        jdbc.update("DELETE FROM remote_statement_version WHERE problem_key IN (?,?)", CF_KEY, AT_KEY);
+        jdbc.update("DELETE FROM remote_problem_import WHERE problem_key IN (?,?,?)", CF_KEY, AT_KEY, GYM_KEY);
+        jdbc.update("DELETE FROM remote_statement_current WHERE problem_key IN (?,?,?)", CF_KEY, AT_KEY, GYM_KEY);
+        jdbc.update("DELETE FROM remote_statement_version WHERE problem_key IN (?,?,?)", CF_KEY, AT_KEY, GYM_KEY);
         jdbc.update("DELETE FROM problem WHERE author=?", REVIEWER);
         jdbc.update("INSERT IGNORE INTO user_info(uuid,username,password,status) VALUES(?,?,?,0)", REVIEWER, REVIEWER, "fixture");
         jdbc.update("INSERT IGNORE INTO remote_catalog_problem(problem_key,contest_id,problem_index,title,tags_json,content_hash,seen_token,last_seen_at,changed_at) "
@@ -91,7 +96,8 @@ class RemoteCaptureMySqlTest {
         ReflectionTestUtils.setField(statements, "transactions", transactions);
         ReflectionTestUtils.setField(statements, "json", mapper);
         ReflectionTestUtils.setField(statements, "remoteProblems", repository);
-        captures = new RemoteCaptureManager(jdbc, transactions, mapper, cf, at, statements);
+        codeforcesData = mock(CodeforcesDataClient.class);
+        captures = new RemoteCaptureManager(jdbc, transactions, mapper, codeforcesData, cf, at, statements);
         captures.setEnabled(true);
     }
 
@@ -184,6 +190,42 @@ class RemoteCaptureMySqlTest {
         uploadCodeforces();
         assertEquals(1, captures.approveBatch(Collections.singletonList(CF_KEY)).get("imported"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM problem WHERE problem_id='CF-4A'", Integer.class));
+    }
+
+    @Test void gymUsesItsOwnQueueIdentityAndPublishesWithTheNormalGymLanguages() {
+        jdbc.update("INSERT INTO problem(problem_id,title,author) VALUES('CF-104493A','Other source',?)", REVIEWER);
+        assertEquals(400, assertThrows(ObjectiveException.class,
+                () -> captures.reserve(primaryKey, "codeforces", "104493B", GYM_URL)).getStatus());
+        uploadGym();
+        assertEquals(GYM_URL, jdbc.queryForObject(
+                "SELECT source_url FROM remote_capture_queue WHERE problem_key=?", String.class, GYM_KEY));
+        assertEquals("Capture fixture", captures.preview(GYM_KEY).getTitle());
+        verifyNoInteractions(codeforcesData);
+
+        when(codeforcesData.isPublicFinishedGym(104493)).thenReturn(true);
+        assertEquals(1, captures.approveBatch(Collections.singletonList(GYM_KEY)).get("imported"));
+        assertEquals("EXISTS", captures.reserve(primaryKey, "codeforces", "104493A", GYM_URL).get("state"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM problem WHERE problem_id='GYM-104493A' AND auth=1", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM remote_statement_current WHERE problem_key=?", Integer.class, GYM_KEY));
+        verify(repository).adminAddOtherOJProblem(argThat(item -> item.getProblem().getSource().contains(GYM_URL)
+                && item.getProblem().getTimeLimit() == 1000 && item.getProblem().getMemoryLimit() == 256), eq("GYM"));
+    }
+
+    @Test void aGymWithoutVerifiedPublicAvailabilityCanBeImportedAsADraft() {
+        uploadGym();
+        Map<String, Object> result = captures.approveBatch(Collections.singletonList(GYM_KEY));
+        assertEquals(1, result.get("imported"));
+        assertEquals(1, result.get("drafts"));
+        assertEquals(2, jdbc.queryForObject("SELECT auth FROM problem WHERE problem_id='GYM-104493A'", Integer.class));
+        assertEquals(0L, captures.queue().get("total"));
+    }
+
+    private void uploadGym() {
+        Map<String, Object> reservation = captures.reserve(primaryKey, "codeforces", "104493A", GYM_URL);
+        assertEquals("UPLOAD", reservation.get("state"));
+        assertEquals("RECEIVING", captures.reserve(primaryKey, "codeforces", "104493A", GYM_URL).get("state"));
+        assertEquals("QUEUED", captures.upload(primaryKey, (String) reservation.get("lease"),
+                "codeforces", "104493A", GYM_URL, request(CF_HTML)).get("state"));
     }
 
     private void uploadCodeforces() {

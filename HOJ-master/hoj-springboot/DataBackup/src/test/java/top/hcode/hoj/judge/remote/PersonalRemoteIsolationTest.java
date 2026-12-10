@@ -37,8 +37,8 @@ class PersonalRemoteIsolationTest {
         RejudgeManager manager = new RejudgeManager(); JudgeEntityService judges = mock(JudgeEntityService.class);
         ReflectionTestUtils.setField(manager, "judgeEntityService", judges); ReflectionTestUtils.setField(manager, "personalRemoteSubmissionGuard", guard());
         assertThrows(StatusFailException.class, () -> manager.rejudge(42L));
-        assertThrows(StatusFailException.class, () -> manager.manualJudge(42L, 0, 100));
-        assertThrows(StatusFailException.class, () -> manager.cancelJudge(42L));
+        assertThrows(StatusFailException.class, () -> manager.manualJudge(42L, 0, 100, "op-42", 0L, 1));
+        assertThrows(StatusFailException.class, () -> manager.cancelJudge(42L, "op-42", 0L, "", 1));
         assertThrows(StatusFailException.class, () -> manager.checkAndUpdateJudge(false, new Judge().setSubmitId(42L), 42L));
         assertThrows(StatusFailException.class, () -> manager.checkAndUpdateJudgeBatch(Collections.singletonList(new Judge().setSubmitId(42L)), new HashMap<>()));
         verifyZeroInteractions(judges);

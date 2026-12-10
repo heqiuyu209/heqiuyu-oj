@@ -180,6 +180,12 @@ public class CommonManager {
             oj = "CF";
         }
 
+        if (Boolean.FALSE.equals(all) && pid != null && ("AC".equals(oj) || "NC".equals(oj))) {
+            // Imported statements can use local editor languages even after the source catalogue changes.
+            if ("NC".equals(oj) || getProblemLanguages(pid).stream().anyMatch(lang -> "ME".equals(lang.getOj()))) {
+                oj = "ME";
+            }
+        }
         QueryWrapper<Language> queryWrapper = new QueryWrapper<>();
         // 获取对应OJ支持的语言列表
         queryWrapper.eq(all != null && !all, "oj", oj);

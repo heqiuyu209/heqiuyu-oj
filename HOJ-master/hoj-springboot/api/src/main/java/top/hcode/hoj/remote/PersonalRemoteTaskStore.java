@@ -16,7 +16,8 @@ import java.util.function.Supplier;
 /** Shared backend/judge journal. Only the holder of a live lease may perform a transition. */
 public final class PersonalRemoteTaskStore {
     public enum State { QUEUED, PREPARING, SUBMITTING, RECONCILING, POLLING, NEEDS_REVIEW, COMPLETED, FAILED, CANCELLED }
-    public enum Error { ACCOUNT_REVOKED, CREDENTIAL_CHANGED, SOURCE_CHANGED, READ_UNAVAILABLE, POST_UNCERTAIN, MANUAL_REVIEW, AUTH_REQUIRED, SOURCE_BLOCKED, LANGUAGE_CHANGED, AMBIGUOUS_RESULT }
+    public enum Error { ACCOUNT_REVOKED, CREDENTIAL_CHANGED, SOURCE_CHANGED, READ_UNAVAILABLE, POST_UNCERTAIN, MANUAL_REVIEW, AUTH_REQUIRED, SUBMIT_AUTH_REFUSED, SOURCE_BLOCKED, LANGUAGE_CHANGED, AMBIGUOUS_RESULT,
+        SOURCE_REJECTED, SOURCE_DUPLICATE, SOURCE_CONFIRMATION_REQUIRED, OWNER_CLOSED, BROWSER_VERIFICATION_REQUIRED }
     public static final class Conflict extends IllegalStateException {
         public Conflict(String message) { super(message); }
     }
@@ -144,6 +145,7 @@ public final class PersonalRemoteTaskStore {
     public Map<String, Object> status(long id, String uid) {
         Map<String, Object> task = owned(id, uid), result = new LinkedHashMap<>();
         for (String name : Arrays.asList("submit_id", "platform", "remote_problem", "state", "remote_submit_id", "submit_attempts", "error_code", "created_at", "updated_at")) result.put(name, task.get(name));
+        result.put("canCloseUnconfirmed", canCloseUnconfirmed(task));
         return result;
     }
     /** A platform worker calls this only after acquiring its source-rate gate. */
@@ -355,6 +357,29 @@ public final class PersonalRemoteTaskStore {
             Map<String, Object> task = row(id, true);
             if (number(task.get("submit_attempts")) != 0 || terminal((String) task.get("state"))) throw new Conflict("A possibly accepted submission cannot be cancelled or replayed");
             stop(task, "CANCELLED", null);
+            return null;
+        });
+    }
+
+    private boolean canCloseUnconfirmed(Map<String, Object> task) {
+        Timestamp started = (Timestamp) task.get("post_started_at");
+        Object state = task.get("state");
+        // A new attempt must have a reconciliation window that cannot overlap this attempt.
+        return "CODEFORCES".equals(task.get("platform")) && ("RECONCILING".equals(state) || "NEEDS_REVIEW".equals(state))
+                && number(task.get("submit_attempts")) == 1 && task.get("remote_submit_id") == null
+                && started != null && clock.getAsLong() - started.getTime()
+                > PersonalRemoteSource.POST_MATCH_WINDOW_MILLIS + PersonalRemoteSource.POST_MATCH_EARLY_TOLERANCE_MILLIS;
+    }
+
+    /** The owner can end a lookup with no identified source receipt. Keep the outbound attempt in the journal. */
+    public void closeUnconfirmed(long id, String uid) {
+        tx(() -> {
+            Map<String, Object> first = owned(id, uid);
+            lockLane(first);
+            Map<String, Object> task = row(id, true);
+            if ("FAILED".equals(task.get("state")) && Error.OWNER_CLOSED.name().equals(task.get("error_code"))) return null;
+            if (!canCloseUnconfirmed(task)) throw new Conflict("Remote submission cannot be closed as unconfirmed");
+            stop(task, "FAILED", Error.OWNER_CLOSED);
             return null;
         });
     }

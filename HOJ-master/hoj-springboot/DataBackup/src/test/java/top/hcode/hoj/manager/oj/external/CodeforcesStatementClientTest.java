@@ -62,6 +62,18 @@ class CodeforcesStatementClientTest {
                 () -> client.preview(incomplete, "cf:contest:4:A", null)).getStatus());
     }
 
+    @Test void gymStatementsKeepTheirSourcePathAndCannotBeAssignedToARegularContest() {
+        String key = "cf:gym:104493:A";
+        String url = "https://codeforces.com/gym/104493/problem/A";
+        assertEquals(url, CodeforcesStatementClient.sourceUrl(key));
+        assertEquals("GYM-104493A", CodeforcesStatementClient.displayId(key));
+        assertEquals("Count integers", client.preview(body, key, url).getTitle());
+        assertEquals(400, assertThrows(ObjectiveException.class,
+                () -> client.preview(body, "cf:contest:104493:A", url)).getStatus());
+        assertEquals(400, assertThrows(ObjectiveException.class,
+                () -> client.preview("<iframe src='statement.pdf'></iframe>", key, url)).getStatus());
+    }
+
     @Test void challengesAndRedirectsAndPartialStatementsNeverPublishBlankContent(){
         status=403;assertTrue(assertThrows(ObjectiveException.class,()->client.fetch("cf:contest:4:A")).getMessage().contains("403"));
         status=302;assertThrows(ObjectiveException.class,()->client.fetch("cf:contest:4:A"));assertEquals(0,redirected.get());

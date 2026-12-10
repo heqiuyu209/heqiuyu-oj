@@ -10,6 +10,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.regex.*;
+import static top.hcode.hoj.remote.RemoteSourceFailure.FormIssue.*;
 import static top.hcode.hoj.remote.RemoteSourceFailure.Kind.*;
 
 /** Source-specific forms and result evidence, separate from the legacy administrator adapters. */
@@ -17,7 +18,8 @@ public final class PersonalRemoteSource {
     // Bounds source creation time, not recovery/polling time. The POST transport stops after
     // 15 seconds; allow up to two minutes for source processing/clock differences, never
     // adopt an arbitrarily later manual submission with identical code.
-    private static final long POST_MATCH_WINDOW_MILLIS=120000;
+    static final long POST_MATCH_WINDOW_MILLIS=120000;
+    static final long POST_MATCH_EARLY_TOLERANCE_MILLIS=2000;
     // Official ACM editor 2.0.114 categories. Intersect with the current question's metadata;
     // question-bank defaults also include SQL/V8 choices unavailable in the ACM editor.
     private static final Set<String> NOWCODER_ACM_LANGUAGES=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("1","2","3","4","5","8","9","10","11","13","16","17","19","20","21","24","25","27","28","29","30","31")));
@@ -26,10 +28,23 @@ public final class PersonalRemoteSource {
         private final Map<String,String> hidden;
         private final Map<String,String> languages;
         private final Map<String,String> sourceContext;
-        private Form(String path,Map<String,String> hidden,Map<String,String> languages){this(path,hidden,languages,Collections.emptyMap());}
-        private Form(String path,Map<String,String> hidden,Map<String,String> languages,Map<String,String> sourceContext){postPath=path;this.hidden=hidden;this.languages=Collections.unmodifiableMap(languages);this.sourceContext=Collections.unmodifiableMap(new LinkedHashMap<>(sourceContext));}
+        private final boolean multipart;
+        private final boolean emptySourceFile;
+        private Form(String path,Map<String,String> hidden,Map<String,String> languages,Map<String,String> sourceContext){
+            this(path,hidden,languages,sourceContext,false,false);
+        }
+        private Form(String path, Map<String,String> hidden, Map<String,String> languages,
+                     Map<String,String> sourceContext, boolean multipart, boolean emptySourceFile) {
+            postPath=path;
+            this.hidden=hidden;
+            this.languages=Collections.unmodifiableMap(languages);
+            this.sourceContext=Collections.unmodifiableMap(new LinkedHashMap<>(sourceContext));
+            this.multipart=multipart;
+            this.emptySourceFile=emptySourceFile;
+        }
         public Map<String,String> languages(){return languages;}
         public Map<String,String> sourceContext(){return sourceContext;}
+        public boolean usesMultipart(){return multipart;}
         @Override public String toString(){return "RemoteForm[redacted]";}
     }
     public static final class Candidate {
@@ -54,43 +69,67 @@ public final class PersonalRemoteSource {
     Form parseForm(Document document) {
         if("NOWCODER".equals(ref.platform))return nowcoderForm(document);
         boolean at="ATCODER".equals(ref.platform);Element form=null;
+        boolean actionMismatch = false;
+        String languageField = at ? "[name=data.LanguageId]" : "[name=programTypeId]";
         URI current=URI.create(ref.origin()+ref.formPath());
         for(Element candidate:document.select("form[method=post],form[method=POST]")) {
+            if (candidate.select(languageField).isEmpty()) continue;
             URI target;
-            try{String action=candidate.attr("action");target=action.isEmpty()?URI.create(ref.origin()+ref.submitPath()):current.resolve(action);}
-            catch(Exception e){continue;}
-            if(!ref.origin().equals(target.getScheme()+"://"+target.getAuthority()) || !ref.submitPath().equals(target.getPath()) || target.getFragment()!=null)continue;
-            if(candidate.select(at?"[name=data.LanguageId]":"[name=programTypeId]").isEmpty())continue;
-            if(form!=null)throw new RemoteSourceFailure(FORMAT_CHANGED);form=candidate;
+            try {
+                String action = candidate.attr("action").trim();
+                // A query-only HTML action keeps the document path in the browser.
+                if (action.startsWith("?")) action = current.getRawPath() + action;
+                target = action.isEmpty() ? URI.create(ref.origin() + ref.submitPath()) : current.resolve(action);
+            } catch (IllegalArgumentException e) {
+                actionMismatch = true;
+                continue;
+            }
+            if (!ref.origin().equals(target.getScheme() + "://" + target.getAuthority())
+                    || !ref.submitPath().equals(target.getPath()) || target.getFragment() != null) {
+                actionMismatch = true;
+                continue;
+            }
+            if (form != null) throw new RemoteSourceFailure(MULTIPLE_FORMS);
+            form = candidate;
         }
-        if(form==null)throw new RemoteSourceFailure(FORMAT_CHANGED);
+        if(form==null)throw new RemoteSourceFailure(actionMismatch ? ACTION_MISMATCH : FORM_MISSING);
+        if (!at && form.selectFirst(".cf-turnstile[data-sitekey],[name=cf-turnstile-response]") != null)
+            throw new RemoteSourceFailure(BROWSER_VERIFICATION_REQUIRED);
         String taskName=at?"data.TaskScreenName":"submittedProblemIndex";
         boolean task=false;
         for(Element element:form.select("[name="+taskName+"]")) {
             if("select".equals(element.tagName())){for(Element option:element.select("option"))if(ref.task.equals(option.attr("value")))task=true;}
             else if(ref.task.equals(element.attr("value")))task=true;
         }
-        if(!task)throw new RemoteSourceFailure(FORMAT_CHANGED);
-        List<Element> selectors=form.select(at?"select[name=data.LanguageId]":"select[name=programTypeId]");
+        if(!task)throw new RemoteSourceFailure(TASK_MISSING);
+        List<Element> selectors=form.select("select"+languageField);
         // The task page should contain one task-specific selector. Do not guess among per-task lists.
-        if(selectors.size()!=1)throw new RemoteSourceFailure(FORMAT_CHANGED);
+        if(selectors.size()!=1)throw new RemoteSourceFailure(LANGUAGE_SELECTOR_COUNT);
         Map<String,String> languages=new LinkedHashMap<>();
         for(Element option:selectors.get(0).select("option")) {
             String id=option.attr("value"),label=option.text().trim();
             if(!id.matches("[1-9][0-9]{0,8}") || option.hasAttr("disabled"))continue;
-            if(label.isEmpty() || label.length()>200 || languages.put(id,label)!=null || languages.size()>500)throw new RemoteSourceFailure(FORMAT_CHANGED);
+            if(label.isEmpty() || label.length()>200 || languages.put(id,label)!=null || languages.size()>500)throw new RemoteSourceFailure(INVALID_LANGUAGE_OPTION);
         }
         if(languages.isEmpty())throw new RemoteSourceFailure(LANGUAGE_CHANGED);
+        String encoding = form.attr("enctype").trim();
+        boolean multipart = !at && "multipart/form-data".equalsIgnoreCase(encoding);
+        if (!at && !multipart && !encoding.isEmpty() && !"application/x-www-form-urlencoded".equalsIgnoreCase(encoding))
+            throw new RemoteSourceFailure(UNSUPPORTED_ENCODING);
         Map<String,String> hidden=new LinkedHashMap<>();
-        Set<String> allowed=at?Collections.singleton("csrf_token"):new HashSet<>(Arrays.asList("csrf_token","ftaa","bfaa","action","_tta"));
+        Set<String> allowed=at?Collections.singleton("csrf_token"):new HashSet<>(Arrays.asList(
+                "csrf_token","ftaa","bfaa","action","_tta","contestId","tabSize","sourceCodeConfirmed"));
         for(Element input:form.select("input[type=hidden]")) {
             String name=input.attr("name"),value=input.attr("value");if(!allowed.contains(name))continue;
-            if(value.length()>4096 || value.indexOf('\r')>=0 || value.indexOf('\n')>=0 || hidden.put(name,value)!=null)throw new RemoteSourceFailure(FORMAT_CHANGED);
+            if(value.length()>4096 || value.indexOf('\r')>=0 || value.indexOf('\n')>=0 || hidden.put(name,value)!=null)throw new RemoteSourceFailure(INVALID_HIDDEN_FIELD);
         }
-        if(!hidden.containsKey("csrf_token") || hidden.get("csrf_token").isEmpty())throw new RemoteSourceFailure(FORMAT_CHANGED);
+        if (!at && !hidden.getOrDefault("contestId","").isEmpty() && !ref.contest.equals(hidden.get("contestId")))
+            throw new RemoteSourceFailure(INVALID_HIDDEN_FIELD);
+        if(!hidden.containsKey("csrf_token") || hidden.get("csrf_token").isEmpty())throw new RemoteSourceFailure(CSRF_MISSING);
         String path=ref.submitPath();
         if(!at){hidden.put("action","submitSolutionFormSubmitted");try{path+="?csrf_token="+URLEncoder.encode(hidden.get("csrf_token"),"UTF-8");}catch(Exception e){throw new RemoteSourceFailure(FORMAT_CHANGED);}}
-        return new Form(path,hidden,languages);
+        boolean emptySourceFile = multipart && form.selectFirst("input[type=file][name=sourceFile]:not([disabled])") != null;
+        return new Form(path,hidden,languages,Collections.emptyMap(),multipart,emptySourceFile);
     }
     private Form nowcoderForm(Document document){
         Map<String,String> fields=NowCoderPage.fields(document,"pageInfo");
@@ -114,20 +153,21 @@ public final class PersonalRemoteSource {
         }catch(RemoteSourceFailure e){throw e;}catch(Exception e){throw new RemoteSourceFailure(FORMAT_CHANGED);}
     }
     /** No retry is permitted here, even for a 200 error page, throttling or lost response. */
-    public void post(Form form,String languageId,String code,Runnable beginPost) {
+    public PersonalRemoteTransport.Reply post(Form form,String languageId,String code,Runnable beginPost) {
         if("NOWCODER".equals(ref.platform))throw new RemoteSourceFailure(UNAVAILABLE);
         if(!form.languages.containsKey(languageId))throw new RemoteSourceFailure(LANGUAGE_CHANGED);
         if(code==null || code.isEmpty() || code.length()>65535)throw new IllegalArgumentException("Invalid source code");
         Map<String,String> fields=new LinkedHashMap<>(form.hidden);
         if("ATCODER".equals(ref.platform)){fields.put("data.TaskScreenName",ref.task);fields.put("data.LanguageId",languageId);fields.put("sourceCode",code);}
-        else{fields.put("submittedProblemIndex",ref.task);fields.put("programTypeId",languageId);fields.put("source",code);fields.put("tabSize","4");}
+        else{fields.put("submittedProblemIndex",ref.task);fields.put("programTypeId",languageId);fields.put("source",code);fields.putIfAbsent("tabSize","4");}
         // A response is not acceptance evidence. The journal always reconciles with independent source data.
-        http.postCode(form.postPath,fields,beginPost);
+        if (form.multipart) return http.postMultipartCode(form.postPath,fields,form.emptySourceFile,beginPost);
+        return http.postCode(form.postPath,fields,beginPost);
     }
     public List<Candidate> recent() {
         if("NOWCODER".equals(ref.platform))return nowcoderRecent();
         if("ATCODER".equals(ref.platform))return parseAtCoderRecent(authenticated(ref.contestPath()+"/submissions/me?lang=en"));
-        return parseCodeforcesRecent(http.get("/api/user.status?handle="+handle+"&from=1&count=50"));
+        return parseCodeforcesRecent(http.codeforcesStatus(handle));
     }
     private List<Candidate> nowcoderRecent(){
         List<Candidate> result=new ArrayList<>();Set<Long> seen=new HashSet<>();
@@ -208,7 +248,12 @@ public final class PersonalRemoteSource {
     private boolean matches(Candidate row,String language,long baseline,long postedAt) {
         if(postedAt<=0 || row.submittedAt<=0)return false;
         long elapsed=row.submittedAt-postedAt;
-        return row.id>baseline && elapsed>=-2000 && elapsed<=POST_MATCH_WINDOW_MILLIS && row.submittedAt<=System.currentTimeMillis()+120000 && ref.task.equals(row.task) && handle.equalsIgnoreCase(row.handle) && language.equals(row.language);
+        return row.id>baseline && elapsed>=-POST_MATCH_EARLY_TOLERANCE_MILLIS && elapsed<=POST_MATCH_WINDOW_MILLIS && row.submittedAt<=System.currentTimeMillis()+120000 && ref.task.equals(row.task) && handle.equalsIgnoreCase(row.handle) && languageMatches(language,row.language);
+    }
+
+    private boolean languageMatches(String selected, String reported) {
+        return selected.equals(reported) || "CODEFORCES".equals(ref.platform)
+                && "GNU G++20 13.2 (64 bit, winlibs)".equals(selected) && "C++20 (GCC 13-64)".equals(reported);
     }
     /** A unique metadata match plus the exact source-code text is required, never max(id). */
     public Candidate reconcile(List<Candidate> rows,String language,String code,long baseline,long postedAt) {

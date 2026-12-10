@@ -1,6 +1,6 @@
 <template>
   <div v-loading="busy">
-    <p>生成采集密钥后，将完整密钥粘贴到 HOJCom 扩展的「设置 → 连接 HOJ」，扩展会识别本站地址。</p>
+    <p>生成采集密钥后，将完整密钥粘贴到 HOJKit 扩展的「设置 → 连接 HOJ」，扩展会识别本站地址。</p>
     <p v-if="expiresAt">密钥有效期至 {{ new Date(expiresAt).toLocaleString() }}</p>
     <p v-if="error" role="alert" class="capture-connection-error">{{ error }}</p>
     <el-input v-if="key" :value="key" readonly aria-label="HOJ 题面采集密钥">

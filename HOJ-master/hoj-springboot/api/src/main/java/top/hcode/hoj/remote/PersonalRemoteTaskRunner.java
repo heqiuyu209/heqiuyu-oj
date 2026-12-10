@@ -1,17 +1,28 @@
 package top.hcode.hoj.remote;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import top.hcode.hoj.utils.RemoteCredentialCipher;
 
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** One durable task step. No state after beginPost can reach the source-code POST again. */
 public final class PersonalRemoteTaskRunner {
+    private static final Logger LOG = LoggerFactory.getLogger(PersonalRemoteTaskRunner.class);
+    private static final Pattern CODEFORCES_FLASH = Pattern.compile(
+            "Codeforces\\.showMessage\\(\"([^\"\\r\\n]{1,500})\"\\);\\s*Codeforces\\.reformatTimes\\(\\);");
     public interface TransportFactory {
         PersonalRemoteTransport open(String platform, RemoteSession session, Runnable beforeRequest);
     }
@@ -78,15 +89,30 @@ public final class PersonalRemoteTaskRunner {
                 }
                 PersonalRemoteSource source = new PersonalRemoteSource(ref, (String) account.get("handle"), http);
                 String code = (String) judge.get("code"), language = (String) judge.get("language");
+                boolean codeforces = "CODEFORCES".equals(platform);
                 switch ((String) task.get("state")) {
                     case "PREPARING":
+                        long codeforcesBaseline = codeforces ? source.baseline(source.recent()) : 0;
                         PersonalRemoteSource.Form form = source.form();
                         if (!Objects.equals(language, form.languages().get(task.get("language_id"))))
                             throw new RemoteSourceFailure(RemoteSourceFailure.Kind.LANGUAGE_CHANGED);
-                        long baseline = source.baseline(source.recent());
-                        source.post(form, (String) task.get("language_id"), code, () -> {
+                        long baseline = codeforces ? codeforcesBaseline : source.baseline(source.recent());
+                        PersonalRemoteTransport.Reply reply = source.post(form, (String) task.get("language_id"), code, () -> {
                             if (!store.beginPost(id, token, baseline)) throw new PersonalRemoteTaskStore.Conflict("Source POST authorization changed");
                         });
+                        if (codeforces) {
+                            PersonalRemoteTaskStore.Error reason = codeforcesPostRejection(reply);
+                            LOG.info("Codeforces submission response: hojId={} httpStatus={} redirect={} challenge={} outcome={}",
+                                    id, reply.status, reply.redirectTarget, reply.challenge, reason == null ? "UNCONFIRMED" : reason);
+                            if (reason != null) {
+                                store.review(id, token, reason);
+                                break;
+                            }
+                            if ((reply.status == 302 || reply.status == 303)
+                                    && reply.redirectTarget == PersonalRemoteTransport.RedirectTarget.HOME) {
+                                inspectCodeforcesSubmissionHome(id, (String) account.get("handle"), http);
+                            }
+                        }
                         store.uncertain(id, token); // A response/redirect alone never proves acceptance.
                         break;
                     case "RECONCILING":
@@ -111,6 +137,61 @@ public final class PersonalRemoteTaskRunner {
             failedStep(id, token, failure);
         }
         return true;
+    }
+
+    static PersonalRemoteTaskStore.Error codeforcesPostRejection(PersonalRemoteTransport.Reply reply) {
+        if (reply.challenge || reply.status == 403) return PersonalRemoteTaskStore.Error.SOURCE_BLOCKED;
+        if (reply.status == 401 || reply.redirectTarget == PersonalRemoteTransport.RedirectTarget.SIGN_IN)
+            return PersonalRemoteTaskStore.Error.AUTH_REQUIRED;
+        if (reply.status == 400 || reply.status == 415 || reply.status == 429) return PersonalRemoteTaskStore.Error.SOURCE_REJECTED;
+        if (reply.status != 200) return null;
+        Document page = Jsoup.parse(reply.body());
+        if (page.selectFirst("form#enterForm, form[action=/enter]") != null) return PersonalRemoteTaskStore.Error.AUTH_REQUIRED;
+        for (Element error : page.select("form.submit-form .error[class*=for__]")) {
+            if (!error.hasText()) continue;
+            if (error.text().startsWith("Please complete the anti-bot verification"))
+                return PersonalRemoteTaskStore.Error.BROWSER_VERIFICATION_REQUIRED;
+            if (error.hasClass("for__sourceCodeConfirmed")) return PersonalRemoteTaskStore.Error.SOURCE_CONFIRMATION_REQUIRED;
+            if (error.hasClass("for__source") && error.text().equalsIgnoreCase("You have submitted exactly the same code before"))
+                return PersonalRemoteTaskStore.Error.SOURCE_DUPLICATE;
+            return PersonalRemoteTaskStore.Error.SOURCE_REJECTED;
+        }
+        return null;
+    }
+
+    private void inspectCodeforcesSubmissionHome(long id, String handle, PersonalRemoteTransport http) {
+        PersonalRemoteTransport.Reply home;
+        try {
+            home = http.codeforcesSubmissionHome();
+        } catch (RemoteSourceFailure failure) {
+            LOG.info("Codeforces submission landing unavailable: hojId={} reason={}", id, failure.kind);
+            return;
+        }
+        String identity = "UNKNOWN", notice = "UNREADABLE";
+        if (home.status == 200 && !home.challenge) {
+            Document page = Jsoup.parse(home.body());
+            RemoteSessionIdentity.CodeforcesNavigation nav = RemoteSessionIdentity.codeforcesNavigation(page);
+            if (nav.signedOut) identity = "SIGNED_OUT";
+            else if (nav.owner != null) identity = nav.owner.equalsIgnoreCase(handle) ? "MATCHED" : "MISMATCH";
+            notice = codeforcesHomeNotice(page);
+        }
+        LOG.info("Codeforces submission landing: hojId={} httpStatus={} challenge={} identity={} notice={}",
+                id, home.status, home.challenge, identity, notice);
+    }
+
+    static String codeforcesHomeNotice(Document page) {
+        // Codeforces writes its flash message next to reformatTimes in the page shell.
+        for (Element script : page.select("script:not([src])")) {
+            if (script.parents().stream().anyMatch(parent -> "pageContent".equals(parent.id()))) continue;
+            Matcher flash = CODEFORCES_FLASH.matcher(script.data());
+            if (!flash.find()) continue;
+            String message = flash.group(1).trim().toLowerCase(Locale.ROOT);
+            if (message.startsWith("please complete the anti-bot verification")) return "BROWSER_VERIFICATION_REQUIRED";
+            if (message.equals("you should be logged in") || message.equals("you should be logged in.")) return "AUTH_REQUIRED";
+            if (message.equals("invalid csrf token") || message.equals("invalid csrf token.")) return "CSRF_REJECTED";
+            return "OTHER_NOTICE";
+        }
+        return "NONE";
     }
 
     private void runNowCoder(Map<String,Object> task,String token,RemoteProblemRef ref,String handle,String code,PersonalRemoteTransport http){
@@ -140,13 +221,19 @@ public final class PersonalRemoteTaskRunner {
 
     private void failedStep(long id, String token, Exception failure) {
         try {
-            Map<String, Object> current = jdbc.queryForMap("SELECT state FROM personal_remote_task WHERE submit_id=? AND lease_token=?", id, token);
+            Map<String, Object> current = jdbc.queryForMap("SELECT state,platform FROM personal_remote_task WHERE submit_id=? AND lease_token=?", id, token);
             if ("SUBMITTING".equals(current.get("state"))) {
+                if ("CODEFORCES".equals(current.get("platform"))) {
+                    Object cause = failure instanceof RemoteSourceFailure ? ((RemoteSourceFailure)failure).kind : failure.getClass().getSimpleName();
+                    LOG.warn("Codeforces submission response unavailable: hojId={} reason={}", id, cause);
+                }
                 store.uncertain(id, token); // Includes errors and lost responses after the durable POST barrier.
             } else if (failure instanceof RemoteSourceFailure) {
                 switch (((RemoteSourceFailure) failure).kind) {
                     case AUTH_REQUIRED: store.review(id, token, PersonalRemoteTaskStore.Error.AUTH_REQUIRED); break;
+                    case SUBMIT_AUTH_REFUSED: store.review(id, token, PersonalRemoteTaskStore.Error.SUBMIT_AUTH_REFUSED); break;
                     case CHALLENGE: store.review(id, token, PersonalRemoteTaskStore.Error.SOURCE_BLOCKED); break;
+                    case BROWSER_VERIFICATION_REQUIRED: store.review(id, token, PersonalRemoteTaskStore.Error.BROWSER_VERIFICATION_REQUIRED); break;
                     case LANGUAGE_CHANGED: store.review(id, token, PersonalRemoteTaskStore.Error.LANGUAGE_CHANGED); break;
                     case AMBIGUOUS_RESULT: store.review(id, token, PersonalRemoteTaskStore.Error.AMBIGUOUS_RESULT); break;
                     case FORMAT_CHANGED: store.review(id, token, PersonalRemoteTaskStore.Error.MANUAL_REVIEW); break;

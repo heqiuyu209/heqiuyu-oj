@@ -227,12 +227,17 @@ public class CodeforcesSyncManager {
             String key = ProblemIdentity.local(target.pid, target.problemId, true);
             if (!key.startsWith("cf:contest:")) continue;
             List<Map<String, Object>> receipts = jdbc.queryForList(
-                    "SELECT s.external_id,s.submitted_at,s.verdict,m.submit_id,j.uid AS judge_uid,j.status AS judge_status,j.score AS judge_score "
+                    "SELECT s.external_id,s.submitted_at,s.verdict,s.programming_language,s.time_ms,s.memory_kb,"
+                            + "m.submit_id,j.uid AS judge_uid,j.status AS judge_status,j.score AS judge_score,"
+                            + "j.language AS judge_language,j.time AS judge_time,j.memory AS judge_memory "
                             + "FROM external_submission s LEFT JOIN codeforces_sync_projection m ON m.external_id=s.external_id "
                             + "AND m.kind=? AND m.scope_id=? AND m.slot_id=? LEFT JOIN judge j ON j.submit_id=m.submit_id WHERE s.account_id=? "
                             + "AND s.problem_key=? AND s.individual=1 AND s.submitted_at>=? AND s.submitted_at<? "
+                            + "AND (s.cf_virtual=0 OR ? IN ('PRACTICE','GROUP') OR "
+                            + "(?='PAPER' AND EXISTS(SELECT 1 FROM paper_run r WHERE r.id=? AND r.virtual_run_id IS NOT NULL))) "
                             + "ORDER BY s.submitted_at,s.external_id",
-                    target.kind, target.scopeId, target.slot, id, key, firstSecond(target.start), firstSecond(target.end));
+                    target.kind, target.scopeId, target.slot, id, key, firstSecond(target.start), firstSecond(target.end),
+                    target.kind, target.kind, target.scopeId);
             for (Map<String, Object> receipt : receipts) apply(account, target, receipt, changedContests);
             if (!receipts.isEmpty() && ("PRACTICE".equals(target.kind) || "GROUP".equals(target.kind)))
                 linkTraining((String) account.get("uid"), target);
@@ -327,11 +332,20 @@ public class CodeforcesSyncManager {
         Long paperId = "PAPER".equals(target.kind) ? target.scopeId : null;
         Integer recordStatus = contestStatus(status);
         Integer score = target.maximum == null || recordStatus == null ? null : status == 0 ? target.maximum : 0;
+        String language = (String) receipt.get("programming_language");
+        Integer runtime = (Integer) receipt.get("time_ms");
+        Integer memory = (Integer) receipt.get("memory_kb");
         Long submitId;
         if (receipt.get("submit_id") != null) {
-            if (!uid.equals(receipt.get("judge_uid")) || status.equals(receipt.get("judge_status"))
-                    && Objects.equals(score, receipt.get("judge_score"))) return;
+            if (!uid.equals(receipt.get("judge_uid"))) return;
             submitId = number(receipt.get("submit_id"));
+            if ((language != null && !language.equals(receipt.get("judge_language")))
+                    || (runtime != null && !runtime.equals(receipt.get("judge_time")))
+                    || (memory != null && !memory.equals(receipt.get("judge_memory")))) {
+                jdbc.update("UPDATE judge SET language=COALESCE(?,language),time=COALESCE(?,time),memory=COALESCE(?,memory) WHERE submit_id=?",
+                        language, runtime, memory, submitId);
+            }
+            if (status.equals(receipt.get("judge_status")) && Objects.equals(score, receipt.get("judge_score"))) return;
             jdbc.update("UPDATE judge SET status=?,score=? WHERE submit_id=?", status, score, submitId);
         } else {
             List<Long> prior = jdbc.queryForList("SELECT submit_id FROM judge WHERE uid=? AND pid=? AND cid=? AND cpid=? "
@@ -341,7 +355,8 @@ public class CodeforcesSyncManager {
             if (!prior.isEmpty()) return;
             Judge judge = new Judge().setPid(target.pid).setDisplayPid(target.problemId).setGid(target.gid).setCid(cid).setCpid(cpid)
                     .setUid(uid).setUsername((String) account.get("username")).setSubmitTime(time).setStatus(status).setScore(score)
-                    .setCode("").setShare(false).setJudger(JUDGER).setVjudgeSubmitId(externalId)
+                    .setCode("").setLanguage(language).setTime(runtime).setMemory(memory)
+                    .setShare(false).setJudger(JUDGER).setVjudgeSubmitId(externalId)
                     .setPaperRunId(paperId).setPaperSnapshotId(paperId == null ? null : target.slot);
             judges.insert(judge);
             submitId = judge.getSubmitId();

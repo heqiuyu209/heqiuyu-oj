@@ -3,8 +3,8 @@ const assert=require('assert').strict,crypto=require('crypto'),fs=require('fs'),
 const {execFileSync}=require('child_process');
 if(process.env.HOJ_LOCAL_ATCODER_SOURCE_TEST!=='1')throw Error('Set HOJ_LOCAL_ATCODER_SOURCE_TEST=1.');
 const output=process.env.PAPER_REVIEW_OUTPUT||path.join(require('os').tmpdir(),'hoj-atcoder-source-integration');fs.mkdirSync(output,{recursive:true});
-const users=['admin','admin','default_user'].map(role=>({role,uid:crypto.randomBytes(16).toString('hex'),username:'atsource_it_'+crypto.randomBytes(4).toString('hex'),password:crypto.randomBytes(8).toString('hex')}));
-const [alice,bob,student]=users,report={checks:[],cleaned:false};
+const users=['admin','admin','default_user','problem_admin'].map(role=>({role,uid:crypto.randomBytes(16).toString('hex'),username:'atsource_it_'+crypto.randomBytes(4).toString('hex'),password:crypto.randomBytes(8).toString('hex')}));
+const [alice,bob,student,reviewer]=users,report={checks:[],cleaned:false};
 const contest='codexit_'+Date.now(),task=contest+'_a',key='atcoder:task:'+task,display='AC-'+task,base='/api/admin/remote-sources/atcoder';
 const quote=v=>"'"+String(v).replace(/'/g,"''")+"'",uids=users.map(u=>quote(u.uid)).join(',');let pid;
 let liveCreated=false;
@@ -32,7 +32,23 @@ const content=title=>({title,description:'<p>Synthetic statement with <var>n</va
   await request(alice,base+'/refresh','POST',{problemKey:key},400);
   report.checks.push('Real policy endpoint enforces owner and explicit boolean, schedules a daily check and cancels it without changing source versions.');
   report.checks.push('Manual source save creates a hidden remote question with real language/tag links and safe HTML; another administrator cannot maintain its private source.');
-  sql(`UPDATE problem SET auth=1,title='Preserved library title',description='Preserved library statement' WHERE id=${pid};`);
+  const original=await request(reviewer,'/api/admin/problem?pid='+pid);
+  await request(student,'/api/get-problem-detail?problemId='+encodeURIComponent(display),'GET',undefined,403);
+  const [catalogueLanguages, bound, tags, templates]=await Promise.all([
+    request(reviewer,'/api/languages?pid='+pid+'&all=false'), request(reviewer,'/api/get-problem-languages?pid='+pid),
+    request(reviewer,'/api/get-problem-tags?pid='+pid), request(reviewer,'/api/get-problem-code-template?pid='+pid),
+  ]);
+  assert(bound.length>0 && bound.every(lang=>catalogueLanguages.some(choice=>choice.id===lang.id)));
+  const reviewed={...original,auth:1,title:'Preserved library title',description:'Preserved library statement'};
+  const input={problem:reviewed,languages:bound,tags,codeTemplates:templates,samples:[],isUploadTestCase:false,changeModeCode:false,changeJudgeCaseMode:false};
+  await request(bob,'/api/admin/problem','PUT',input,403);
+  await request(reviewer,'/api/admin/problem','PUT',input);
+  const reopened=await request(reviewer,'/api/admin/problem?pid='+pid);
+  assert.equal(reopened.auth,1);assert.equal(reopened.problemId,display);
+  assert.deepEqual((await request(reviewer,'/api/get-problem-languages?pid='+pid)).map(lang=>lang.id),bound.map(lang=>lang.id));
+  const opened=await request(student,'/api/get-problem-detail?problemId='+encodeURIComponent(display));
+  assert.equal(opened.problem.problemId,display);
+  report.checks.push('The normal editor endpoint publishes a reviewed AtCoder import, keeps all bound language IDs and original task ID, and makes it readable for a student. An unrelated administrator receives a permission error.');
   view=await request(alice,base+'/statements/zh','POST',{problemKey:key,sourceHash:firstHash,content:content('合成中文题面')});assert.equal(view.translationStale,false);
   let published=await request(null,'/api/problems/'+pid+'/statements');assert(published.available);assert.equal(published.translation.content.title,'合成中文题面');
   view=await request(alice,base+'/statements/en','POST',{problemKey:key,sourceHash:firstHash,content:content('Synthetic English B')});assert.notEqual(view.source.contentHash,firstHash);

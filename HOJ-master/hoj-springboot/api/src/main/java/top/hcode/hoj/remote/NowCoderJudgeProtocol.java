@@ -56,7 +56,14 @@ public final class NowCoderJudgeProtocol {
     private String accessToken(Context context){
         RemoteSessionIdentity.require("NOWCODER",context.userId,Jsoup.parse(http.get("/")));
         JsonNode root=read(http.nowcoderAccessToken());
-        if(!root.path("success").isBoolean() || !root.path("success").asBoolean())throw new RemoteSourceFailure(AUTH_REQUIRED);
+        JsonNode code = root.path("code");
+        JsonNode success = root.path("success");
+        if ((code.isMissingNode() && success.isMissingNode()) || (!success.isMissingNode() && !success.isBoolean())) {
+            throw new RemoteSourceFailure(FORMAT_CHANGED);
+        }
+        if ((!code.isMissingNode() && !"0".equals(code.asText())) || (success.isBoolean() && !success.booleanValue())) {
+            throw new RemoteSourceFailure(SUBMIT_AUTH_REFUSED);
+        }
         JsonNode value=root.path("data").path("accessToken");if(!value.isTextual())throw new RemoteSourceFailure(FORMAT_CHANGED);
         String token=value.asText().replaceFirst("(?i)^Bearer\\s+","");
         if(token.isEmpty() || token.length()>4096 || !token.matches("[A-Za-z0-9._~+/-]+=*"))throw new RemoteSourceFailure(FORMAT_CHANGED);return token;

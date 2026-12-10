@@ -13,6 +13,7 @@ class PersonalRemoteSourceTest {
         Map<String,String> pages=new HashMap<>();Map<String,String> posted;int posts;String postedPath;
         FakeTransport(String platform){super(platform,RemoteSession.parse(platform,"ATCODER".equals(platform)?"REVEL_SESSION=synthetic":"JSESSIONID=synthetic"),()->{});}
         @Override public String get(String path){if(!pages.containsKey(path))throw new RemoteSourceFailure(UNAVAILABLE);return pages.get(path);}
+        @Override public String codeforcesStatus(String handle){return get("/api/user.status?handle="+handle+"&from=1&count=50");}
         @Override public Reply postCode(String path,Map<String,String> fields,Runnable barrier){barrier.run();posts++;posted=new LinkedHashMap<>(fields);postedPath=path;return new Reply(200,"synthetic throttle / error, not acceptance");}
     }
     void at(){ref=new RemoteProblemRef("AC-abc001_1","abc001");http=new FakeTransport("ATCODER");source=new PersonalRemoteSource(ref,"tourist",http);}
@@ -33,6 +34,51 @@ class PersonalRemoteSourceTest {
     @Test void codeforcesUsesItsActualFormWithoutRetryingARejectedCodePost(){
         cf();http.pages.put(ref.formPath(),form());source.post(source.form(),"5400",code,()->{});assertEquals(1,http.posts);assertEquals(code,http.posted.get("source"));assertEquals("A",http.posted.get("submittedProblemIndex"));assertEquals("submitSolutionFormSubmitted",http.posted.get("action"));assertTrue(http.postedPath.startsWith("/contest/4/submit?csrf_token="));
     }
+    @Test void codeforcesQueryOnlyActionKeepsTheSubmitPagePath() {
+        cf();
+        http.pages.put(ref.formPath(), form().replace("action='/contest/4/submit'", "action='?csrf_token=synthetic-csrf'"));
+
+        PersonalRemoteSource.Form parsed = source.form();
+        assertEquals(Collections.singletonMap("5400", "C++ 23"), parsed.languages());
+        assertEquals(0, http.posts);
+        source.post(parsed, "5400", code, () -> {});
+        assertEquals("/contest/4/submit?csrf_token=synthetic-csrf", http.postedPath);
+        assertEquals(1, http.posts);
+    }
+
+    @Test void codeforcesRejectsWrongSubmitTargetsAndReportsOnlyTheFormIssue() {
+        cf();
+        for (String action : Arrays.asList("//other.invalid/contest/4/submit", "/contest/5/submit",
+                "?csrf_token=synthetic-csrf#fragment")) {
+            http.pages.put(ref.formPath(), form().replace("action='/contest/4/submit'", "action='" + action + "'"));
+            RemoteSourceFailure failure = assertThrows(RemoteSourceFailure.class, () -> source.form());
+            assertEquals(FORMAT_CHANGED, failure.kind);
+            assertEquals(RemoteSourceFailure.FormIssue.ACTION_MISMATCH, failure.formIssue);
+            assertFalse(failure.getMessage().contains(action));
+        }
+        assertEquals(0, http.posts);
+    }
+
+    @Test void codeforcesSubmitFormUsesTheSameHeaderIdentityWithoutLogout() {
+        cf();
+        String header = "<div id='header'><div class='lang-chooser'><a href='/profile/Tourist'>Tourist</a></div></div>";
+        http.pages.put(ref.formPath(), form().replace(nav(), header));
+        assertEquals(Collections.singletonMap("5400", "C++ 23"), source.form().languages());
+        http.pages.put(ref.formPath(), form().replace(nav(), header.replace("Tourist", "Another")));
+        assertEquals(AUTH_REQUIRED, assertThrows(RemoteSourceFailure.class, () -> source.form()).kind);
+        assertEquals(0, http.posts);
+    }
+
+    @Test void codeforcesSubmitWidgetRequiresVerificationWhilePageWideScriptsDoNot() {
+        cf();
+        String marker = "<div class='cf-turnstile' data-sitekey='synthetic'></div>";
+        http.pages.put(ref.formPath(), form() + marker);
+        assertEquals(Collections.singletonMap("5400", "C++ 23"), source.form().languages());
+        http.pages.put(ref.formPath(), form().replace("</form>", marker + "</form>"));
+        assertEquals(BROWSER_VERIFICATION_REQUIRED, assertThrows(RemoteSourceFailure.class, source::form).kind);
+        assertEquals(0, http.posts);
+    }
+
     @Test void staleLanguageWrongTaskForeignActionAmbiguousListsAndAnonymousFormFailBeforeCodeIo(){
         at();http.pages.put(ref.formPath(),form());PersonalRemoteSource.Form valid=source.form();assertEquals(LANGUAGE_CHANGED,assertThrows(RemoteSourceFailure.class,()->source.post(valid,"5031",code,()->{})).kind);assertEquals(0,http.posts);
         for(String invalid:Arrays.asList(form().replace("value='abc001_1'","value='another_task'"),form().replace("action='/contests/abc001/submit'","action='https://other.invalid/submit'"),form().replace("</select>","</select><select name='data.LanguageId'><option value='1'>other</option></select>"),form().replace(nav(),""))){http.pages.put(ref.formPath(),invalid);assertThrows(RemoteSourceFailure.class,()->source.form());}
@@ -49,6 +95,18 @@ class PersonalRemoteSourceTest {
         cf();long now=System.currentTimeMillis()/1000;List<PersonalRemoteSource.Candidate> rows=source.parseCodeforcesRecent("{\"status\":\"OK\",\"result\":["+cfRow(102,now,"4","A","OK")+","+cfRow(101,now,"4","A","WRONG_ANSWER")+"]}");http.pages.put(ref.submissionPath(102),detail("different code"));http.pages.put(ref.submissionPath(101),detail(code));
         assertEquals(101,source.reconcile(rows,"C++ 23",code,100,now*1000).id);assertNull(source.reconcile(rows,"C++ 23",code,102,now*1000));assertNull(source.reconcile(rows,"old language",code,100,now*1000));assertNull(source.reconcile(rows,"C++ 23",code,100,(now+10)*1000));
         http.pages.put(ref.submissionPath(102),detail(code));assertEquals(AMBIGUOUS_RESULT,assertThrows(RemoteSourceFailure.class,()->source.reconcile(rows,"C++ 23",code,100,now*1000)).kind);
+    }
+    @Test void codeforcesMatchesTheDocumentedGcc13ResultLabelWithoutAcceptingADifferentCompiler() {
+        cf();
+        long now = System.currentTimeMillis() / 1000;
+        String selected = "GNU G++20 13.2 (64 bit, winlibs)";
+        String row = cfRow(101, now, "4", "A", "OK").replace("C++ 23", "C++20 (GCC 13-64)");
+        http.pages.put(ref.submissionPath(101), detail(code));
+        List<PersonalRemoteSource.Candidate> rows = source.parseCodeforcesRecent("{\"status\":\"OK\",\"result\":[" + row + "]}");
+        assertEquals(101, source.reconcile(rows, selected, code, 100, now * 1000).id);
+        List<PersonalRemoteSource.Candidate> different = source.parseCodeforcesRecent(
+                "{\"status\":\"OK\",\"result\":[" + row.replace("GCC 13-64", "GCC 11-64") + "]}");
+        assertNull(source.reconcile(different, selected, code, 100, now * 1000));
     }
     @Test void codeWhitespaceIsSignificantAndSourceIsDecodedWithoutCollapsingIndentation(){
         assertTrue(PersonalRemoteSource.sameCode("  a\r\n\tb\n","  a\n\tb\n"));assertFalse(PersonalRemoteSource.sameCode(" a\n","a\n"));assertFalse(PersonalRemoteSource.sameCode("a","a\n"));

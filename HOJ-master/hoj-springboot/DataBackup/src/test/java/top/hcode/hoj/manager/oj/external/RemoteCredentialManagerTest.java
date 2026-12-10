@@ -61,6 +61,22 @@ class RemoteCredentialManagerTest {
         String stored=jdbc.queryForObject("SELECT credential_ciphertext FROM remote_user_credential WHERE account_id=1",String.class);assertTrue(stored.startsWith("s1:"));assertFalse(stored.contains(password));assertFalse(new ObjectMapper().writeValueAsString(saved).contains(password));assertFalse(saved.containsKey("password"));
         save(1,password,1L);assertNotEquals(stored,jdbc.queryForObject("SELECT credential_ciphertext FROM remote_user_credential WHERE account_id=1",String.class));
     }
+    @Test void nowCoderCookieImportIgnoresBrowserDuplicatesAndIdentifiesInvalidLoginFields() {
+        jdbc.update("INSERT INTO external_account(id,uid,platform,handle,handle_key,verified_identity,last_requested_at,created_at) VALUES(5,'alice','NOWCODER','12345','12345','12345',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        ObjectiveException missing=assertThrows(ObjectiveException.class,()->manager.saveSession(5,"csrf_token=synthetic-csrf",0L,true));
+        assertEquals(400,missing.getStatus());
+        assertTrue(missing.getMessage().contains("缺少登录字段 t"));
+        ObjectiveException conflict=assertThrows(ObjectiveException.class,()->manager.saveSession(5,"t=synthetic-other; t=synthetic-session",0L,true));
+        assertEquals(400,conflict.getStatus());
+        assertTrue(conflict.getMessage().contains("多个 t 字段"));
+        assertFalse(conflict.getMessage().contains("synthetic-"));
+        verify(sessions,never()).verify(anyLong(),anyString(),anyString(),any(RemoteSession.class));
+
+        Map<String,Object> saved=manager.saveSession(5,"Cookie: t=synthetic-session; csrf_token=synthetic-csrf; tracking=one; tracking=two; acw_tc=one; acw_tc=two; NOWCODERUID=synthetic-id",0L,true);
+        assertEquals(true,saved.get("configured"));
+        verify(sessions).verify(eq(5L),eq("NOWCODER"),eq("12345"),any(RemoteSession.class));
+        assertEquals("t=synthetic-session; csrf_token=synthetic-csrf; NOWCODERUID=synthetic-id",manager.sessionForDispatch(5,"alice",1).cookieHeader());
+    }
     @Test void ownerStatusAndVerificationAreCheckedForEveryReadSaveDeleteAndDispatch(){
         assertThrows(ObjectiveException.class,()->manager.settings(2));assertThrows(ObjectiveException.class,()->save(2,"secret",0L));assertThrows(ObjectiveException.class,()->manager.delete(2,0));assertThrows(ObjectiveException.class,()->save(4,"secret",0L));
         save(1,"synthetic",0L);assertThrows(ObjectiveException.class,()->dispatch(1,"bob"));jdbc.update("UPDATE external_account SET verified_identity=NULL WHERE id=1");assertThrows(ObjectiveException.class,()->dispatch(1,"alice"));assertThrows(ObjectiveException.class,()->save(1,"replacement",1L));

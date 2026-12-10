@@ -26,8 +26,7 @@ import java.util.regex.Pattern;
 public class RemoteCaptureManager {
     private static final int MAX_HTML_BYTES = 4 * 1024 * 1024;
     private static final int BATCH_SIZE = 30;
-    private static final Pattern CF_PATH = Pattern.compile(
-            "/(?:problemset/problem/([1-9][0-9]{0,18})/([A-Z][A-Z0-9]{0,15})|contest/([1-9][0-9]{0,18})/problem/([A-Z][A-Z0-9]{0,15}))/?");
+    private static final Pattern CF_ID = Pattern.compile("[1-9][0-9]{0,18}[A-Z][A-Z0-9]{0,15}");
     private static final Pattern ATCODER_PATH = Pattern.compile("/contests/([A-Za-z0-9_-]{1,80})/tasks/([A-Za-z0-9_-]{1,80})/?");
     private static final String RESERVATION = "INSERT INTO remote_capture_queue "
             + "(problem_key, display_id, source_url, uploader, state, lease_token, lease_until) "
@@ -40,17 +39,19 @@ public class RemoteCaptureManager {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final ObjectMapper json;
+    private final CodeforcesDataClient codeforcesData;
     private final CodeforcesStatementClient codeforces;
     private final AtCoderStatementClient atcoder;
     private final RemoteStatementManager statements;
     private final Semaphore uploadSlots = new Semaphore(4);
 
     public RemoteCaptureManager(JdbcTemplate jdbc, PlatformTransactionManager transactions, ObjectMapper json,
-                                CodeforcesStatementClient codeforces, AtCoderStatementClient atcoder,
+                                CodeforcesDataClient codeforcesData, CodeforcesStatementClient codeforces, AtCoderStatementClient atcoder,
                                 RemoteStatementManager statements) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactions);
         this.json = json;
+        this.codeforcesData = codeforcesData;
         this.codeforces = codeforces;
         this.atcoder = atcoder;
         this.statements = statements;
@@ -184,11 +185,18 @@ public class RemoteCaptureManager {
         }
         int imported = 0;
         int skipped = 0;
+        int drafts = 0;
         Map<String, String> failures = new LinkedHashMap<>();
         for (String problemKey : new LinkedHashSet<>(keys)) {
             try {
-                if (tx(() -> approveOne(problemKey))) imported++;
-                else skipped++;
+                boolean publish = !CodeforcesStatementClient.isGym(problemKey)
+                        || codeforcesData.isPublicFinishedGym(CodeforcesStatementClient.contestId(problemKey));
+                if (tx(() -> approveOne(problemKey, publish))) {
+                    imported++;
+                    if (!publish) drafts++;
+                } else {
+                    skipped++;
+                }
             } catch (ObjectiveException error) {
                 failures.put(problemKey, error.getMessage());
             }
@@ -196,17 +204,39 @@ public class RemoteCaptureManager {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("imported", imported);
         result.put("skipped", skipped);
+        result.put("drafts", drafts);
         result.put("failures", failures);
         return result;
     }
 
-    private boolean approveOne(String problemKey) {
+    private boolean approveOne(String problemKey, boolean publish) {
         if (!enabled(true)) throw disabled();
         List<String> content = jdbc.query("SELECT content_json FROM remote_capture_queue "
                         + "WHERE problem_key=? AND state='READY' FOR UPDATE", (rs, row) -> rs.getString(1), problemKey);
         if (content.isEmpty()) return false;
-        boolean imported = statements.publishCapturedOriginal(problemKey, deserialize(content.get(0)));
+        boolean imported = statements.publishCapturedOriginal(problemKey, deserialize(content.get(0)), publish);
         jdbc.update("DELETE FROM remote_capture_queue WHERE problem_key=?", problemKey);
+        return imported;
+    }
+
+    Content queuedStatement(String problemKey) {
+        List<String> rows = jdbc.queryForList("SELECT content_json FROM remote_capture_queue "
+                + "WHERE problem_key=? AND state='READY'", String.class, problemKey);
+        return rows.isEmpty() ? null : deserialize(rows.get(0));
+    }
+
+    boolean trainingCaptureEnabled() {
+        return enabled(false);
+    }
+
+    boolean approveForTraining(String problemKey, Content captured) {
+        if (!enabled(true)) throw disabled();
+        if (captured == null) return approveOne(problemKey, true);
+        // Keep the same queue-to-catalogue lock order as single-problem approval.
+        jdbc.queryForList("SELECT problem_key FROM remote_capture_queue WHERE problem_key=? FOR UPDATE",
+                String.class, problemKey);
+        boolean imported = statements.publishCapturedOriginal(problemKey, captured, true);
+        if (imported) jdbc.update("DELETE FROM remote_capture_queue WHERE problem_key=? AND state='READY'", problemKey);
         return imported;
     }
 
@@ -246,6 +276,7 @@ public class RemoteCaptureManager {
     }
 
     private void checkCatalogue(Source source) {
+        if (CodeforcesStatementClient.isGym(source.key)) return;
         boolean available = source.atcoderContest == null
                 ? exists("SELECT 1 FROM remote_catalog_problem WHERE problem_key=? AND available=1", source.key)
                 : exists("SELECT 1 FROM external_atcoder_problem WHERE problem_key=? AND contest_id=? AND available=1",
@@ -323,14 +354,13 @@ public class RemoteCaptureManager {
                 || page.getRawUserInfo() != null || page.getRawQuery() != null || page.getRawFragment() != null) {
             throw invalidSource();
         }
-        if ("codeforces".equals(platform) && "codeforces.com".equals(page.getHost())) {
-            Matcher match = CF_PATH.matcher(page.getRawPath());
-            if (match.matches()) {
-                String contest = match.group(1) == null ? match.group(3) : match.group(1);
-                String index = match.group(2) == null ? match.group(4) : match.group(2);
-                if ((contest + index).equals(id)) {
-                    String key = "cf:contest:" + contest + ":" + index;
-                    return new Source(key, "CF-" + id, CodeforcesStatementClient.sourceUrl(key), url, null);
+        if ("codeforces".equals(platform) && "codeforces.com".equals(page.getHost())
+                && id != null && CF_ID.matcher(id).matches()) {
+            String key = CodeforcesStatementClient.keyFromPath(page.getRawPath());
+            if (key != null) {
+                String displayId = CodeforcesStatementClient.displayId(key);
+                if (displayId.endsWith("-" + id)) {
+                    return new Source(key, displayId, CodeforcesStatementClient.sourceUrl(key), url, null);
                 }
             }
         }

@@ -12,6 +12,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static top.hcode.hoj.remote.RemoteSourceFailure.Kind.*;
 
 class NowCoderJudgeProtocolTest {
+    private static final String COMPLETE_COOKIE = "t=fake-login; csrf_token=fake-csrf; NOWCODERUID=fake-device; acw_tc=fake-edge";
+    private String expectedHomeCookie = COMPLETE_COOKIE;
+    private String expectedOAuthCookie = "t=fake-login; csrf_token=fake-csrf; NOWCODERUID=fake-device";
+    private String expectedCsrfQuery = "token=fake-csrf";
     HttpServer server;PersonalRemoteTransport http;NowCoderJudgeProtocol protocol;ObjectMapper json=new ObjectMapper();
     NowCoderJudgeProtocol.Context context=new NowCoderJudgeProtocol.Context("12345","1338275","218144","","2","C++");
     String home="<script>\nwindow.isLogin=true;\nwindow.globalInfo={ownerId:'12345'};\n</script>",oauth="{\"success\":true,\"data\":{\"accessToken\":\"Bearer fake-access-token\"}}";
@@ -20,8 +24,15 @@ class NowCoderJudgeProtocolTest {
     @BeforeEach void setup() throws Exception {
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",exchange->{
             requests.incrementAndGet();String path=exchange.getRequestURI().getPath(),body;
-            if("/".equals(path)){assertEquals("t=fake-login; csrf_token=fake-csrf; NOWCODERUID=fake-device; acw_tc=fake-edge",exchange.getRequestHeaders().getFirst("Cookie"));body=home;}
-            else if("/oauth".equals(path)){assertEquals("t=fake-login; csrf_token=fake-csrf; NOWCODERUID=fake-device",exchange.getRequestHeaders().getFirst("Cookie"));assertEquals("https://d.nowcoder.com",exchange.getRequestHeaders().getFirst("Origin"));assertTrue(exchange.getRequestURI().getRawQuery().contains("token=fake-csrf"));exchange.getResponseHeaders().set("Set-Cookie","t=must-not-rotate; Path=/");body=oauth;}
+            if("/".equals(path)){assertEquals(expectedHomeCookie,exchange.getRequestHeaders().getFirst("Cookie"));body=home;}
+            else if ("/oauth".equals(path)) {
+                assertEquals(expectedOAuthCookie, exchange.getRequestHeaders().getFirst("Cookie"));
+                assertEquals("https://ac.nowcoder.com", exchange.getRequestHeaders().getFirst("Origin"));
+                List<String> query = Arrays.asList(exchange.getRequestURI().getRawQuery().split("&"));
+                assertEquals(Arrays.asList(expectedCsrfQuery, "lang=zh-CN", "sceneType=2"), query);
+                exchange.getResponseHeaders().set("Set-Cookie", "t=must-not-rotate; Path=/");
+                body = oauth;
+            }
             else if("/submit".equals(path)){
                 posts.incrementAndGet();assertEquals(1,barriers.get());assertNull(exchange.getRequestHeaders().getFirst("Cookie"));assertNull(exchange.getRequestHeaders().getFirst("Authorization"));assertEquals("POST",exchange.getRequestMethod());assertTrue(exchange.getRequestHeaders().getFirst("Content-Type").startsWith("application/json"));
                 posted=json.readTree(read(exchange.getRequestBody()));if(dropped){exchange.close();return;}if(postStatus==302)exchange.getResponseHeaders().set("Location","http://127.0.0.1:"+server.getAddress().getPort()+"/leak");body=acknowledgement;
@@ -29,8 +40,14 @@ class NowCoderJudgeProtocolTest {
                 assertNull(exchange.getRequestHeaders().getFirst("Cookie"));assertNull(exchange.getRequestHeaders().getFirst("Authorization"));String query=exchange.getRequestURI().getRawQuery();assertTrue(query.contains("id=job-1"));assertTrue(query.contains("token=fake-access-token"));assertFalse(query.contains("content="));assertFalse(query.contains("source="));body=status;
             }else{leaks.incrementAndGet();body="unreachable";}
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders("/submit".equals(path)?postStatus:200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
-        });server.start();URI origin=URI.create("http://127.0.0.1:"+server.getAddress().getPort());
-        http=new PersonalRemoteTransport(origin,RemoteSession.parse("NOWCODER","t=fake-login; csrf_token=fake-csrf; NOWCODERUID=fake-device; acw_tc=fake-edge"),()->{}){
+        });
+        server.start();
+        connect(COMPLETE_COOKIE);
+    }
+    private void connect(String cookieHeader) {
+        if (http != null) http.close();
+        URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        http=new PersonalRemoteTransport(origin,RemoteSession.parse("NOWCODER",cookieHeader),()->{}){
             @Override protected URI nowcoderService(String service){super.nowcoderService(service);return origin.resolve("/"+service);}
         };http.onSessionUpdate(updated->rotations.incrementAndGet());protocol=new NowCoderJudgeProtocol(http);
     }
@@ -51,7 +68,33 @@ class NowCoderJudgeProtocolTest {
     }
     @Test void ownerOrTokenFailureStopsBeforeTheCodeBarrier(){
         home=home.replace("12345","99999");assertEquals(AUTH_REQUIRED,assertThrows(RemoteSourceFailure.class,this::submit).kind);assertEquals(1,requests.get());assertEquals(0,barriers.get());
-        home=home.replace("99999","12345");oauth="{\"success\":false,\"data\":null}";assertEquals(AUTH_REQUIRED,assertThrows(RemoteSourceFailure.class,this::submit).kind);assertEquals(0,posts.get());
+        home=home.replace("99999","12345");oauth="{\"success\":false,\"data\":null}";assertEquals(SUBMIT_AUTH_REFUSED,assertThrows(RemoteSourceFailure.class,this::submit).kind);assertEquals(0,posts.get());
+    }
+    private void useLoginWithoutSubmitCsrfCookie() {
+        expectedHomeCookie = expectedOAuthCookie = "t=fake-login";
+        expectedCsrfQuery = "token=";
+        connect(expectedHomeCookie + "; csrfToken=fake-other-field");
+    }
+    @Test void missingCsrfCookieUsesTheEditorsEmptyValueAndSourceAuthorization() {
+        useLoginWithoutSubmitCsrfCookie();
+        oauth = "{\"code\":0,\"data\":{\"accessToken\":\"Bearer fake-access-token\"}}";
+        NowCoderJudgeProtocol.Acknowledgement result = submit();
+        assertEquals("job-1", result.jobId);
+        assertEquals(3, requests.get());
+        assertEquals(1, barriers.get());
+        assertEquals(1, posts.get());
+        assertEquals("fake-access-token", posted.path("token").asText());
+        assertEquals(0, protocol.status(context, result.jobId).verdict);
+        assertEquals(6, requests.get());
+        assertEquals(1, posts.get());
+    }
+    @Test void sourceErrorCodePreventsCodeIoEvenWithTokenLikeData() {
+        useLoginWithoutSubmitCsrfCookie();
+        oauth = "{\"code\":999,\"success\":true,\"data\":{\"accessToken\":\"fake-access-token\"}}";
+        assertEquals(SUBMIT_AUTH_REFUSED, assertThrows(RemoteSourceFailure.class, this::submit).kind);
+        assertEquals(2, requests.get());
+        assertEquals(0, barriers.get());
+        assertEquals(0, posts.get());
     }
     @Test void tokenShapesAndSourceEnvelopesFailClosedWithoutLeakingTheirContents(){
         oauth=oauth.replace("fake-access-token","fake-private-token\\r\\nInjected");assertEquals(FORMAT_CHANGED,assertThrows(RemoteSourceFailure.class,this::submit).kind);assertEquals(0,posts.get());

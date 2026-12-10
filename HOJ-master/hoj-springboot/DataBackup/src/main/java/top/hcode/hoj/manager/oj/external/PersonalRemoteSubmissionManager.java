@@ -224,6 +224,11 @@ public class PersonalRemoteSubmissionManager {
     }
     public Map<String,Object> reconcile(long id) { AccountProfile actor=actor();store().reconcile(id,actor.getUid());return submitted(id,actor.getUid()); }
     public Map<String,Object> cancel(long id) { AccountProfile actor=actor();store().cancelBeforePost(id,actor.getUid());return submitted(id,actor.getUid()); }
+    public Map<String,Object> closeUnconfirmed(long id) {
+        AccountProfile actor = actor();
+        store().closeUnconfirmed(id, actor.getUid());
+        return submitted(id, actor.getUid());
+    }
     private interface CheckedAction { void run() throws Exception; }
     private void checked(CheckedAction action) {
         try{action.run();}

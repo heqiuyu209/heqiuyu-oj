@@ -132,12 +132,12 @@ public class ProblemEntityServiceImpl extends ServiceImpl<ProblemMapper, Problem
         /**
          *  problem_id唯一性检查
          */
-        String problemId = problem.getProblemId().toUpperCase();
+        String problemId = Boolean.TRUE.equals(problem.getIsRemote()) ? problem.getProblemId() : problem.getProblemId().toUpperCase();
         QueryWrapper<Problem> problemQueryWrapper = new QueryWrapper<>();
         problemQueryWrapper.eq("problem_id", problemId);
         Problem existedProblem = problemMapper.selectOne(problemQueryWrapper);
 
-        problem.setProblemId(problem.getProblemId().toUpperCase());
+        problem.setProblemId(problemId);
         if (problem.getIsGroup() == null) {
             problem.setIsGroup(false);
         }

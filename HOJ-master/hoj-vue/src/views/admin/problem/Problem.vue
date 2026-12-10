@@ -844,6 +844,7 @@
         <el-button
           type="primary"
           :loading="saving"
+          :disabled="mode === 'edit' && (!editLanguagesReady || !problem.id)"
           @click.native="submit()"
           size="small"
         >{{
@@ -878,6 +879,7 @@ export default {
   data() {
     return {
       saving: false,
+      editLanguagesReady: false,
       authoringReady: false,
       rules: {
         title: {
@@ -1081,6 +1083,7 @@ export default {
       this.problem = this.reProblem;
       this.problemTags = []; //指定问题的标签列表
       this.problemLanguages = []; //指定问题的编程语言列表
+      this.editLanguagesReady = false;
       this.problemSamples = [];
       this.problemCodeTemplate = [];
       this.codeTemplate = [];
@@ -1096,6 +1099,7 @@ export default {
           let langConfig = this.allLanguage.find((lang) => {
             return lang.name === item;
           });
+          if (!langConfig) continue;
           let codeTemp;
           let problemCodeTemplate = this.problemCodeTemplate;
           if (problemCodeTemplate) {
@@ -1219,16 +1223,22 @@ export default {
     },
 
     async getProblemCodeTemplateAndLanguage() {
-      const that = this;
-      await api.getProblemCodeTemplate(that.pid).then((res) => {
-        that.problemCodeTemplate = res.data.data;
-      });
-      api.getProblemLanguages(that.pid).then((res) => {
-        let Languages = res.data.data;
-        for (let i = 0; i < Languages.length; i++) {
-          that.problemLanguages.push(Languages[i].name);
-        }
-      });
+      const pid = this.pid;
+      try {
+        const [templates, saved, catalogue] = await Promise.all([
+          api.getProblemCodeTemplate(pid), api.getProblemLanguages(pid), api.getLanguages(pid, false),
+        ]);
+        if (this.pid !== pid || this.mode !== 'edit') return;
+        const languages = new Map(catalogue.data.data.map(lang => [lang.name, lang]));
+        for (const lang of saved.data.data) languages.set(lang.name, lang);
+        this.allLanguage = Array.from(languages.values());
+        this.allSpjLanguage = this.allLanguage.filter(lang => lang.isSpj);
+        this.problemCodeTemplate = templates.data.data;
+        this.problemLanguages = saved.data.data.map(lang => lang.name);
+        this.editLanguagesReady = true;
+      } catch (_) {
+        if (this.pid === pid && this.mode === 'edit') myMessage.error("读取编程语言失败，请重新打开题目后保存。");
+      }
     },
 
     switchMode(mode) {
@@ -1500,7 +1510,7 @@ export default {
       });
     },
     submit() {
-      if (this.saving) return;
+      if (this.saving || this.mode === 'edit' && (!this.editLanguagesReady || !this.problem.id)) return;
       if (!this.problem.problemId) {
         myMessage.error(
           this.$i18n.t("m.Problem_Display_ID") +
@@ -1726,33 +1736,21 @@ export default {
 
       const problemTagList = this.problemTags;
       this.problemCodeTemplate = [];
-      let problemLanguageList = Object.assign([], this.problemLanguages); // 深克隆 防止影响
-      for (let i = 0; i < problemLanguageList.length; i++) {
-        problemLanguageList[i] = { name: problemLanguageList[i] };
-        for (let lang of this.allLanguage) {
-          if (problemLanguageList[i].name == lang.name) {
-            problemLanguageList[i] = lang;
-            if (this.codeTemplate[lang.name].status) {
-              if(this.codeTemplate[lang.name].code == null 
-                || this.codeTemplate[lang.name].code.length == 0){
-                  myMessage.error(
-                    lang.name +
-                      "：" +
-                      this.$i18n.t("m.Code_template_of_the_language_cannot_be_empty")
-                  );
-                  return;
-              }
-              this.problemCodeTemplate.push({
-                id: this.codeTemplate[lang.name].id,
-                pid: this.pid,
-                code: this.codeTemplate[lang.name].code,
-                lid: lang.id,
-                status: this.codeTemplate[lang.name].status,
-              });
-            }
-            break;
-          }
+      const problemLanguageList = [];
+      for (const name of this.problemLanguages) {
+        const lang = this.allLanguage.find(item => item.name === name && item.id != null);
+        if (!lang) {
+          myMessage.error("无法识别编程语言「" + name + "」，请刷新后重新选择。");
+          return;
         }
+        problemLanguageList.push(lang);
+        const template = this.codeTemplate[name];
+        if (!template || !template.status) continue;
+        if (!template.code) {
+          myMessage.error(name + "：" + this.$i18n.t("m.Code_template_of_the_language_cannot_be_empty"));
+          return;
+        }
+        this.problemCodeTemplate.push({ id: template.id, pid: this.pid, code: template.code, lid: lang.id, status: true });
       }
       let problemDto = {}; // 上传给后台的数据
       if (!this.problem.isRemote) {

@@ -11,12 +11,18 @@ import javax.annotation.PreDestroy;
 import java.io.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.*;
 
 /** Anonymous, fixed-host public API. Never requests sources, cookies, private keys or user-provided URLs. */
 @Component
 public class CodeforcesDataClient {
     @Autowired private ObjectMapper json;
+    private static final long GYM_CACHE_MILLIS = TimeUnit.MINUTES.toMillis(15);
+    private long nextGymRefreshAt;
+    private Set<Long> publicFinishedGyms = Collections.emptySet();
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task,"cf-data-deadline"); thread.setDaemon(true); return thread;
     });
@@ -39,9 +45,66 @@ public class CodeforcesDataClient {
         return request("user.status", "handle=" + handle + "&from=1&count=40", false);
     }
 
+    public JsonNode contests() {
+        return request("contest.list", "gym=false", false);
+    }
+
+    synchronized boolean isPublicFinishedGym(long contestId) {
+        if (System.currentTimeMillis() >= nextGymRefreshAt) {
+            try {
+                Set<Long> finished = new HashSet<>();
+                for (JsonNode contest : request("contest.list", "gym=true", false, 8)) {
+                    JsonNode id = contest.path("id");
+                    if (id.isIntegralNumber() && id.canConvertToLong() && id.longValue() > 0
+                            && "FINISHED".equals(contest.path("phase").asText())) {
+                        finished.add(id.longValue());
+                    }
+                }
+                publicFinishedGyms = finished;
+                nextGymRefreshAt = System.currentTimeMillis() + GYM_CACHE_MILLIS;
+            } catch (ObjectiveException unavailable) {
+                publicFinishedGyms = Collections.emptySet();
+                nextGymRefreshAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1);
+            }
+        }
+        return publicFinishedGyms.contains(contestId);
+    }
+
+    public JsonNode contestSubmissions(int contestId, String handle) {
+        if (contestId <= 0 || handle == null || !handle.matches("[A-Za-z0-9_.-]{1,64}")) {
+            throw new ObjectiveException(400, "CF 比赛编号或用户名无效");
+        }
+        return request("contest.status", "contestId=" + contestId + "&handle=" + handle + "&from=1&count=500", false);
+    }
+
+    static String submissionLanguage(JsonNode submission) {
+        JsonNode value = submission.path("programmingLanguage");
+        if (!value.isTextual()) return null;
+        String language = value.textValue().trim();
+        return language.isEmpty() || language.length() > 255 ? null : language;
+    }
+
+    static Integer submissionTimeMs(JsonNode submission) {
+        return submissionMetric(submission.path("timeConsumedMillis"), 1);
+    }
+
+    static Integer submissionMemoryKb(JsonNode submission) {
+        return submissionMetric(submission.path("memoryConsumedBytes"), 1024);
+    }
+
+    private static Integer submissionMetric(JsonNode value, int divisor) {
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) return null;
+        long amount = value.longValue();
+        return amount >= 0 && amount / divisor <= Integer.MAX_VALUE ? (int) (amount / divisor) : null;
+    }
+
     private JsonNode request(String method, String query, boolean catalogue) {
+        return request(method, query, catalogue, catalogue ? 45 : 20);
+    }
+
+    private JsonNode request(String method, String query, boolean catalogue, int timeoutSeconds) {
         HttpGet request = new HttpGet(endpoint(method,query));
-        ScheduledFuture<?> timeout=deadlines.schedule(request::abort,catalogue?45:20,TimeUnit.SECONDS);
+        ScheduledFuture<?> timeout=deadlines.schedule(request::abort,timeoutSeconds,TimeUnit.SECONDS);
         try (CloseableHttpClient client=HttpClients.custom().disableAutomaticRetries().disableRedirectHandling().disableCookieManagement().disableContentCompression()
                 .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setSocketTimeout(12000).build()).build();
              CloseableHttpResponse response=client.execute(request)) {

@@ -38,4 +38,9 @@ public class PersonalRemoteSubmissionController {
     @PostMapping("/submissions/{id}/reconcile") public CommonResult<Map<String,Object>> reconcile(@PathVariable long id){return execute(()->manager.reconcile(id));}
     @RequiresAuthentication
     @PostMapping("/submissions/{id}/cancel") public CommonResult<Map<String,Object>> cancel(@PathVariable long id){return execute(()->manager.cancel(id));}
+    @RequiresAuthentication
+    @PostMapping("/submissions/{id}/close-unconfirmed")
+    public CommonResult<Map<String,Object>> closeUnconfirmed(@PathVariable long id) {
+        return execute(() -> manager.closeUnconfirmed(id));
+    }
 }

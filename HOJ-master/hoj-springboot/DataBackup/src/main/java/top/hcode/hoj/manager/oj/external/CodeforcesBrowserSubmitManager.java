@@ -301,8 +301,10 @@ public class CodeforcesBrowserSubmitManager {
         Map<String, Object> prior = one("SELECT j.submit_id,j.uid,j.code FROM codeforces_sync_projection m JOIN judge j ON j.submit_id=m.submit_id "
                         + "WHERE m.kind='PRACTICE' AND m.scope_id=0 AND m.slot_id=? AND m.external_id=? FOR UPDATE", pid, remoteId);
         long submitId;
-        Integer runtime = metric(row, "timeConsumedMillis", 1);
-        Integer memory = metric(row, "memoryConsumedBytes", 1024);
+        Integer runtime = CodeforcesDataClient.submissionTimeMs(row);
+        Integer memory = CodeforcesDataClient.submissionMemoryKb(row);
+        String language = CodeforcesDataClient.submissionLanguage(row);
+        if (language == null) language = (String) job.get("source_language");
         int length = ((String) job.get("code")).getBytes(StandardCharsets.UTF_8).length;
         if (prior != null) {
             if (!uid.equals(prior.get("uid")) || prior.get("code") != null && !prior.get("code").equals("")
@@ -311,12 +313,12 @@ public class CodeforcesBrowserSubmitManager {
                 return;
             }
             submitId = number(prior.get("submit_id"));
-            jdbc.update("UPDATE judge SET code=?,language=?,status=?,time=?,memory=?,length=? WHERE submit_id=?",
-                    job.get("code"), job.get("source_language"), status, runtime, memory, length, submitId);
+            jdbc.update("UPDATE judge SET code=?,language=?,status=?,time=COALESCE(?,time),memory=COALESCE(?,memory),length=? WHERE submit_id=?",
+                    job.get("code"), language, status, runtime, memory, length, submitId);
         } else {
             Judge judge = new Judge().setPid(pid).setDisplayPid((String) problem.get("problem_id")).setCid(0L).setCpid(0L)
                     .setUid(uid).setUsername((String) account.get("username")).setSubmitTime(time(row.path("creationTimeSeconds").asLong()*1000L))
-                    .setStatus(status).setCode((String) job.get("code")).setLanguage((String) job.get("source_language"))
+                    .setStatus(status).setCode((String) job.get("code")).setLanguage(language)
                     .setTime(runtime).setMemory(memory).setLength(length)
                     .setShare(false).setJudger(CodeforcesSyncManager.JUDGER).setVjudgeSubmitId(remoteId);
             judges.insert(judge);
@@ -398,10 +400,6 @@ public class CodeforcesBrowserSubmitManager {
     private <T> T tx(Supplier<T> work) { return transactions.execute(status -> work.get()); }
     private static Timestamp time(long millis) { return new Timestamp(millis); }
     private static long number(Object value) { return ((Number) value).longValue(); }
-    private static Integer metric(JsonNode result, String name, int divisor) {
-        long value = result.path(name).asLong(-1);
-        return value >= 0 && value / divisor <= Integer.MAX_VALUE ? (int) (value / divisor) : null;
-    }
     private static boolean token(String value) { return value != null && value.matches("[a-f0-9]{64}"); }
     private static String hash(String value) { return RemoteCatalogManager.hash(value); }
     static String hashCode(String code) { return hash(code.replace("\r\n", "\n").replace('\r', '\n').replaceAll("\\n+$", "")); }

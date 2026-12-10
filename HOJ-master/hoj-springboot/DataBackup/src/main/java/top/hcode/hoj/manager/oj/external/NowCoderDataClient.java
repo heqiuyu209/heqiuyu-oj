@@ -50,7 +50,7 @@ public class NowCoderDataClient {
         request.setHeader("User-Agent","HOJ-External-Learning/1.0");request.setHeader("Accept-Language","zh-CN");request.setHeader("Referer","https://ac.nowcoder.com/");
         ScheduledFuture<?> deadline=deadlines.schedule(request::abort,20,TimeUnit.SECONDS);
         try(CloseableHttpClient client=HttpClients.custom().disableAutomaticRetries().disableRedirectHandling().disableCookieManagement()
-                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setSocketTimeout(15000).build()).build();CloseableHttpResponse response=client.execute(request)){
+                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(12000).setSocketTimeout(15000).build()).build();CloseableHttpResponse response=client.execute(request)){
             if(response.getStatusLine().getStatusCode()!=200 || response.getEntity()==null)throw invalid();
             ByteArrayOutputStream output=new ByteArrayOutputStream();
             try(InputStream input=response.getEntity().getContent()){byte[] bytes=new byte[8192];int count;while((count=input.read(bytes))!=-1){if(output.size()+count>2*1024*1024)throw invalid();output.write(bytes,0,count);}}
@@ -134,6 +134,6 @@ public class NowCoderDataClient {
         try{URI value=URI.create("https://ac.nowcoder.com/").resolve(href);if(!"https".equals(value.getScheme()) || value.getRawUserInfo()!=null || value.getPort()!=-1 || value.getFragment()!=null || !("ac.nowcoder.com".equals(value.getHost()) || "www.nowcoder.com".equals(value.getHost())))throw invalid();return value;}catch(IllegalArgumentException e){throw invalid();}
     }
     static String verdict(String value){
-        switch(value){case "答案正确":return "OK";case "答案错误":return "WRONG_ANSWER";case "运行超时":return "TIME_LIMIT_EXCEEDED";case "内存超限":return "MEMORY_LIMIT_EXCEEDED";case "运行错误":return "RUNTIME_ERROR";case "编译错误":return "COMPILATION_ERROR";case "格式错误":return "PRESENTATION_ERROR";case "等待判题":case "正在判题":return "PENDING";default:throw invalid();}
+        switch(value){case "答案正确":return "OK";case "答案错误":return "WRONG_ANSWER";case "运行超时":return "TIME_LIMIT_EXCEEDED";case "内存超限":return "MEMORY_LIMIT_EXCEEDED";case "运行错误":case "段错误":case "输出超限":return "RUNTIME_ERROR";case "编译错误":return "COMPILATION_ERROR";case "格式错误":return "PRESENTATION_ERROR";case "等待判题":case "正在判题":return "PENDING";default:throw new ObjectiveException(502,"牛客公开提交记录出现未识别的判题状态，已有记录已保留");}
     }
 }

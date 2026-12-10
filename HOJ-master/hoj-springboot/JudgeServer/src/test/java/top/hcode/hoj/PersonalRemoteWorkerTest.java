@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class PersonalRemoteWorkerTest {
     PersonalRemoteSource.Candidate sourceResult(String verdict) {
         try (PersonalRemoteTransport http = new PersonalRemoteTransport("CODEFORCES", RemoteSession.parse("CODEFORCES", "JSESSIONID=synthetic"), () -> {}) {
-            @Override public String get(String path) {
+            @Override public String codeforcesStatus(String handle) {
                 return "{\"status\":\"OK\",\"result\":[{\"id\":101,\"creationTimeSeconds\":1800000000,\"author\":{\"members\":[{\"handle\":\"Tourist\"}]},\"problem\":{\"contestId\":4,\"index\":\"A\"},\"programmingLanguage\":\"C++\",\"verdict\":\"" + verdict + "\",\"timeConsumedMillis\":12,\"memoryConsumedBytes\":1024}]}";
             }
         }) { return new PersonalRemoteSource(new RemoteProblemRef("CF-4A", null), "Tourist", http).recent().get(0); }
