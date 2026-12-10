@@ -53,6 +53,19 @@ class SiteRatingManagerTest {
         jdbc.update("UPDATE judge SET status=0 WHERE submit_id=1"); manager.rebuild();
         assertTrue(jdbc.queryForList("SELECT * FROM site_rating_profile").isEmpty());
     }
+    @Test void configuredParametersAndPriorRatedCountsDriveChronologicalReplay() throws Exception {
+        set("initialRating", 1500); set("ratingScale", 500.0); set("learningRate", 0.5);
+        set("newcomerMultiplier", 1.5); set("newcomerContests", 1);
+        contest(1); contest(2);
+        when(ranks.calcACMRank(eq(false),eq(true),any(),isNull(),isNull(),isNull(),eq(false))).thenReturn(Arrays.asList(row("a",1),row("b",2)));
+        manager.rebuild();
+        SiteRatingCalculator.Parameters parameters=new SiteRatingCalculator.Parameters(1500,500,0.5,1.5,1);
+        Map<String,Integer> first=SiteRatingCalculator.contest(Arrays.asList(new SiteRatingCalculator.Player("a",1500,1,0),new SiteRatingCalculator.Player("b",1500,2,0)),parameters);
+        Map<String,Integer> second=SiteRatingCalculator.contest(Arrays.asList(new SiteRatingCalculator.Player("a",1500+first.get("a"),1,1),new SiteRatingCalculator.Player("b",1500+first.get("b"),2,1)),parameters);
+        assertEquals(1500+first.get("a")+second.get("a"),number(profile("a","contest").get("rating")));
+        assertEquals(2,number(profile("a","contest").get("rated_count")));
+        assertEquals(1500,jdbc.queryForObject("SELECT old_rating FROM site_rating_history WHERE uid='a' AND source_key='CONTEST:1'",Integer.class));
+    }
     @Test void tiesSearchAndPaginationPreserveGlobalRank() throws Exception {
         contest(1);when(ranks.calcACMRank(eq(false),eq(true),any(),isNull(),isNull(),isNull(),eq(false))).thenReturn(Arrays.asList(row("a",1),row("b",1)));manager.rebuild();
         Map<String,Object> rank=manager.rank("contest",1,1,"bob");

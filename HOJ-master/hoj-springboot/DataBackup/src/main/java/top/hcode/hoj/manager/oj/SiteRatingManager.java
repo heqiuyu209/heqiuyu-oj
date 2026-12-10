@@ -1,6 +1,7 @@
 package top.hcode.hoj.manager.oj;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,11 @@ public class SiteRatingManager {
     @Autowired private ContestEntityService contests;
     @Autowired private ContestCalculateRankManager ranks;
     @Autowired private MixedContestRankManager mixedRanks;
+    @Value("${site.rating.initial-rating:1400}") private int initialRating = 1400;
+    @Value("${site.rating.scale:400}") private double ratingScale = 400;
+    @Value("${site.rating.learning-rate:0.5}") private double learningRate = 0.5;
+    @Value("${site.rating.newcomer-multiplier:1.0}") private double newcomerMultiplier = 1;
+    @Value("${site.rating.newcomer-contests:5}") private int newcomerContests = 5;
 
     private static final String ACTIVE = "SELECT u.uuid FROM user_info u WHERE u.status=0 AND NOT EXISTS (SELECT 1 FROM user_role ur JOIN role ro ON ro.id=ur.role_id WHERE ur.uid=u.uuid AND ro.role='root')";
 
@@ -31,6 +37,7 @@ public class SiteRatingManager {
 
     @Transactional(rollbackFor = Exception.class)
     public void rebuild() throws Exception {
+        SiteRatingCalculator.Parameters parameters = new SiteRatingCalculator.Parameters(initialRating, ratingScale, learningRate, newcomerMultiplier, newcomerContests);
         // A database row lock serializes jobs on all backend replicas; readers see the previous full snapshot.
         jdbc.queryForObject("SELECT id FROM site_rating_lock WHERE id=1 FOR UPDATE", Integer.class);
         long asOf = now();
@@ -54,12 +61,12 @@ public class SiteRatingManager {
                 double place = (begin + 1 + end) / 2.0;
                 for (int index = begin; index < end; index++) {
                     String uid = (String) standings.get(index).get("uid");
-                    Profile profile = competition.computeIfAbsent(uid, key -> new Profile(SiteRatingCalculator.CONTEST_INITIAL));
-                    players.add(new SiteRatingCalculator.Player(uid, profile.rating, place));
+                    Profile profile = competition.computeIfAbsent(uid, key -> new Profile(parameters.initialRating));
+                    players.add(new SiteRatingCalculator.Player(uid, profile.rating, place, profile.count));
                 }
                 begin = end;
             }
-            Map<String, Integer> deltas = SiteRatingCalculator.contest(players);
+            Map<String, Integer> deltas = SiteRatingCalculator.contest(players, parameters);
             for (SiteRatingCalculator.Player player : players) {
                 Profile profile = competition.get(player.uid);
                 apply(profile, profile.rating + deltas.get(player.uid), player.uid, "contest", "CONTEST:" + cid, contest.getTitle(), contest.getEndTime(), player.place, history);
