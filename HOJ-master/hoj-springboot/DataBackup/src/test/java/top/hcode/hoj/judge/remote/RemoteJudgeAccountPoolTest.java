@@ -122,6 +122,21 @@ class RemoteJudgeAccountPoolTest {
         assertEquals(1, count("CF", "added"));
     }
 
+    @Test
+    void blankPlaceholderPairsAreIgnoredWhileHalfBlankPairStillFails() {
+        SwitchConfig placeholder = new SwitchConfig();
+        placeholder.setCfUsernameList(Arrays.asList(""));
+        placeholder.setCfPasswordList(Arrays.asList(""));
+        pool.validate(placeholder);
+        pool.reconcile(placeholder);
+        assertEquals(0, count("CF", ""));
+
+        SwitchConfig halfBlank = new SwitchConfig();
+        halfBlank.setCfUsernameList(Arrays.asList("user"));
+        halfBlank.setCfPasswordList(Arrays.asList(""));
+        assertThrows(IllegalArgumentException.class, () -> pool.validate(halfBlank));
+    }
+
     private void reconcileTogether(SwitchConfig desired, CountDownLatch ready, CountDownLatch start) {
         ready.countDown();
         try {

@@ -1,7 +1,12 @@
 package top.hcode.learningworker;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
 import com.alibaba.druid.pool.DruidDataSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.ILoggerFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.*;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
@@ -23,9 +28,26 @@ import javax.sql.DataSource;
         AlgorithmCatalog.class,ProblemTagCatalog.class,LearningCandidateVisibility.class})
 public class PlanningWorkerMain {
     public static void start() {
+        configureLogging();
         AnnotationConfigApplicationContext ctx=new AnnotationConfigApplicationContext(PlanningWorkerMain.class);
         ctx.registerShutdownHook();
         ctx.getBean(PlanningWorker.class).start();
+    }
+
+    static void configureLogging() {
+        ILoggerFactory factory = LoggerFactory.getILoggerFactory();
+        if (!(factory instanceof LoggerContext)) {
+            return;
+        }
+        LoggerContext context = (LoggerContext) factory;
+        String configured = System.getenv("HOJ_WORKER_LOG_LEVEL");
+        Level rootLevel = configured == null || configured.trim().isEmpty()
+                ? Level.INFO
+                : Level.toLevel(configured.trim(), Level.INFO);
+        context.getLogger(Logger.ROOT_LOGGER_NAME).setLevel(rootLevel);
+        context.getLogger("org.springframework.data.redis").setLevel(Level.WARN);
+        context.getLogger("org.apache.http.wire").setLevel(Level.OFF);
+        context.getLogger("org.apache.http.headers").setLevel(Level.OFF);
     }
     private String env(String name,String fallback) { return System.getenv().getOrDefault(name,fallback); }
     @Bean public ObjectMapper objectMapper() { return new ObjectMapper(); }

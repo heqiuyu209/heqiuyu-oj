@@ -98,6 +98,9 @@ public class RemoteJudgeAccountPool {
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
             String password = secrets.get(i);
+            if (!StringUtils.hasText(name) && !StringUtils.hasText(password)) {
+                continue;
+            }
             if (!StringUtils.hasText(name) || !StringUtils.hasText(password) || name.length() > 255 || password.length() > 255) {
                 throw new IllegalArgumentException(platform.getName() + " 的评测账号或密码为空或超过长度限制");
             }
