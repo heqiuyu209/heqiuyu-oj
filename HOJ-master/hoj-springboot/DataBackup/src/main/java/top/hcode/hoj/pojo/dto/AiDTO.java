@@ -31,6 +31,7 @@ public final class AiDTO {
         private com.fasterxml.jackson.databind.JsonNode diagramContext;
         private boolean extendDiagram;
         private boolean editorHasCode;
+        private boolean allowSampleRun;
         private EditorSnapshot editorSnapshot;
         private Integer hintLevel;
         private boolean allowModelExcerpts;

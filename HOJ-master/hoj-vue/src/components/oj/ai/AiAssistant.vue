@@ -140,6 +140,20 @@
                       {{ step.label }}<template v-if="step.summary"> · {{ step.summary }}</template>
                     </span>
                   </div>
+                  <details v-if="message.sampleRuns && message.sampleRuns.length" class="ai-sample-runs">
+                    <summary>沙箱试跑结果（{{ message.sampleRuns.length }} 组）</summary>
+                    <div v-for="(run, rIdx) in message.sampleRuns" :key="rIdx" class="ai-sample-run-item">
+                      <div class="ai-sample-run-head">
+                        <strong>{{ run.label || ('样例 ' + (rIdx + 1)) }}</strong>
+                        <span class="ai-sample-verdict" :class="run.matched ? 'is-ok' : 'is-fail'">{{ run.verdict }}</span>
+                        <small v-if="run.timeMs !== null && run.timeMs !== undefined">{{ run.timeMs }} ms / {{ run.memoryKb || 0 }} KB</small>
+                      </div>
+                      <pre v-if="run.input">输入:\n{{ run.input }}</pre>
+                      <pre v-if="run.expectedOutput">预期:\n{{ run.expectedOutput }}</pre>
+                      <pre v-if="run.actualOutput">实际:\n{{ run.actualOutput }}</pre>
+                      <pre v-if="run.stderr" class="ai-sample-stderr">诊断:\n{{ run.stderr }}</pre>
+                    </div>
+                  </details>
                 </template>
               </article>
               <p v-if="pending && !testing" class="ai-pending" role="status">
@@ -195,6 +209,12 @@
                       </el-checkbox>
                       <small>助教会自动检索可见的讲义。</small>
                     </div>
+                    <div v-if="tutoringProblem" class="ai-scope-option">
+                      <el-checkbox v-model="allowSampleRun" :disabled="blocked || pending || !settings.configured">
+                        允许助教在沙箱中试跑当前代码样例
+                      </el-checkbox>
+                      <small>仅针对编程题使用公开样例或小数据验证输出，不消耗正式提交。</small>
+                    </div>
                     <el-checkbox v-if="!knowledgeOnly" v-model="includeProfile" :disabled="blocked || pending">附带我的站内能力画像</el-checkbox>
                     <el-checkbox v-if="includeProfile && !tutoringProblem" v-model="includeExternalProfile" :disabled="blocked || pending">同时附带已验证的外部画像</el-checkbox>
                     <small v-if="includeProfile && settings.configured">创建训练清单时，会向模型发送按所选画像范围筛出的题目标题、分类和难度。</small>
@@ -238,7 +258,7 @@ export default {
     question: '', messages: [], hintLevel: 0, error: '', modelSettingsError: false, pending: false, pendingText: '',
     historyToken: null, lastTodoRunId: null, todoAttempt: null, activeStudyPlan: null,
     diagramTarget: null, activeDiagramRunId: null,
-    knowledgeLookup: false, useKnowledge: false, includeProfile: false, includeExternalProfile: false, includeProblem: false,
+    knowledgeLookup: false, useKnowledge: false, allowSampleRun: true, includeProfile: false, includeExternalProfile: false, includeProblem: false,
     knowledgeDocumentIds: [],
     problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
     saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
@@ -273,6 +293,7 @@ export default {
       if (this.tutoringProblem) return [
         { label: '帮我读题', question: '帮我理解题意' },
         { label: '看看我的代码', question: '看看我的代码，帮我找出问题' },
+        { label: '试跑样例找错', question: '帮我用样例试跑当前代码并找出问题' },
         { label: '我该先学什么', question: '根据这题，我该先学什么？' },
       ];
       return ['帮我理解题意', '提示下一步思路', '分析复杂度'].map(question => ({ label: question, question }));
@@ -687,6 +708,7 @@ export default {
           currentProblem: problem ? problem.reference : undefined,
           turnId: problem ? requestId().slice('obj_'.length) : undefined,
           editorHasCode: problem ? !!(snapshot && snapshot.code.trim()) : undefined,
+          allowSampleRun: problem ? this.allowSampleRun : undefined,
           hintLevel: problem ? this.hintLevel + 1 : undefined,
           allowModelExcerpts: problem ? this.useKnowledge : undefined,
           includeProfile: this.includeProfile,
@@ -811,6 +833,9 @@ export default {
         }
         if (Array.isArray(reply.toolTrace) && reply.toolTrace.length) {
           answer.toolTrace = reply.toolTrace;
+        }
+        if (Array.isArray(reply.sampleRuns) && reply.sampleRuns.length) {
+          answer.sampleRuns = reply.sampleRuns;
         }
         this.messages=[...sent,answer].slice(-14); this.question='';
       } catch (error) {
@@ -964,6 +989,15 @@ export default {
 .ai-code-receipt { display: flex; align-items: baseline; gap: 5px; margin-top: 8px; color: var(--muted); font-size: 12px; }
 .ai-tool-trace { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ai-tool-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 11px; }
+.ai-sample-runs { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 12px; }
+.ai-sample-runs summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.ai-sample-run-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ai-sample-run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.ai-sample-verdict { padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.ai-sample-verdict.is-ok { background: #e6f4ea; color: #137333; }
+.ai-sample-verdict.is-fail { background: #fce8e6; color: #c5221f; }
+.ai-sample-run-item pre { margin: 4px 0 0; padding: 5px 7px; border-radius: 4px; background: var(--surface); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-sample-stderr { color: #c5221f; }
 .ai-pending { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .ai-stop-stream { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .ai-compose {

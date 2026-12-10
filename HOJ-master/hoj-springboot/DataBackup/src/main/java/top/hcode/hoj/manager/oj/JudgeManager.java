@@ -227,6 +227,44 @@ public class JudgeManager {
         return uniqueKey;
     }
 
+    @SuppressWarnings("unchecked")
+    public String submitAiTestJudge(Long pid, String language, String code, String userInput, String expectedOutput)
+            throws StatusFailException, StatusSystemErrorException {
+        Problem problem = pid == null ? null : problemEntityService.getById(pid);
+        if (problem == null) {
+            throw new StatusFailException("当前题目不存在！不支持在线调试！");
+        }
+        if (StringUtils.isEmpty(code) || StringUtils.isEmpty(language)) {
+            throw new StatusFailException("测试代码和语言不能为空");
+        }
+        String uniqueKey = "AI_TEST_JUDGE_" + IdUtil.simpleUUID();
+        int memLimit = problem.getMemoryLimit() == null ? 256 : Math.min(512, problem.getMemoryLimit());
+        int timeLimit = problem.getTimeLimit() == null ? 2000 : Math.min(5000, problem.getTimeLimit());
+        TestJudgeReq testJudgeReq = new TestJudgeReq();
+        testJudgeReq.setMemoryLimit(memLimit)
+                .setTimeLimit(timeLimit)
+                .setStackLimit(problem.getStackLimit())
+                .setCode(code)
+                .setLanguage(language)
+                .setUniqueKey(uniqueKey)
+                .setExpectedOutput(expectedOutput)
+                .setTestCaseInput(userInput == null ? "" : userInput)
+                .setProblemJudgeMode(problem.getJudgeMode())
+                .setIsRemoveEndBlank(Boolean.TRUE.equals(problem.getIsRemoveEndBlank()) || Boolean.TRUE.equals(problem.getIsRemote()))
+                .setIsFileIO(problem.getIsFileIO())
+                .setIoReadFileName(problem.getIoReadFileName())
+                .setIoWriteFileName(problem.getIoWriteFileName());
+        String userExtraFile = problem.getUserExtraFile();
+        if (!StringUtils.isEmpty(userExtraFile)) {
+            testJudgeReq.setExtraFile((HashMap<String, String>) JSONUtil.toBean(userExtraFile, Map.class));
+        }
+        judgeDispatcher.sendTestJudgeTask(testJudgeReq);
+        redisUtils.set(uniqueKey, TestJudgeRes.builder()
+                .status(Constants.Judge.STATUS_PENDING.getStatus())
+                .build(), 120);
+        return uniqueKey;
+    }
+
 
     public TestJudgeVO getTestJudgeResult(String testJudgeKey) throws StatusFailException {
         TestJudgeRes testJudgeRes = (TestJudgeRes) redisUtils.get(testJudgeKey);

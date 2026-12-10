@@ -36,6 +36,7 @@ public class AiAssistantManager {
     @Autowired private AiIntentRouter intentRouter;
     @Autowired private AiTutoringTurns tutoringTurns;
     @Autowired(required = false) private AiAgentTools agentTools;
+    @Autowired(required = false) private AiSampleRunner sampleRunner;
     @Autowired private ObjectMapper json;
     private final Semaphore capacity = new Semaphore(12);
     private static final String INSTRUCTION = "你是 OJ 的编程学习助教，只帮助编程、算法和学习规划。先理解学生当前尝试，以追问和逐步提示帮助独立解题；默认不直接代写完整题解代码。"
@@ -153,6 +154,33 @@ public class AiAssistantManager {
         } finally { if (acquired) access.release(uid, requestId); capacity.release(); }
     }
 
+    private static Map<String, Object> assistantToolCallMessage(String content, List<AiProviderClient.ToolCall> toolCalls) {
+        Map<String, Object> assistantMsg = new LinkedHashMap<>();
+        assistantMsg.put("role", "assistant");
+        assistantMsg.put("content", content == null ? "" : content);
+        List<Map<String, Object>> callsList = new ArrayList<>();
+        for (AiProviderClient.ToolCall call : toolCalls) {
+            Map<String, Object> fn = new LinkedHashMap<>();
+            fn.put("name", call.name);
+            fn.put("arguments", call.arguments == null ? "{}" : call.arguments);
+            Map<String, Object> tc = new LinkedHashMap<>();
+            tc.put("id", call.id);
+            tc.put("type", "function");
+            tc.put("function", fn);
+            callsList.add(tc);
+        }
+        assistantMsg.put("tool_calls", callsList);
+        return assistantMsg;
+    }
+
+    private static Map<String, Object> toolResultMessage(String callId, String content) {
+        Map<String, Object> toolMsg = new LinkedHashMap<>();
+        toolMsg.put("role", "tool");
+        toolMsg.put("tool_call_id", callId);
+        toolMsg.put("content", content);
+        return toolMsg;
+    }
+
     private Map<String, Object> runGeneralOrAgentChat(String uid, AiDTO.Chat dto, List<Map<String, String>> messages,
                                                       AiProblemContextManager.Context context, String baseUrl,
                                                       String model, String modelFingerprint, String key, AiStreamSink stream) {
@@ -185,22 +213,7 @@ public class AiAssistantManager {
                     if (stream != AiStreamSink.NOOP && reply != null) stream.onDelta(reply);
                     break;
                 }
-                Map<String, Object> assistantMsg = new LinkedHashMap<>();
-                assistantMsg.put("role", "assistant");
-                assistantMsg.put("content", turn.content == null ? "" : turn.content);
-                List<Map<String, Object>> callsList = new ArrayList<>();
-                for (AiProviderClient.ToolCall call : turn.toolCalls) {
-                    Map<String, Object> fn = new LinkedHashMap<>();
-                    fn.put("name", call.name);
-                    fn.put("arguments", call.arguments == null ? "{}" : call.arguments);
-                    Map<String, Object> tc = new LinkedHashMap<>();
-                    tc.put("id", call.id);
-                    tc.put("type", "function");
-                    tc.put("function", fn);
-                    callsList.add(tc);
-                }
-                assistantMsg.put("tool_calls", callsList);
-                agentMessages.add(assistantMsg);
+                agentMessages.add(assistantToolCallMessage(turn.content, turn.toolCalls));
                 for (AiProviderClient.ToolCall call : turn.toolCalls) {
                     stream.onStatus(agentTools.statusLabel(call.name));
                     AiAgentTools.Execution exec = agentTools.execute(session, call);
@@ -213,11 +226,7 @@ public class AiAssistantManager {
                         if (!session.trace.isEmpty()) handoffResult.put("toolTrace", session.trace);
                         return handoffResult;
                     }
-                    Map<String, Object> toolMsg = new LinkedHashMap<>();
-                    toolMsg.put("role", "tool");
-                    toolMsg.put("tool_call_id", call.id);
-                    toolMsg.put("content", exec.content);
-                    agentMessages.add(toolMsg);
+                    agentMessages.add(toolResultMessage(call.id, exec.content));
                 }
             }
             if (!unsupported) {
@@ -305,7 +314,7 @@ public class AiAssistantManager {
                 result.put("turnId", id);
                 return result;
             }
-            return generateTutoring(uid, token, deadline, messages, lesson, row, modelFingerprint, stream);
+            return generateTutoring(uid, token, deadline, dto.isAllowSampleRun(), messages, lesson, row, modelFingerprint, stream);
         } finally {
             if (acquired && !awaitingEditor) access.release(uid, id);
         }
@@ -315,7 +324,7 @@ public class AiAssistantManager {
         try {
             byte[] material = json.writeValueAsBytes(Arrays.asList(dto.getCurrentProblem(), dto.getProblemContext(),
                     dto.getMessages(), dto.getModelFingerprint(), dto.getHintLevel(), dto.isIncludeProfile(),
-                    dto.isIncludeExternalProfile(), dto.isAllowModelExcerpts(), dto.isEditorHasCode()));
+                    dto.isIncludeExternalProfile(), dto.isAllowModelExcerpts(), dto.isEditorHasCode(), dto.isAllowSampleRun()));
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(material);
             return Base64.getEncoder().encodeToString(digest);
         } catch (JsonProcessingException | NoSuchAlgorithmException e) {
@@ -323,7 +332,7 @@ public class AiAssistantManager {
         }
     }
 
-    private Map<String, Object> generateTutoring(String uid, String token, long deadline, List<Map<String, String>> messages,
+    private Map<String, Object> generateTutoring(String uid, String token, long deadline, boolean allowSampleRun, List<Map<String, String>> messages,
                                                  AiTutoringManager.Turn lesson, Map<String, Object> row, String fingerprint, AiStreamSink stream) {
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "AI 助教当前繁忙，请稍后再试");
         boolean admitted = false;
@@ -334,18 +343,25 @@ public class AiAssistantManager {
             tutoring.verify(uid, lesson);
             verifyModel(uid, fingerprint);
             access.requireChat(uid);
-            String key = secrets.decrypt(uid, (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
+            String baseUrl = (String) row.get("base_url"), model = (String) row.get("model");
+            String key = secrets.decrypt(uid, baseUrl, model, (String) row.get("key_ciphertext"));
             AiTutoringTurns.checkDeadline(deadline);
             Map<String, Object> result = tutoring.response(lesson);
+            boolean canSample = lesson.groundedQuestions == null && allowSampleRun && sampleRunner != null
+                    && (lesson.intent == AiTutoringIntent.EDITOR || lesson.intent == AiTutoringIntent.SUBMISSION)
+                    && lesson.material.get("code") instanceof String && lesson.context != null && lesson.context.problemId != null;
             try {
-                stream.onStatus("正在生成题目辅导回复...");
-                AiProviderClient.Completion completion = (lesson.groundedQuestions == null && stream != AiStreamSink.NOOP)
-                        ? provider.streamTutor((String) row.get("base_url"), (String) row.get("model"), key, prompt, 1200, deadline, stream::onDelta)
-                        : provider.tutor((String) row.get("base_url"), (String) row.get("model"), key,
-                                prompt, lesson.groundedQuestions == null ? 1200 : 2048, deadline);
-                if (lesson.groundedQuestions == null) result.put("content", completion.content);
-                else result.putAll(KnowledgeAnswer.parse(completion.content, lesson.sourceItems, json, lesson.groundedQuestions));
-                if (!completion.usage.isEmpty()) result.put("usage", completion.usage);
+                if (canSample) {
+                    runTutoringWithSampleTool(uid, deadline, prompt, lesson, baseUrl, model, fingerprint, key, stream, result);
+                } else {
+                    stream.onStatus("正在生成题目辅导回复...");
+                    AiProviderClient.Completion completion = (lesson.groundedQuestions == null && stream != AiStreamSink.NOOP)
+                            ? provider.streamTutor(baseUrl, model, key, prompt, 1200, deadline, stream::onDelta)
+                            : provider.tutor(baseUrl, model, key, prompt, lesson.groundedQuestions == null ? 1200 : 2048, deadline);
+                    if (lesson.groundedQuestions == null) result.put("content", completion.content);
+                    else result.putAll(KnowledgeAnswer.parse(completion.content, lesson.sourceItems, json, lesson.groundedQuestions));
+                    if (!completion.usage.isEmpty()) result.put("usage", completion.usage);
+                }
             } catch (ObjectiveException e) {
                 if (lesson.groundedQuestions == null) throw e;
                 result.put("generationFailed", true);
@@ -355,13 +371,118 @@ public class AiAssistantManager {
             verifyModel(uid, fingerprint);
             tutoring.verify(uid, lesson);
             access.requireChat(uid);
-            result.put("model", row.get("model"));
+            result.put("model", model);
             result.put("modelFingerprint", fingerprint);
             return result;
         } finally {
             if (admitted) tutoringTurns.leave("generation", token);
             capacity.release();
         }
+    }
+
+    private void runTutoringWithSampleTool(String uid, long deadline, List<Map<String, String>> prompt,
+                                           AiTutoringManager.Turn lesson, String baseUrl, String model,
+                                           String fingerprint, String key, AiStreamSink stream, Map<String, Object> result) {
+        List<Map<String, Object>> agentMessages = new ArrayList<>();
+        for (int i = 0; i < prompt.size(); i++) {
+            Map<String, Object> copy = new LinkedHashMap<>(prompt.get(i));
+            if (i == 1) {
+                copy.put("content", String.valueOf(copy.get("content"))
+                        + " 你拥有 run_sample 工具，可在 HOJ 沙箱中用当前代码试跑公开样例或边界小数据（最多 2 次）以验证推断；拿到真实输出后再给出简洁根因定位与下一步提示。");
+            }
+            agentMessages.add(copy);
+        }
+        String code = (String) lesson.material.get("code");
+        String language = (String) lesson.material.get("language");
+        List<com.fasterxml.jackson.databind.node.ObjectNode> tools = Collections.singletonList(AiSampleRunner.toolSchema(json));
+        List<Map<String, Object>> sampleRuns = new ArrayList<>();
+        List<Map<String, String>> toolTrace = new ArrayList<>();
+        String content = null;
+        boolean unsupported = false;
+        int runsUsed = 0;
+        for (int round = 0; round < 2; round++) {
+            stream.onStatus(round == 0 ? "正在检查代码并决定是否沙箱试跑..." : "正在整合沙箱试跑结果...");
+            AiProviderClient.AgentTurn turn = provider.agentStep(baseUrl, model, key, agentMessages, tools, 1200, deadline);
+            AiTutoringTurns.checkDeadline(deadline);
+            verifyModel(uid, fingerprint);
+            tutoring.verify(uid, lesson);
+            access.requireChat(uid);
+            if (turn.toolsUnsupported) {
+                unsupported = true;
+                break;
+            }
+            if (turn.toolCalls.isEmpty()) {
+                content = turn.content;
+                if (stream != AiStreamSink.NOOP && content != null) stream.onDelta(content);
+                break;
+            }
+            agentMessages.add(assistantToolCallMessage(turn.content, turn.toolCalls));
+            for (AiProviderClient.ToolCall call : turn.toolCalls) {
+                if (!"run_sample".equals(call.name) || runsUsed >= 2) {
+                    String skip = encodeSafe(Collections.singletonMap("error", runsUsed >= 2 ? "本轮已达到最多 2 次试跑上限" : "不支持的工具"));
+                    agentMessages.add(toolResultMessage(call.id, skip));
+                    continue;
+                }
+                runsUsed++;
+                String label = "样例 " + runsUsed, input = "", expected = null;
+                try {
+                    JsonNode args = json.readTree(call.arguments == null ? "{}" : call.arguments);
+                    if (args.path("label").isTextual() && !args.path("label").asText().trim().isEmpty()) {
+                        label = args.path("label").asText().trim();
+                    }
+                    if (args.path("input").isTextual()) input = args.path("input").asText();
+                    if (args.path("expectedOutput").isTextual()) expected = args.path("expectedOutput").asText();
+                } catch (Exception ignored) { }
+                stream.onStatus("正在沙箱试跑：" + label + "...");
+                String toolPayload;
+                try {
+                    Map<String, Object> runResult = sampleRunner.run(uid, lesson.context.problemId, language, code, input, expected, label, deadline);
+                    sampleRuns.add(runResult);
+                    Map<String, String> trace = new LinkedHashMap<>();
+                    trace.put("tool", "run_sample");
+                    trace.put("label", "沙箱试跑 " + runResult.get("label"));
+                    trace.put("summary", String.valueOf(runResult.get("verdict")));
+                    toolTrace.add(trace);
+                    toolPayload = encodeSafe(runResult);
+                } catch (ObjectiveException e) {
+                    if (e.getStatus() == 401 || e.getStatus() == 403) throw e;
+                    Map<String, String> trace = new LinkedHashMap<>();
+                    trace.put("tool", "run_sample");
+                    trace.put("label", "沙箱试跑跳过");
+                    trace.put("summary", e.getMessage());
+                    toolTrace.add(trace);
+                    toolPayload = encodeSafe(Collections.singletonMap("error", e.getMessage()));
+                }
+                AiTutoringTurns.checkDeadline(deadline);
+                verifyModel(uid, fingerprint);
+                tutoring.verify(uid, lesson);
+                access.requireChat(uid);
+                agentMessages.add(toolResultMessage(call.id, toolPayload));
+            }
+        }
+        if (unsupported) {
+            stream.onStatus("正在生成题目辅导回复...");
+            AiProviderClient.Completion completion = stream == AiStreamSink.NOOP
+                    ? provider.tutor(baseUrl, model, key, prompt, 1200, deadline)
+                    : provider.streamTutor(baseUrl, model, key, prompt, 1200, deadline, stream::onDelta);
+            result.put("content", completion.content);
+            if (!completion.usage.isEmpty()) result.put("usage", completion.usage);
+            return;
+        }
+        if (content == null) {
+            stream.onStatus("正在结合试跑结果生成诊断...");
+            content = stream == AiStreamSink.NOOP
+                    ? provider.agentStep(baseUrl, model, key, agentMessages, Collections.emptyList(), 1200, deadline).content
+                    : provider.streamTutorMessages(baseUrl, model, key, agentMessages, 1200, deadline, stream::onDelta).content;
+        }
+        result.put("content", content);
+        if (!sampleRuns.isEmpty()) result.put("sampleRuns", sampleRuns);
+        if (!toolTrace.isEmpty()) result.put("toolTrace", toolTrace);
+    }
+
+    private String encodeSafe(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (Exception e) { return "{}"; }
     }
 
     private List<Map<String, String>> tutoringMessages(List<Map<String, String>> messages, AiTutoringManager.Turn turn) {
