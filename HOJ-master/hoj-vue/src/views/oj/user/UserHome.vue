@@ -46,6 +46,10 @@
             </el-tag>
           </span>
         </p>
+        <!-- 算法方向称号：仅在该用户有过 AC 后由后端返回数据，无 AC 时为 null 不渲染 -->
+        <p v-if="algorithmTitle">
+          <span class="algo-title-tag">{{ algorithmTitle }}</span>
+        </p>
         <p v-if="profile.nickname">
           <span>
             <el-tag
@@ -239,6 +243,7 @@ export default {
       loading:false,
       profileRequest: 0,
       PROBLEM_LEVEL: {},
+      algorithmTitle: '',
     };
   },
   created(){
@@ -294,6 +299,10 @@ export default {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
         this.profile = res.data.data;
+        // 算法称号：仅当该用户有 AC 记录时后端才返回数据
+        api.getUserAlgorithmTitle(this.profile.uid).then((res2) => {
+          this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
+        }).catch(() => {});
         this.$nextTick((_) => {
           addCodeBtn();
         });
@@ -407,6 +416,17 @@ export default {
 .default-info {
   font-size: 13px;
   padding-right: 5px;
+}
+/* 算法方向称号：靛紫→青绿渐变胶囊，跟随 OJ 主题变量 */
+.algo-title-tag {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(105deg, #6366f1, #06b6d4);
+  box-shadow: 0 0 8px rgba(99, 102, 241, .35);
 }
 .data-number {
   font-size: 20px;

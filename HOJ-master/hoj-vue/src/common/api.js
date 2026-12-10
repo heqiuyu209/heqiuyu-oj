@@ -1359,6 +1359,12 @@ const adminApi = {
   admin_getDashboardInfo() {
     return ajax('/api/admin/dashboard/get-dashboard-info', 'get')
   },
+  admin_getDataScreenInfo() {
+    return ajax('/api/admin/data-screen/get-data-screen-info', 'get')
+  },
+  getUserAlgorithmTitle(uid) {
+    return ajax(`/api/user-title/users/${uid}/display-title`, 'get')
+  },
   getSessions(data) {
     return ajax('/api/admin/dashboard/get-sessions', 'post', {
       data

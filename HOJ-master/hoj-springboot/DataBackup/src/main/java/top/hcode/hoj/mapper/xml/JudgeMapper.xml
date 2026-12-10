@@ -204,4 +204,81 @@
         where ju.submit_id is not null
         order by ju.submit_id DESC
     </select>
+
+    <!-- 数据大屏：近 N 天每日提交/AC 趋势（仅练习提交，cid=0 且非团队） -->
+    <select id="getDataScreenDailyTrend" resultType="java.util.HashMap">
+        SELECT DATE_FORMAT(submit_time, '%m-%d') AS date,
+        COUNT(*) AS total,
+        COUNT(IF(status=0,1,NULL)) AS ac
+        FROM judge
+        WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
+        AND submit_time >= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+        GROUP BY date
+        ORDER BY date
+    </select>
+
+    <!-- 数据大屏：近 24 小时每小时提交/AC 趋势 -->
+    <select id="getDataScreenHourlyTrend" resultType="java.util.HashMap">
+        SELECT DATE_FORMAT(submit_time, '%H') AS hour,
+        COUNT(*) AS total,
+        COUNT(IF(status=0,1,NULL)) AS ac
+        FROM judge
+        WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
+        AND submit_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+        GROUP BY hour
+        ORDER BY hour
+    </select>
+
+    <!-- 数据大屏：题目提交/AC 排行 -->
+    <select id="getDataScreenProblemRank" resultType="top.hcode.hoj.pojo.vo.DataScreenProblemVO">
+        SELECT p.id AS pid, p.problem_id AS displayPid, p.title,
+        COUNT(IF(j.status=0,1,NULL)) AS acCount,
+        COUNT(j.submit_id) AS submitCount
+        FROM problem p
+        LEFT JOIN judge j ON j.pid = p.id AND j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4
+        WHERE p.auth = 1
+        GROUP BY p.id, p.problem_id, p.title
+        HAVING submitCount > 0
+        ORDER BY acCount DESC, submitCount DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 数据大屏：成员做题排行 -->
+    <select id="getDataScreenUserRank" resultType="top.hcode.hoj.pojo.vo.DataScreenUserRankVO">
+        SELECT j.uid, u.username, u.nickname, u.school, u.avatar,
+        COUNT(IF(j.status=0,1,NULL)) AS acCount,
+        COUNT(j.submit_id) AS submitCount
+        FROM judge j
+        LEFT JOIN user_info u ON u.uuid = j.uid
+        WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4
+        GROUP BY j.uid, u.username, u.nickname, u.school, u.avatar
+        HAVING submitCount > 0
+        ORDER BY acCount DESC, submitCount ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 数据大屏：最新提交列表 -->
+    <select id="getDataScreenRecentSubmissions" resultType="top.hcode.hoj.pojo.vo.DataScreenSubmissionVO">
+        SELECT j.submit_id AS submitId, j.uid, j.username, u.nickname, u.school, u.avatar,
+        j.display_pid AS displayPid, j.status, j.time, j.memory, j.language, j.submit_time AS submitTime
+        FROM judge j
+        LEFT JOIN user_info u ON u.uuid = j.uid
+        WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4
+        ORDER BY j.submit_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 数据大屏：总览统计 -->
+    <select id="getDataScreenOverview" resultType="java.util.HashMap">
+        SELECT
+        COUNT(*) AS totalSubmit,
+        COUNT(IF(status=0,1,NULL)) AS totalAc,
+        COUNT(IF(DATE(submit_time)=CURDATE(),1,NULL)) AS todaySubmit,
+        COUNT(IF(status=0 AND DATE(submit_time)=CURDATE(),1,NULL)) AS todayAc,
+        COUNT(DISTINCT uid) AS activeUser,
+        COUNT(DISTINCT IF(status=0,uid,NULL)) AS activeAcUser,
+        ROUND(COUNT(IF(status=0,1,NULL))*100.0/COUNT(*), 1) AS acRate
+        FROM judge
+        WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
+    </select>
 </mapper>
