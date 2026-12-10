@@ -1,6 +1,10 @@
 # Local development overlay. Keep compose.yaml for production image builds.
 # Requires Docker Compose 2.24.4+ for !override.
 services:
+  hoj-backend:
+    environment:
+      HOJ_AI_INTENT_URL: ${HOJ_AI_INTENT_URL:-http://host.docker.internal:11434}
+      HOJ_AI_INTENT_MODEL: ${HOJ_AI_INTENT_MODEL:-qwen2.5:1.5b}
   hoj-frontend:
     image: node:22-bookworm-slim
     build: !reset null

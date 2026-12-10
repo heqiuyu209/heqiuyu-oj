@@ -2,7 +2,9 @@
 
 目标：在真实的本地 HOJ 数据和接口上修改 UI，保存前端代码即可看到变化。入口为 **http://localhost:8080/home**。
 
-开发入口使用 `compose.yaml` + `compose.dev.yaml`，并从已有本地容器识别、保留已启用的 RAG / 视频 / 重排 / 上下文覆盖文件。原 `compose.yaml` 仍负责生产镜像构建；开发配置只覆盖前端服务，MySQL、Redis、Nacos、业务后端与判题服务继续使用原有本地环境。
+开发入口使用 `compose.yaml` + `compose.dev.yaml`，并从已有本地容器识别、保留已启用的 RAG / 视频 / 重排 / 上下文覆盖文件。原 `compose.yaml` 仍负责生产镜像构建。开发配置启用前端热更新，并让题目助教连接宿主机上的意图模型。
+
+云上办赛或开放题目助教时，见 [云服务器部署方案](#云服务器部署方案)。
 
 采集、校对和批量入库 Codeforces 题面，见 [CPOS 题面导入教程](#cpos-批量导入-codeforces-题面)。
 
@@ -66,6 +68,16 @@ powershell -ExecutionPolicy Bypass -File .\HOJ-master\hoj-deploy\dev.ps1 up
 这里显示的是原数据库中的真实本地数据，空列表保留空态。按用户要求保留的蓝桥杯风格演示题、套卷与混合比赛，以及客观题、混合卷和站内 Rating 的实现与验证状态，统一见 [任务记录](../docs/docs/ai/TODO.md)。真实集成检查会创建随机临时账号并清理自己的数据，不重置原账号密码；AI 助教与知识库的实际实现和验收边界见上述任务记录。已有数据库需先执行相应 [增量迁移](../sqlAndsetting/README.md)，再更新后端镜像。
 
 ## 节省内存的镜像更新
+
+### AI 助教学习操作 Worker
+
+学生在助教对话中明确要求安排学习、调整番茄钟或创建训练清单时，`hoj-planning-worker` 用学生配置的模型处理本轮指令。后端写入账户待办或训练清单，番茄钟由当前浏览器执行。Worker 和业务后端共用镜像。应用待办增量迁移后，在相同 Compose 项目中一并重建 `hoj-backend` 和 `hoj-planning-worker`。Worker 默认有 4 个模型请求线程和 320 MiB 容器内存上限，挂载的 AI 密钥目录为只读。
+
+### 题目助教的意图模型
+
+本地后端默认连接 Docker 容器可达的 `http://host.docker.internal:11434`。启动宿主机上的 Ollama，执行 `ollama pull qwen2.5:1.5b`。已有后端容器需要应用 `compose.dev.yaml` 新环境变量后重新创建一次。部署到其他环境时，由运维通过 `HOJ_AI_INTENT_URL` 指定站内 Ollama 地址，通过 `HOJ_AI_INTENT_MODEL` 选择已下载的模型。可用 `HOJ_AI_INTENT_CONCURRENT` 和 `HOJ_AI_TUTORING_CONCURRENT` 调整两阶段的全站并发，默认分别为 2 和 12。题目助教先调用这个站内模型判断意图，回答模型仍由学生在助教设置里配置。
+
+### Java 和 RAG 镜像
 
 修改 Java 后端、判题或已验收的 RAG 源码后，用统一入口更新。前端开发模式保存 Vue/CSS/JS 即可热更新，无需构建镜像。
 
@@ -205,3 +217,61 @@ npm run test:dev -- --hmr
 3. Chrome 或 Edge 加载 HOJCom 浏览器扩展。已有解压扩展可在扩展管理页重新加载。登录目标 HOJ，在「我的设置 → 浏览器题面采集」生成并复制完整密钥。打开扩展右上角的「设置」，将密钥粘贴到「连接 HOJ」，扩展会识别站点并显示连接状态。语言和本地采集文件夹也在同一个设置页。
 4. 打开公开的 Codeforces 题面或带英文原文的 AtCoder 题面。HOJ 通过源站目录确认题号，并按 `CF-4A` 或 `AC-abc086_a` 检查题库。同题只接受一份待导入原文与样例。
 5. 管理员在「浏览器采集队列」预览并导入，一批最多 30 题。通过的题以原文在题库开放。密钥支持在账号设置里更换和撤销。
+
+### 将 Codeforces 整场导入训练
+
+1. 在 Edge 或 Chrome 的扩展管理中重新加载本地 HOJCom，确认版本为 0.17.11 或更新，并刷新 HOJ 的训练管理页。
+2. 在「导入 CF 整场」输入比赛编号，点「读取题单」。缺少题面时选择训练分类，再点「采集并创建草稿」。
+3. 如果 CF 题面没有正常显示，在同一个浏览器窗口打开「CF 整场题面」，按源站页面提示操作。正文出现后保留该页面，回 HOJ 再点采集。也可以用「导入整场 HTML」读取保存的整场网页。
+
+## 使用 HOJCom 提交 Codeforces 练习
+
+1. 已有 HOJ 数据库先依次执行 [codeforces-sync.sql](../sqlAndsetting/codeforces-sync.sql) 和 [codeforces-browser-submit.sql](../sqlAndsetting/codeforces-browser-submit.sql)，再更新后端和前端。新库通过 `hoj.sql` 建表。从早期同步版本升级也需要重跑 `codeforces-sync.sql`，该脚本会补齐提交语言、运行时间和内存字段，旧记录在同步到对应提交后补全。
+2. 更新并重新加载 HOJCom，在扩展设置里确认连接的是当前 HOJ。云端 HTTPS 站点需要在同一页点击「启用 Codeforces 提交」，允许访问该站点后刷新 HOJ。
+3. 在 HOJ 的「跨平台账号关联」验证个人 Codeforces 账号。在同一浏览器登录相同的 Codeforces 账号。
+4. 打开 HOJ 的公开 CF 练习题，在编辑器选 C++17、C++20 或 C++23，写好代码后点击「通过 HOJCom 提交」。扩展会在后台打开 Codeforces 标签页并提交。可以留在 HOJ 题页查看状态，结果确认后会出现在「我的提交」。
+5. 如果扩展尚未领取任务，点击「重新连接 HOJCom」可以继续交接同一条任务。若提示「提交待核对」，按题页链接检查 Codeforces 的提交历史。手动在 Codeforces 提交后，也可以回到 HOJ 点击「同步 CF 记录」。
+
+## 云服务器部署方案
+
+比赛版和学习版共用 HOJ 代码、发布镜像和数据库迁移。运行 `docker compose -f compose.yaml config --services` 已确认基础配置包含下表的六个服务。生产覆盖文件和站点功能开关待实现，正式上线前需要在空云主机上验证整栈。
+
+| 模式 | 服务 | 模型权重 |
+| --- | --- | --- |
+| 比赛版（普通 OJ） | 前端、后端、JudgeServer、MySQL、Redis、Nacos | 无 |
+| 学习版 | 基础服务加 RAG 和 Ollama | BGE-M3 和 `qwen2.5:1.5b`。讲义重排、视频转写按需开启 |
+
+### 公共云端配置
+
+1. 在 Linux 云服务器安装 Docker Engine 和 Compose，使用带版本号的前端、后端和判题镜像。计划新增 `compose.cloud.yaml`，统一配置发布镜像、持久卷、凭据和常驻服务的重启策略。数据库按发布版本初始化或执行对应的增量迁移，再确认 Nacos 应用配置及判题机注册。 [数据库初始化与升级](../sqlAndsetting/README.md) [Compose 生产配置](https://docs.docker.com/compose/how-tos/production/)
+2. 域名解析到入口反代，由 80 和 443 提供网站入口及 HTTPS。后端、MySQL、Redis、Nacos 和模型服务通过内部网络访问。云上凭据由部署环境注入，初始化时替换开发配置中的默认凭据。
+3. 当前基础 Compose 的 JudgeServer 使用 `privileged: true`。正式对公网办赛时，建议部署独立判题主机，通过私网接入，再检查注册地址、测试数据同步以及实际判题结果。 [基础 Compose](../compose.yaml) [Docker 特权容器说明](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
+
+### 比赛版
+
+仅加载基础 Compose 和公共云端覆盖文件。计划由 `.env.contest` 经覆盖文件向后端传入 `HOJ_AI_ENABLED=false` 和 `HOJ_KNOWLEDGE_ENABLED=false`。后端按开关拒绝 AI 与知识库接口并停用相关后台任务，前端据此隐藏入口。当前基础 Compose 可省去模型容器，应用入口和接口仍需上述开关控制。
+
+验收时用普通选手账号走一遍登录、报名、提交、判题和榜单，验证样例 AC、WA、TLE，并检查助教和知识库入口及直接请求对应 API 时的返回。
+
+### 学习版
+
+在公共配置上继续加载现有 [RAG 覆盖文件](../compose.rag.yaml) 和计划新增的 `compose.cloud-ai.yaml`，启用助教及知识库。
+
+- 用 `HOJ_RAG_MODEL_DIR` 指定云主机上的 BGE-M3 完整目录，模型只读挂载到 RAG 容器。迁移已索引的讲义时，同步迁移 HOJ 文档记录、原件和 RAG 的 `/data`，以便保留匹配的文档版本与索引。
+- 在学习版的 Compose 网络里增设 `hoj-ollama`，为容器内的 `/root/.ollama` 挂载持久卷。拉取并预热 `qwen2.5:1.5b`，设置后端环境变量 `HOJ_AI_INTENT_URL=http://hoj-ollama:11434` 和 `HOJ_AI_INTENT_MODEL=qwen2.5:1.5b`。Ollama 端口留在容器网络，生成回答时沿用用户配置的 API。 [Ollama Docker 部署](https://docs.ollama.com/docker)
+- 需要复现本机的重排和上下文投影时，按顺序加入 [重排配置](../compose.rag-rerank.yaml) 和 [上下文配置](../compose.rag-context.yaml)，挂载固定版本的 MiniLM 目录和 ONNX 文件。开放视频转写时另加 [视频配置](../compose.video.yaml) 和 Whisper 权重。上线前用一条代码诊断和一条能命中讲义的问题验证完整链路。
+
+待云端覆盖文件和功能开关补齐后，从包含 `compose.yaml` 的应用目录启动。下例用于独立部署两个站点。
+
+```bash
+# 比赛版
+docker compose -p hoj-contest --env-file .env.contest \
+  -f compose.yaml -f compose.cloud.yaml up -d
+
+# 学习版
+docker compose -p hoj-learning --env-file .env.learning \
+  -f compose.yaml -f compose.cloud.yaml -f compose.rag.yaml \
+  -f compose.cloud-ai.yaml up -d
+```
+
+两套站点同时运行时，各自使用项目名、域名和入口端口。同一站临时切为比赛版时，沿用原项目名和数据卷。先切换应用开关并验证接口关闭，再停止 RAG 和 Ollama。

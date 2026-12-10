@@ -29,9 +29,13 @@ Inside `HOJ-master/hoj-vue`, run `npm ci`, then `npm run serve` or `npm run buil
 
 Match surrounding code: four-space Java indentation, two-space Vue/JavaScript indentation. Use PascalCase classes/components, camelCase methods/variables, and existing `Controller`, `Service`, `Manager`, and `Mapper` suffixes. Preserve Java 8 compatibility. No frontend lint/format script is configured; avoid unrelated reformatting.
 
+Host JDK checks may override Lombok for compiler compatibility; production still uses the parent POM's version. Use annotations supported by that version (for example `@ToString(of = {...})`), and verify changed Java code with the Java 8 image build. A host test pass does not prove production compiler compatibility.
+
 ## Testing Guidelines
 
 Existing tests use Spring Boot Test and JUnit Jupiter. Name tests `*Test.java` or `*Tests.java`. The parent Surefire configuration explicitly skips tests: enable execution in an approved configuration change and verify executed test counts. Packaging success is not test coverage.
+
+Validate new row-lock or lease behavior against local MySQL under its configured isolation level; H2 alone does not establish equivalent locking or current-read behavior.
 
 No coverage threshold or frontend test script is configured. Add focused regression tests; inspect integration tests before running against databases or external judges. Verify judging changes with known AC/WA/TLE submissions.
 
@@ -42,3 +46,5 @@ History uses `docs:` and `chore:` prefixes; follow `type: concise description`. 
 ## Security & Agent Collaboration
 
 Teach first; modify business code/configuration only with explicit authorization. Use separate worktrees for parallel contributors. Coordinate shared contracts and Compose edits. Never commit real credentials, delete persistent volumes casually, or expose model keys to browsers. Enforce contest AI restrictions server-side. The root ignore rule `docs` excludes new documentation there; check tracking before committing.
+
+Put Shiro authentication, role, and permission annotations on each protected controller method. Class annotations alone failed the repository's actual-advisor proxy tests; verify protected routes with Shiro authorization tests.
