@@ -21,6 +21,7 @@ public class PlanningController {
     @Autowired private LearningSchedule schedules;
     @Autowired private LearningAccountTasks tasks;
     @Autowired private PlanningExplanation explanations;
+    @Autowired private LearningReview reviews;
     @Autowired private PlanningPreferences preferences;
     @Autowired private AiAccessGuard access;
     private String uid() { return ShiroUtils.getProfile().getUid(); }
@@ -69,6 +70,10 @@ public class PlanningController {
     @PostMapping("/learning/account-tasks/import") @RequiresAuthentication @RequiresPermissions("submit")
     public ResponseEntity<CommonResult<Map<String,Object>>> importTodos(@RequestBody List<LearningAccountTasks.LegacyTodo> items) { return execute(()->tasks.importTodos(uid(),items)); }
 
+    @GetMapping("/learning/reviews/{kind}/{id}") @RequiresAuthentication @RequiresPermissions("submit")
+    public ResponseEntity<CommonResult<Map<String,Object>>> review(@PathVariable String kind,@PathVariable String id) { return execute(()->reviews.view(uid(),kind,id)); }
+    @PostMapping("/learning/reviews/{kind}/{id}/explain") @RequiresAuthentication @RequiresPermissions("submit")
+    public ResponseEntity<CommonResult<Map<String,Object>>> explainReview(@PathVariable String kind,@PathVariable String id,@RequestBody LearningReview.Consent consent) { return execute(()->reviews.explain(uid(),kind,id,consent)); }
 
     @PutMapping("/learning/schedules/preference") @RequiresAuthentication @RequiresPermissions("submit")
     public ResponseEntity<CommonResult<Map<String,Object>>> savePreference(@RequestBody PlanningPreferences.Input input) {

@@ -39,7 +39,7 @@
               ></el-button>
             </el-tooltip>
           </span>
-          <span v-if="isAuthenticated && !submitDisabled">
+          <span v-if="isAuthenticated && !submitDisabled && showPassedCode">
             <el-tooltip
               :content="$t('m.Get_Recently_Passed_Code')"
               placement="top"
@@ -586,6 +586,10 @@ export default {
     isAuthenticated: {
       type: Boolean,
       default: false,
+    },
+    showPassedCode: {
+      type: Boolean,
+      default: true,
     },
     isRemoteJudge: {
       type: Boolean,

@@ -4,6 +4,8 @@ const panel = '.workspace-card-body[data-panel=learning]';
 const app = "document.getElementById('app').__vue__";
 const candidateTitle = '画像推荐：前缀和练习';
 const otherTitle = '新账号的训练推荐';
+const accountTasks = new Map();
+let taskSequence = 0;
 
 function fixture(request) {
   const path = new URL(request.url).pathname;
@@ -29,6 +31,31 @@ function fixture(request) {
   }
   if (path === '/api/learning/training-plans') {
     return request.method === 'POST' ? { id: 1, state: 'ACTIVE' } : { items: [], total: 0 };
+  }
+  if (path.startsWith('/api/learning/account-tasks')) {
+    const actor = Object.entries(request.headers || {}).find(([key]) => key.toLowerCase() === 'authorization')?.[1];
+    if (!accountTasks.has(actor)) accountTasks.set(actor, []);
+    const items = accountTasks.get(actor);
+    const add = ({ title, completed }) => {
+      const item = { id: String(++taskSequence), title, kind: 'TODO', status: completed ? 'DONE' : 'OPEN', revision: 1, minutes: 0 };
+      items.unshift(item);
+      return item;
+    };
+    if (path.endsWith('/import')) {
+      const legacy = JSON.parse(request.postData);
+      legacy.forEach(add);
+      return { imported: legacy.length };
+    }
+    if (request.method === 'POST') return add(JSON.parse(request.postData));
+    if (request.method === 'GET') return { items, hasMore: false };
+    const index = items.findIndex(item => item.id === path.split('/').pop());
+    assert(index >= 0, 'Only the current actor can change a task');
+    if (request.method === 'DELETE') { items.splice(index, 1); return {}; }
+    const change = JSON.parse(request.postData);
+    assert.equal(items[index].revision, change.revision);
+    if (change.title) items[index].title = change.title;
+    if (change.completed !== undefined) items[index].status = change.completed ? 'DONE' : 'OPEN';
+    return { revision: ++items[index].revision };
   }
 }
 
@@ -111,17 +138,72 @@ async function review({ ev, cdp, route, shot, requests }) {
     'return { color, width }; })()');
   assert.deepEqual(strokeStyle, { color: '#cf414e', width: 8 });
   checks.push('The scratchpad expands brush settings on the second pen click and restores the original brush color and width.');
+  const canvasElement = 'document.querySelector(' + canvas + ')';
+  const canvasSize = () => ev('[' + canvasElement + '.clientWidth, ' + canvasElement + '.clientHeight]');
+  const [width, height] = await canvasSize();
+  const corner = element('.resize-corner');
+  const grip = await ev(`(() => {
+    const handle = ${corner};
+    handle.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = handle.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return { x, y, hit: document.elementFromPoint(x, y) === handle };
+  })()`);
+  assert(grip.hit, 'The resize handle is covered by another element');
+  const startResize = { x: grip.x, y: grip.y };
+  const endResize = { x: grip.x + 26, y: grip.y + 24 };
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', buttons: 0, ...startResize });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...startResize });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, ...endResize });
+  const resized = [width + 26, height + 24];
+  await until(async () => String(await canvasSize()) === String(resized), 'Dragging the corner did not resize both axes');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...endResize });
+  await until(hasInk, 'Resizing the canvas removed the existing drawing');
+
+  const wheel = (modifier, deltaY) => ev(`(() => {
+    const canvas = ${canvasElement}, r = canvas.getBoundingClientRect();
+    return canvas.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, ${modifier}Key: true, deltaY: ${deltaY},
+      clientX: r.left + r.width / 4, clientY: r.top + r.height / 4,
+    }));
+  })()`);
+  assert.equal(await wheel('ctrl', -90), false, 'The canvas must consume its zoom shortcut');
+  await until(async () => (await canvasSize())[0] > resized[0], 'Ctrl + wheel did not zoom in');
+  const zoomed = await canvasSize();
+  assert(zoomed[1] > resized[1], 'Zoom should grow the canvas uniformly');
+  await mode('简洁双栏');
+  await mode('学习模式');
+  await until(hasInk, 'The resized canvas did not recover its drawing');
+  assert.deepEqual(await canvasSize(), zoomed, 'Resizing and zooming did not persist');
+  checks.push('Dragging the canvas corner resizes both axes. Ctrl + wheel zooms the canvas and preserves the drawing across mode switches.');
   await pick('recommend');
   assert((await text()).includes('登录查看推荐'), 'Guest should be offered login');
   assert.equal(countReads(), initial, 'Guest must not load account-specific data');
   await mode('简洁双栏');
   await signIn('workspace-alice');
   assert.equal(countReads(), initial, 'Closed learning card must not load profiles or recommendations');
+  await route('/setting');
+  await ev(`Array.from(document.querySelectorAll('.el-collapse-item__header'))
+    .find(header => header.textContent.includes('快捷键设置')).click()`);
+  await until(() => ev('!!document.querySelector(".shortcut-settings .el-select input")?.offsetParent'),
+    'The shortcuts setting did not open');
+  await ev('document.querySelector(".shortcut-settings .el-select input").click()');
+  const chooseAlt = `Array.from(document.querySelectorAll('.el-select-dropdown__item'))
+    .find(option => option.offsetParent && option.textContent.trim() === 'Alt + 滚轮')`;
+  await until(() => ev('!!(' + chooseAlt + ')'), 'The canvas zoom shortcut options are missing');
+  await ev('(' + chooseAlt + ').click()');
+  assert.equal(await ev('JSON.parse(localStorage.getItem("cdutetc:learning-shortcuts")).canvasZoom'), 'alt');
+  await route('/problem/P1000');
   await ev('localStorage.setItem("cdutetc:notes:draft:workspace-alice:-:-:-:P1000:",' +
     'JSON.stringify({ notes:"原题的复盘", plan:"旧计划" }))');
   await mode('学习模式');
   await until(() => ev('!!document.querySelector(' + canvas + ')'), 'Signed-in scratchpad did not appear');
   assert(!(await hasInk()), 'The signed-in scratchpad showed a guest drawing');
+  const unzoomed = await canvasSize();
+  assert.equal(await wheel('ctrl', -90), true, 'The canvas consumed the old shortcut');
+  assert.equal(await wheel('alt', -90), false, 'The canvas did not consume the selected shortcut');
+  await until(async () => (await canvasSize())[0] > unzoomed[0], 'Alt + wheel did not zoom the canvas');
+  checks.push('The shortcut selected in Settings takes effect on the scratchpad.');
   assert.equal(countReads(), initial, 'Opening the scratchpad must not fetch a profile or recommendations');
 
   await pick('notes');
@@ -176,17 +258,20 @@ async function review({ ev, cdp, route, shot, requests }) {
   await writeNote('补充原题复盘');
   checks.push('Markdown headings preview in place on Enter, remain editable, and selected export sections are written as a local Markdown file.');
   await pick('todo');
-  assert.deepEqual(await todoTitles(), ['旧计划'], 'The old plan should be available as a task');
+  await click('.todo-import');
+  await until(async () => (await todoTitles())[0] === '旧计划', 'The old browser task should import into the account');
   await writeField('.todo-add input', '做一道数组题');
   await click('.todo-add button');
-  assert.deepEqual(await todoTitles(), ['旧计划', '做一道数组题']);
-  await click('.todo-row:last-child button[aria-label="编辑待办"]');
+  await until(async () => (await todoTitles())[0] === '做一道数组题', 'The manual task did not appear');
+  assert.deepEqual(await todoTitles(), ['做一道数组题', '旧计划']);
+  await click('.todo-row:first-child button[aria-label="编辑待办"]');
   await writeField('.todo-edit textarea', '先检查两个边界样例');
   await click('.todo-edit button[type=submit]');
-  await click('.todo-row:last-child input[type=checkbox]');
-  assert(await ev(element('.todo-row:last-child input[type=checkbox]') + '.checked'));
-  await click('.todo-row:first-child button[aria-label="删除待办"]');
-  assert.deepEqual(await todoTitles(), ['先检查两个边界样例']);
+  await until(async () => (await todoTitles())[0] === '先检查两个边界样例', 'The task rename did not persist');
+  await click('.todo-row:first-child input[type=checkbox]');
+  await until(() => ev(element('.todo-row:first-child input[type=checkbox]') + '?.checked'), 'The task completion did not persist');
+  await click('.todo-row:last-child button[aria-label="删除待办"]');
+  await until(async () => (await todoTitles()).length === 1, 'The imported task was not deleted');
 
   await pick('timer');
   assert.equal(await time(), '25:00');
@@ -307,6 +392,7 @@ async function review({ ev, cdp, route, shot, requests }) {
   await pick('notes');
   assert.equal(await ev(notes + '.getValue()'), '', 'Notes from the previous problem leaked into the next problem');
   await pick('todo');
+  await until(async () => (await todoTitles()).length === 1, 'The shared account task was not loaded');
   assert.deepEqual(await todoTitles(), ['先检查两个边界样例'], 'Practice problems should share the account task list');
   await pick('timer');
   assert.equal(await time(), '42:00', 'Problem navigation reset the timer mode or duration');
@@ -314,6 +400,7 @@ async function review({ ev, cdp, route, shot, requests }) {
   await pick('notes');
   assert.equal(await ev(notes + '.getValue()'), '补充原题复盘');
   await pick('todo');
+  await until(async () => (await todoTitles()).length === 1, 'The account task was not restored');
   assert.deepEqual(await todoTitles(), ['先检查两个边界样例'], 'A deleted legacy task must not be imported again');
   assert(await ev(element('.todo-row input[type=checkbox]') + '.checked'), 'The completion flag did not persist');
   checks.push('Recommendations navigate to the problem. Notes stay with their problem, and editing and checking tasks persist across problems.');
@@ -338,6 +425,44 @@ async function review({ ev, cdp, route, shot, requests }) {
   checks.push('Account switches isolate timers and tasks. Contest workspaces have their own task list.');
   await ev(app + '.$store.commit("clearUserInfoAndToken")');
   await route('/problem/P1000');
+
+  await mode('自定义布局');
+  const grid = 'document.querySelector(".workspace-grid")';
+  await until(() => ev(grid + '.classList.contains("tile-grid")'), 'The customizable grid did not open');
+  assert.deepEqual(await ev('Array.from(' + grid + '.querySelectorAll("[data-panel]"), body => body.dataset.panel).sort()'),
+    ['editor', 'notes', 'scratchpad', 'statement', 'timer', 'todo']);
+  const card = grid + '.querySelector("[data-panel=notes]").closest(".workspace-card")';
+  const handle = card + '.querySelector(".workspace-size-handle")';
+  const preferences = 'JSON.parse(localStorage.getItem("cdutetc:workspace-v1")).customLayout';
+  const initialTile = await ev(preferences + '.tiles.notes');
+  await ev(handle + '.scrollIntoView({block:"center", behavior:"instant"})');
+  const resize = await ev('(function(){ const r=' + handle + '.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2,step:(' +
+    grid + '.clientWidth+8)/24}; })()');
+  const start = { x: resize.x, y: resize.y };
+  const finish = { x: resize.x + resize.step, y: resize.y + resize.step };
+  const initialWidth = await ev(card + '.getBoundingClientRect().width');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', buttons: 0, ...start });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...start });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: start.x + 12, y: start.y + 10 });
+  await until(() => ev('Math.abs(' + card + '.getBoundingClientRect().width - ' + (initialWidth + 12) + ') < 2'),
+    'The card should follow in pixels before moving a full grid cell');
+  assert.deepEqual(await ev(preferences + '.tiles.notes'), initialTile, 'A live resize was saved before release');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, ...finish });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...finish });
+  await until(() => ev(preferences + '.tiles.notes.w === ' + (initialTile.w + 1)), 'The card width did not change');
+  const adjusted = await ev(preferences);
+  assert.equal(adjusted.tiles.notes.h, initialTile.h + 1);
+  await ev(card + '.querySelector(".CodeMirror").CodeMirror.setValue("自由布局里的笔记")');
+  await mode('学习模式');
+  await pick('notes');
+  assert.equal(await ev(notes + '.getValue()'), '自由布局里的笔记', 'The two layouts should open the same note');
+  await mode('自定义布局');
+  assert.deepEqual(await ev(preferences), adjusted, 'Switching modes lost the board geometry');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await until(() => ev('!' + grid + '.classList.contains("tile-grid")'), 'The narrow board did not stack');
+  assert(await ev(grid + '.scrollWidth <= ' + grid + '.clientWidth + 1'));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false });
+  checks.push('Independent tool cards open together, support diagonal resizing, retain layout settings, share notes, and stack on narrow screens.');
   await mode('简洁双栏');
   return checks;
 }

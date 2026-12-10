@@ -1,5 +1,11 @@
 <template>
   <div :class="[bodyClass, 'cdutetc-problem']">
+    <nav v-if="learningLesson" class="learning-problem-back" aria-label="学习小节">
+      <router-link :to="{ name: 'Knowledge', query: { lesson: learningLesson } }"><i class="el-icon-arrow-left" /> 返回学习小节</router-link>
+    </nav>
+    <el-alert v-if="virtualRunId" class="legacy-draft-notice" type="info" :closable="false" :title="virtualTitle">
+      <router-link :to="{ name: 'ProgrammingVirtualRun', params: { runID: virtualRunId } }">本轮 VP</router-link>
+    </el-alert>
     <el-alert v-if="legacyDraft" class="legacy-draft-notice" type="info" :closable="false">
       检测到旧版本地草稿，尚未导入当前账号。
       <el-button size="mini" type="text" @click="importLegacyDraft">导入旧版草稿</el-button>
@@ -7,7 +13,7 @@
     <div id="problem-main">
       <!--problem main-->
       <WorkspaceLayout ref="workspaceLayout" :editor-title="isObjective ? '作答区' : '编程与自测'"
-        learning-title="学习工具" :match-panel-heights="!isObjective" @resize="refreshWorkspaceEditor">
+        learning-title="学习工具" :match-panel-heights="!isObjective" :custom-cards="workspaceCards" @resize="refreshWorkspaceEditor">
         <template #statement>
         <div class="problem-left">
           <el-tabs
@@ -32,10 +38,16 @@
                   slot="header"
                   class="panel-title"
                 >
-                  <span>{{ problemData.problem.title }}</span><br />
-                  <ProblemMeta :problem="problemData.problem" detail />
-                  <AiProblemHelp v-if="!loading && problemData.problem.id" :reference="{ kind: 'PROGRAMMING', problemId: String(problemID), ...(groupID ? { groupId: Number(groupID) } : {}), ...(contestID ? { contestId: Number(contestID) } : {}) }" :title="problemData.problem.title" :read-editor="!groupID && !contestID && problemData.problem.auth === 1 && !problemData.problem.isRemote && !problemData.problem.isGroup ? readProblemEditor : undefined" />
-                  <div class="problem-tag">
+                  <div class="problem-title-row">
+                    <span>{{ problemData.problem.title }}</span>
+                    <span v-if="problemTitleStatus" class="problem-status-badge"
+                      :class="{ 'is-accepted': problemTitleStatus !== 'Problem_Status_Submitted' }" role="status">
+                      {{ $t('m.' + problemTitleStatus) }}
+                    </span>
+                    <ContestUpsolveMarks v-if="contestID && !virtualRunId" :progress="problemData.upsolve" />
+                  </div>
+                  <ProblemMeta :problem="problemData.problem" :source-url="codeforcesSourceUrl"
+                    :hide-spoilers="!!virtualRunId || (!!contestID && !contestEnded)" :tags="problemData.tags" detail>
                     <span v-if="problemData.problem.isFileIO"
                       style="padding-right: 10px">
                       <el-popover
@@ -76,42 +88,14 @@
                         $t('m.Contest_Problem')
                       }}</el-tag>
                     </span>
-                    <span
-                      v-else-if="problemData.tags.length > 0"
-                    >
-                      <el-popover
-                        placement="right-start"
-                        width="60"
-                        trigger="hover"
-                      >
-                        <el-tag
-                          slot="reference"
-                          size="medium"
-                          type="primary"
-                          style="cursor: pointer;"
-                          effect="plain"
-                        >{{ $t('m.Show_Tags') }} <i class="el-icon-caret-bottom"></i></el-tag>
-                        <el-tag
-                          v-for="(tag, index) in problemData.tags"
-                          :key="index"
-                          size="small"
-                          :color="tag.color ? tag.color : '#409eff'"
-                          effect="dark"
-                          style="margin-right:5px;margin-top:2px"
-                        >{{ tag.name }}</el-tag>
-                      </el-popover>
-                    </span>
-                    <span
-                      v-else-if="problemData.tags.length == 0"
-                    >
-                      <el-tag
-                        effect="plain"
-                        size="medium"
-                      >{{
-                        $t('m.No_tag')
-                      }}</el-tag>
-                    </span>
-                  </div>
+                  </ProblemMeta>
+                  <AiProblemHelp
+                    v-if="!loading && problemData.problem.id"
+                    context-only
+                    :reference="{ kind: 'PROGRAMMING', problemId: String(problemID), ...(groupID ? { groupId: Number(groupID) } : {}), ...(contestID ? { contestId: Number(contestID) } : {}) }"
+                    :title="problemData.problem.title"
+                    :read-editor="!groupID && !contestID && problemData.problem.auth === 1 && !problemData.problem.isRemote && !problemData.problem.isGroup ? readProblemEditor : undefined"
+                  />
                   
                   <div class="problem-menu">
                     <span v-if="isShowProblemDiscussion">
@@ -149,7 +133,7 @@
                     </span>
                   </div>
                   <div v-if="!isObjective" class="question-intr">
-                    <template v-if="!isCFProblem">
+                    <template v-if="!problemData.problem.isRemote">
                       <span>{{ $t('m.Time_Limit') }}：C/C++
                         {{ problemData.problem.timeLimit }}MS，{{
                           $t('m.Other')
@@ -165,11 +149,11 @@
                     <template v-else>
                       <span>{{ $t('m.Time_Limit') }}：{{
                           problemData.problem.timeLimit
-                        }}MS</span>
+                        }} ms</span>
                       <br />
                       <span>{{ $t('m.Memory_Limit') }}：{{
                           problemData.problem.memoryLimit
-                        }}MB</span><br />
+                        }} MB</span><br />
                     </template>
                     <template v-if="problemData.problem.type == 1">
                       <span>{{ $t('m.Score') }}：{{ problemData.problem.ioScore }}
@@ -177,7 +161,7 @@
                       <br />
                     </template>
 
-                    <template v-if="problemData.problem.author">
+                    <template v-if="!problemData.problem.isRemote && problemData.problem.author">
                       <span>{{ $t('m.Created') }}：<el-link
                           type="info"
                           class="author-name"
@@ -189,7 +173,8 @@
 
                 <RemoteLanguageSwitch
                   v-if="!contestID && !groupID && problemData.problem.isRemote && /^(CF|AC|NC)-/.test(problemData.problem.problemId || '') && problemData.problem.id"
-                  :key="problemData.problem.id" :pid="problemData.problem.id" @change="changeRemoteLanguage" />
+                  :key="problemData.problem.id" :pid="problemData.problem.id"
+                  :show-source-link="!codeforcesSourceUrl" @change="changeRemoteLanguage" />
                 <StatementHighlighter :scope-key="statementHighlightKey" :notes-key="problemNotesKey" :content-signature="statementSignature">
                 <div id="problem-content">
                   <template v-if="problemData.problem.description">
@@ -271,7 +256,7 @@
                     </el-card>
                   </template>
 
-                  <template v-if="problemData.problem.source && !contestID">
+                  <template v-if="showStatementSource">
                     <p class="title">{{ $t('m.Source') }}</p>
                     <template v-if="problemData.problem.gid != null">
                       <p
@@ -290,7 +275,7 @@
                 </StatementHighlighter>
               </div>
             </el-tab-pane>
-            <el-tab-pane name="mySubmission">
+            <el-tab-pane v-if="!virtualRunId" name="mySubmission">
               <span slot="label"><i class="el-icon-time"></i> {{ $t('m.My_Submission') }}</span>
               <template v-if="!isAuthenticated">
                 <div
@@ -428,7 +413,7 @@
                           <el-button
                             type="text"
                             @click="showSubmitDetail(row)"
-                          >{{ row.judger === 'CodeforcesSync' ? 'Codeforces' : row.language }}</el-button>
+                          >{{ row.language || '—' }}</el-button>
                         </el-tooltip>
                       </template>
                     </vxe-table-column>
@@ -496,7 +481,7 @@
             class="submit-detail"
           >
             <PersonalRemoteSubmit
-              v-if="supportsPersonalRemote"
+              v-if="supportsPersonalRemote && !contestUpsolveCodeforces"
               :key="'remote:' + draftIdentity"
               :scope="{ pid: problemID, cid: contestID, tid: trainingID, gid: groupID }"
               :source-problem="problemData.problem.problemId || ''"
@@ -504,7 +489,8 @@
               :language="language"
               :disabled="problemSubmitDisabled || submitDisabled"
               @active="personalRemoteActive = $event"
-              @synced="activeName === 'mySubmission' && getMySubmission()"
+              @synced="refreshSubmissionState"
+              @finished="refreshSubmissionState"
             />
             <CodeMirror
               ref="codeEditor"
@@ -527,6 +513,7 @@
               :pid="problemData.problem.id"
               :type="problemType"
               :isAuthenticated="isAuthenticated"
+              :showPassedCode="!virtualRunId"
               :isRemoteJudge="problemData.problem.isRemote"
               :submitDisabled="submitDisabled"
             ></CodeMirror>
@@ -608,51 +595,14 @@
                         </el-tag>
                       </el-tooltip>
                     </template>
-                    <template v-else-if="
-                        contestID &&
-                          !ContestRealTimePermission &&
-                          contestRuleType == RULE_TYPE.OI
-                      ">
-                      <el-alert
-                        type="success"
-                        show-icon
-                        effect="dark"
-                        :closable="false"
-                      >{{ $t('m.Submitted_successfully') }}</el-alert>
-                    </template>
                   </div>
-                  <div v-else-if="
-                      (!contestID ||
-                        contestRuleType == RULE_TYPE.ACM) &&
-                        problemData.myStatus == JUDGE_STATUS_RESERVE.ac
-                    ">
+                  <div v-if="contestID && contestEnded && !virtualRunId && !statusVisible">
                     <el-alert
-                      type="success"
+                      :type="contestUpsolveOpen && !contestUpsolveCodeforces ? 'info' : 'warning'"
                       show-icon
                       effect="dark"
                       :closable="false"
-                    >{{ $t('m.You_have_solved_the_problem') }}</el-alert>
-                  </div>
-                  <div v-else-if="
-                      contestID &&
-                        !ContestRealTimePermission &&
-                        contestRuleType == RULE_TYPE.OI &&
-                        submissionExists
-                    ">
-                    <el-alert
-                      type="success"
-                      show-icon
-                      effect="dark"
-                      :closable="false"
-                    >{{ $t('m.You_have_submitted_a_solution') }}</el-alert>
-                  </div>
-                  <div v-if="contestEnded && !statusVisible">
-                    <el-alert
-                      type="warning"
-                      show-icon
-                      effect="dark"
-                      :closable="false"
-                    >{{ $t('m.Contest_has_ended') }}</el-alert>
+                    >{{ contestEndMessage }}</el-alert>
                   </div>
                 </el-col>
 
@@ -680,18 +630,22 @@
                       />
                     </div>
                   </template>
+                  <el-link v-if="virtualRun && virtualRun.cfContestId && codeforcesSourceUrl"
+                    class="fl-right" type="primary" :href="codeforcesSourceUrl" target="_blank" rel="noopener noreferrer">
+                    去 CF 提交 ↗
+                  </el-link>
                   <el-button
-                    v-if="!supportsPersonalRemote || !personalRemoteActive"
+                    v-else-if="!contestUpsolveCodeforces && (!supportsPersonalRemote || !personalRemoteActive)"
                     type="primary"
                     icon="el-icon-edit-outline"
                     size="small"
                     :loading="submitting"
                     @click.native="submitCode"
-                    :disabled="problemSubmitDisabled || submitted || submitDisabled"
+                    :disabled="(virtualRunId ? !virtualCanSubmit : problemSubmitDisabled) || submitted || submitDisabled"
                     class="fl-right"
                   >
                     <span v-if="submitting">{{ $t('m.Submitting') }}</span>
-                    <span v-else>{{ $t('m.Submit') }}</span>
+                    <span v-else>{{ $t(contestID && contestUpsolveOpen && !virtualRunId ? 'm.Submit_Upsolve' : 'm.Submit') }}</span>
                   </el-button>
                   <el-tag
                     type="success"
@@ -730,6 +684,10 @@
         </template>
         <template #learning>
           <LearningPanel ref="learningPanel" :show-recommendations="!$route.params.contestID" :show-visualizer="!isObjective"
+            :export-problem="loading ? null : problemData.problem" :read-code="!isObjective ? readProblemEditor : null" />
+        </template>
+        <template v-for="card in workspaceCards" v-slot:[card.id]="{ tiled }">
+          <LearningTool :key="card.id" :kind="card.id" :tiled="tiled" standalone active
             :export-problem="loading ? null : problemData.problem" :read-code="!isObjective ? readProblemEditor : null" />
         </template>
       </WorkspaceLayout>
@@ -796,10 +754,13 @@
 import WorkspaceLayout from '@/components/oj/problem/WorkspaceLayout';
 import ObjectiveAnswer from '@/components/oj/problem/ObjectiveAnswer';
 import LearningPanel from '@/components/oj/learning/LearningPanel';
+import LearningTool from '@/components/oj/learning/LearningTool';
+import { learningCards } from '@/common/learning';
 import ProblemMeta from '@/components/oj/learning/ProblemMeta';
 import AiProblemHelp from '@/components/oj/ai/AiProblemHelp';
 import RemoteLanguageSwitch from '@/components/oj/problem/RemoteLanguageSwitch';
 import StatementHighlighter from '@/components/oj/problem/StatementHighlighter';
+import { codeforcesProblemUrl } from '@/common/externalApi';
 import problemWorkspace from '@/common/problemWorkspace';
 import { readPreference } from '@/common/appearance';
 import { mapGetters, mapActions } from "vuex";
@@ -816,10 +777,12 @@ import {
 } from "@/common/constants";
 import { pie, largePie } from "./chartData";
 import api from "@/common/api";
+import { responseData, errorMessage } from '@/common/objective';
 import myMessage from "@/common/message";
 import { addCodeBtn } from "@/common/codeblock";
 import CodeMirror from "@/components/oj/common/CodeMirror.vue";
 import PersonalRemoteSubmit from '@/components/oj/problem/PersonalRemoteSubmit.vue';
+import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 import Pagination from "@/components/oj/common/Pagination";
 import ProblemHorizontalMenu from "@/components/oj/common/ProblemHorizontalMenu";
 import Markdown from "@/components/oj/common/Markdown";
@@ -833,12 +796,14 @@ export default {
     ObjectiveAnswer,
     WorkspaceLayout,
     LearningPanel,
+    LearningTool,
     ProblemMeta,
     AiProblemHelp,
     RemoteLanguageSwitch,
     StatementHighlighter,
     CodeMirror,
     PersonalRemoteSubmit,
+    ContestUpsolveMarks,
     Pagination,
     ProblemHorizontalMenu,
     Markdown
@@ -846,9 +811,15 @@ export default {
   data() {
     return {
       statusVisible: false,
+      remoteStatementLanguage: 'local',
+      virtualRun: null,
+      virtualError: '',
+      virtualClock: 0,
+      virtualReceivedAt: 0,
       captchaRequired: false,
       graphVisible: false,
       submissionExists: false,
+      problemStatusRequest: 0,
       captchaCode: "",
       captchaSrc: "",
       contestID: 0,
@@ -861,7 +832,6 @@ export default {
       language: "",
       isRemote: false,
       remoteBaseProblem: null,
-      remoteStatementLanguage: 'local',
       theme: "solarized",
       fontSize: "14px",
       tabSize: 4,
@@ -934,7 +904,14 @@ export default {
   mounted() {
     this.init();
     this.resizeWatchHeight();
+    this.virtualTimer = setInterval(() => {
+      if (this.virtualRun) this.virtualClock = performance.now();
+      if (!this.virtualRunId && this.$route.name === 'ContestFullProblemDetails' && this.contestUpsolveOpen) {
+        this.$store.commit('nowAdd1s');
+      }
+    }, 1000);
   },
+  beforeDestroy() { clearInterval(this.virtualTimer); },
   methods: {
     readProblemEditor() {
       const component = this.$refs.codeEditor;
@@ -961,7 +938,7 @@ export default {
           this.$route.params.contestID
         )
       );
-      this.legacyDraft = problemCodeAndSetting && problemCodeAndSetting.code ? problemCodeAndSetting : null;
+      this.legacyDraft = !this.virtualRunId && problemCodeAndSetting && problemCodeAndSetting.code ? problemCodeAndSetting : null;
       this.language = '';
       let individualLanguageAndSetting = storage.get(
         buildIndividualLanguageAndSettingKey()
@@ -1017,6 +994,30 @@ export default {
           this.loadingTable = false;
         });
     },
+    async refreshProblemStatus() {
+      const pid = this.problemData.problem.id;
+      if (!pid || !this.isAuthenticated || this.loading) return;
+      const pageRequest = this.problemRequest;
+      const statusRequest = ++this.problemStatusRequest;
+      const authEpoch = this.$store.getters.authEpoch;
+      try {
+        const response = await api.getUserProblemStatus([pid], !!this.contestID, this.contestID, this.groupID, true);
+        if (this._isDestroyed || !this.isAuthenticated || pageRequest !== this.problemRequest ||
+            statusRequest !== this.problemStatusRequest || authEpoch !== this.$store.getters.authEpoch) return;
+        const status = response.data.data[pid];
+        if (!status) return;
+        this.problemData.myStatus = status.status;
+        this.problemData.acceptedInContest = status.acceptedInContest === true;
+        this.$set(this.problemData, 'upsolve', status.upsolve);
+        this.submissionExists = status.status !== JUDGE_STATUS_RESERVE.ns;
+      } catch (_) {
+        // Keep the last known problem status when a refresh fails.
+      }
+    },
+    refreshSubmissionState() {
+      this.refreshProblemStatus();
+      if (this.activeName === 'mySubmission' && this.isAuthenticated) this.getMySubmission();
+    },
     getStatusColor(status) {
       return "el-tag el-tag--medium status-" + JUDGE_STATUS[status].color;
     },
@@ -1061,11 +1062,18 @@ export default {
     },
     init() {
       const request = this.problemRequest = (this.problemRequest || 0) + 1;
+      this.virtualRun = null;
+      this.virtualError = '';
+      if (this.virtualRunId) {
+        this.activeName = 'problemDetail';
+        this.loadVirtualRun(request);
+      }
+      this.submissionExists = false;
       this.remoteBaseProblem = null;
       this.contestID = this.$route.params.contestID || 0;
       this.trainingID = this.$route.params.trainingID || null;
       this.groupID = this.$route.params.groupID || null;
-      this.showProblemHorizontalMenu = !!(this.contestID || this.trainingID);
+      this.showProblemHorizontalMenu = !this.virtualRunId && !!(this.contestID || this.trainingID);
       this.userExtraFile = null;
       this.openTestCaseDrawer = false;
       if(this.$route.name === "ContestFullProblemDetails"){
@@ -1079,6 +1087,7 @@ export default {
         this.groupID = this.$route.params.groupID;
       }
       this.problemID = this.$route.params.problemID;
+      this.remoteStatementLanguage = 'local';
       if (this.$route.params.trainingID) {
         this.trainingID = this.$route.params.trainingID;
       }
@@ -1093,7 +1102,8 @@ export default {
           if (request !== this.problemRequest) return;
           let result = res.data.data;
           this.changeDomTitle({ title: result.problem.title });
-          result["myStatus"] = -10; // 设置默认值
+          result.myStatus = JUDGE_STATUS_RESERVE.ns;
+          result.acceptedInContest = false;
 
           result.problem.examples = utils.stringToExamples(
             result.problem.examples
@@ -1103,34 +1113,11 @@ export default {
           }
 
           this.remoteBaseProblem = { ...result.problem };
-          this.remoteStatementLanguage = 'local';
           this.problemData = result;
 
           this.loading = false;
 
-          if (this.isAuthenticated) {
-            let pidList = [result.problem.id];
-            let isContestProblemList = this.contestID ? true : false;
-            api
-              .getUserProblemStatus(
-                pidList,
-                isContestProblemList,
-                this.contestID,
-                this.groupID,
-                true
-              )
-              .then((res) => {
-                if (request !== this.problemRequest) return;
-                let statusMap = res.data.data;
-                if (statusMap[result.problem.id].status != -10) {
-                  this.submissionExists = true;
-                  this.problemData.myStatus =
-                    statusMap[result.problem.id].status;
-                } else {
-                  this.submissionExists = false;
-                }
-              });
-          }
+          this.refreshProblemStatus();
 
           this.isRemote = result.problem.isRemote;
           this.changePie(result.problemCount);
@@ -1156,6 +1143,22 @@ export default {
       
       if(this.activeName == "mySubmission"){
         this.getMySubmission();
+      }
+    },
+    async loadVirtualRun(request) {
+      try {
+        const run = responseData(await api.programmingVirtualRun(this.virtualRunId));
+        if (request !== this.problemRequest) return;
+        const params = this.$route.params;
+        const scope = run.kind === 'training' ? params.trainingID : params.contestID;
+        if (String(scope) !== String(run.targetId) || !run.problems.some(problem => problem.displayId === params.problemID)) {
+          this.virtualError = '该题不在本轮 VP 题单中';
+          return;
+        }
+        this.virtualRun = run;
+        this.virtualReceivedAt = this.virtualClock = performance.now();
+      } catch (error) {
+        if (request === this.problemRequest) this.virtualError = errorMessage(error);
       }
     },
     changePie(problemData) {
@@ -1275,6 +1278,7 @@ export default {
         .catch(() => {});
     },
     getUserLastAccepetedCode() {
+      if (this.virtualRunId) return;
       const context = this.draftIdentity;
       if (this.problemData.myStatus != 0) {
         this.$notify.error({
@@ -1383,6 +1387,10 @@ export default {
 
     submitCode() {
       const context = this.draftIdentity;
+      if (this.virtualRunId && !this.virtualCanSubmit) {
+        myMessage.error(this.virtualTitle);
+        return;
+      }
       if (this.code.trim() === "") {
         myMessage.error(this.$i18n.t("m.Code_can_not_be_empty"));
         return;
@@ -1394,7 +1402,7 @@ export default {
       }
 
       // 比赛题目需要检查是否有权限提交
-      if (!this.canSubmit && this.$route.params.contestID) {
+      if (!this.virtualRunId && !this.canSubmit && this.$route.params.contestID) {
         this.submitPwdVisible = true;
         return;
       }
@@ -1411,6 +1419,11 @@ export default {
         gid: this.groupID,
         isRemote: this.isRemote,
       };
+      if (this.virtualRunId) {
+        data.virtualRunId = this.virtualRunId;
+        data.cid = 0;
+        data.tid = null;
+      }
       if (this.captchaRequired) {
         data.captcha = this.captchaCode;
       }
@@ -1434,7 +1447,7 @@ export default {
               myMessage.success(this.$i18n.t("m.Submit_code_successfully"));
             }
             // 更新store的可提交权限
-            if (!this.canSubmit) {
+            if (!this.virtualRunId && !this.canSubmit) {
               this.$store.commit("contestIntoAccess", { access: true });
             }
             this.submitted = true;
@@ -1453,7 +1466,7 @@ export default {
       };
 
       if (
-        this.contestRuleType === RULE_TYPE.OI &&
+        !this.virtualRunId && this.contestRuleType === RULE_TYPE.OI &&
         !this.ContestRealTimePermission
       ) {
         if (this.submissionExists) {
@@ -1550,6 +1563,7 @@ export default {
       this.openFocusMode = isOpen;
       this.$router.push({
         name: utils.getSwitchFoceusModeRouteName(this.$route.name),
+        query: this.virtualRunId ? { vp: this.virtualRunId } : undefined,
         params: {
           trainingID: this.trainingID,
           contestID: this.contestID,
@@ -1570,6 +1584,26 @@ export default {
     }
   },
   computed: {
+    learningLesson() {
+      const lesson = this.$route.query.learningLesson;
+      return this.$route.name === 'ProblemDetails' && !this.virtualRunId && typeof lesson === 'string' && /^[a-z][a-z0-9-]{0,48}$/.test(lesson) ? lesson : null;
+    },
+    virtualRunId() {
+      const value = this.$route.query.vp;
+      return /^[1-9][0-9]{0,17}$/.test(String(value)) ? String(value) : null;
+    },
+    virtualRemaining() {
+      const run = this.virtualRun;
+      return run ? Math.max(0, Math.ceil((run.endsAt - run.serverNow - this.virtualClock + this.virtualReceivedAt) / 1000)) : 0;
+    },
+    virtualCanSubmit() { return this.virtualRun && !this.virtualRun.cfContestId && this.virtualRemaining > 0; },
+    virtualTitle() {
+      if (this.virtualError) return this.virtualError;
+      if (!this.virtualRun) return '正在读取 VP';
+      if (this.virtualRemaining === 0) return '本轮 VP 已结束';
+      const n = this.virtualRemaining;
+      return 'VP 剩余 ' + [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map(value => String(value).padStart(2, '0')).join(':');
+    },
     problemNotesKey() {
       return 'notes:' + this.draftIdentity;
     },
@@ -1580,13 +1614,54 @@ export default {
       const p = this.problemData && this.problemData.problem ? this.problemData.problem : {};
       return [p.id || '', this.remoteStatementLanguage, (p.description || '').length, (p.input || '').length, (p.output || '').length, (p.hint || '').length].join(':');
     },
-    supportsPersonalRemote() { return !this.isObjective && this.problemData.problem.isRemote && /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(this.problemData.problem.problemId || ''); },
+    workspaceCards() {
+      return learningCards.map(card => ({
+        ...card,
+        available: (!card.practiceOnly || (!this.$route.params.contestID && !this.virtualRunId)) &&
+          (!card.programmingOnly || !this.isObjective),
+      }));
+    },
+    codeforcesSourceUrl() {
+      const problem = this.problemData.problem;
+      if (this.virtualRun && this.virtualRun.cfContestId) {
+        const round = this.virtualRun.cfContestId;
+        const prefix = 'CF-' + round;
+        if (problem.problemId && problem.problemId.startsWith(prefix)) {
+          return 'https://codeforces.com/contest/' + round + '/problem/' +
+            encodeURIComponent(problem.problemId.slice(prefix.length));
+        }
+      }
+      return problem.isRemote ? codeforcesProblemUrl(problem.problemId) : '';
+    },
+    showStatementSource() {
+      const source = this.problemData.problem.source;
+      return !this.contestID && source
+        && !(this.codeforcesSourceUrl && /^codeforces$/i.test(source.replace(/<[^>]*>/g, '').trim()));
+    },
+    supportsPersonalRemote() { return !this.virtualRunId && !this.isObjective && this.problemData.problem.isRemote && /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(this.problemData.problem.problemId || ''); },
     isObjective() { return ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_BLANK'].includes(this.problemData.problem.questionType); },
+    problemTitleStatus() {
+      if (!this.isAuthenticated || this.loading || this.isObjective) return '';
+      if (this.virtualRunId) {
+        const run = this.virtualRun;
+        const slot = run && run.problems.find(problem => problem.displayId === this.$route.params.problemID);
+        return slot && run.submissions.some(row => row.slotId === slot.slotId && row.status === JUDGE_STATUS_RESERVE.ac)
+          ? 'Problem_Status_Contest_Solved' : '';
+      }
+      if (!this.contestID) return this.problemData.myStatus === JUDGE_STATUS_RESERVE.ac ? 'Problem_Status_Solved' : '';
+      if (this.contestRuleType === RULE_TYPE.ACM) {
+        return this.problemData.acceptedInContest ? 'Problem_Status_Contest_Solved' : '';
+      }
+      return this.contestRuleType === RULE_TYPE.OI && !this.ContestRealTimePermission && this.submissionExists
+        ? 'Problem_Status_Submitted' : '';
+    },
     ...mapGetters([
       "problemSubmitDisabled",
       "contestRuleType",
       "ContestRealTimePermission",
       "contestStatus",
+      "contestUpsolveOpen",
+      "contestUpsolveDeadline",
       "isAuthenticated",
       "canSubmit",
       "websiteConfig"
@@ -1597,6 +1672,18 @@ export default {
     contestEnded() {
       return this.contestStatus === CONTEST_STATUS.ENDED;
     },
+    contestUpsolveCodeforces() {
+      const problem = this.problemData.problem;
+      return !!this.contestID && this.contestEnded && !this.virtualRunId &&
+        problem.isRemote && /^(CF|GYM)-/.test(problem.problemId || '');
+    },
+    contestEndMessage() {
+      if (this.contestUpsolveCodeforces) return this.$t('m.Upsolve_CF_Unavailable');
+      if (!this.contest.allowEndSubmit) return this.$t('m.Contest_has_ended');
+      return this.contestUpsolveOpen
+        ? this.$t('m.Upsolve_Deadline', { deadline: this.contestUpsolveDeadline.format('YYYY-MM-DD HH:mm') })
+        : this.$t('m.Upsolve_Closed');
+    },
     submissionStatus() {
       return {
         text: JUDGE_STATUS[this.result.status]["name"],
@@ -1604,7 +1691,9 @@ export default {
       };
     },
     submissionRoute() {
-      if (this.contestID) {
+      if (this.virtualRunId) {
+        this.$router.push({ name: "SubmissionDetails", params: { submitID: this.submissionId } });
+      } else if (this.contestID) {
         // 比赛提交详情
         this.$router.push({
           name: "ContestSubmissionDetails",
@@ -1624,16 +1713,6 @@ export default {
           name: "SubmissionDetails",
           params: { submitID: this.submissionId },
         });
-      }
-    },
-    isCFProblem() {
-      if (
-        this.problemID.indexOf("CF-") == 0 ||
-        this.problemID.indexOf("GYM-") == 0
-      ) {
-        return true;
-      } else {
-        return false;
       }
     },
     isShowProblemDiscussion() {
@@ -1703,6 +1782,36 @@ export default {
 </style>
 
 <style scoped>
+.learning-problem-back { margin: 0 0 14px; font-size: 14px; }
+.learning-problem-back a { color: var(--accent); }
+.problem-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.problem-title-row > span:first-child { overflow-wrap: anywhere; }
+.problem-status-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 6px;
+  background: var(--soft, #f4f8fa);
+  color: var(--text, #233e4c);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.problem-status-badge.is-accepted {
+  border-color: #c3e4cf;
+  background: #eaf7ee;
+  color: #256541;
+}
+:root[data-theme='dark'] .problem-status-badge.is-accepted {
+  border-color: #376754;
+  background: #203f33;
+  color: #a2deba;
+}
 .problem-menu {
   float: left;
 }
@@ -1777,9 +1886,6 @@ a {
   }
   #js-right-bottom {
     height: 49px;
-  }
-  .problem-tag {
-    display: inline;
   }
   .problem-menu {
     float: right;

@@ -114,7 +114,7 @@
                 "
                 v-for="tag in row.tags"
                 :key="tag.id"
-                >{{ tag.name }}</span
+                >{{ algorithmTagLabel(tag.name, $i18n.locale) }}</span
               >
             </div>
           </template>
@@ -173,6 +173,7 @@ import Pagination from '@/components/oj/common/Pagination';
 import ProblemList from '@/components/oj/group/ProblemList';
 import Problem from '@/components/oj/group/Problem';
 import api from '@/common/api';
+import { algorithmTagLabel } from '@/i18n/algorithmTags';
 export default {
   name: 'GroupProblemList',
   components: {
@@ -213,6 +214,7 @@ export default {
     this.init();
   },
   methods: {
+    algorithmTagLabel,
     init() {
       this.JUDGE_STATUS = Object.assign({}, JUDGE_STATUS);
       this.getGroupProblemList();

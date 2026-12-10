@@ -7,6 +7,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.manager.oj.ContestManager;
+import top.hcode.hoj.dao.contest.ContestEntityService;
+import top.hcode.hoj.pojo.entity.contest.Contest;
+import top.hcode.hoj.validator.ContestValidator;
 
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -137,5 +141,23 @@ class PlanningPrivacyTest {
         assertEquals("最短路",amended.get(1).get("title"));
         assertEquals(30,amended.get(1).get("minutes"));
         assertEquals("2026-12-12",amended.get(1).get("date"));
+    }
+
+    @Test void reviewRejectsRunningAndSealedContestsBeforeLoadingScores() throws Exception {
+        LearningReview review=new LearningReview();ContestManager ranks=mock(ContestManager.class);
+        ContestEntityService entities=mock(ContestEntityService.class);ContestValidator validator=mock(ContestValidator.class);
+        ReflectionTestUtils.setField(review,"access",mock(AiAccessGuard.class));ReflectionTestUtils.setField(review,"contestStore",entities);
+        ReflectionTestUtils.setField(review,"validator",validator);ReflectionTestUtils.setField(review,"contests",ranks);
+        Contest contest=new Contest();contest.setVisible(true);contest.setEndTime(new Date(System.currentTimeMillis()+100000));
+        when(entities.getById(7L)).thenReturn(contest);
+        assertEquals(404,assertThrows(ObjectiveException.class,()->review.view("alice","contest","7")).getStatus());
+        contest.setEndTime(new Date(0));when(validator.isSealRank("alice",contest,false,false)).thenReturn(true);
+        assertEquals(403,assertThrows(ObjectiveException.class,()->review.view("alice","contest","7")).getStatus()); verifyNoInteractions(ranks);
+    }
+    @Test void originalDueAndReadingHaveSeparateDenominators() {
+        Map<String,Object> report=LearningReview.training(Arrays.asList(PlanningData.fields("kind","PROBLEM","status","DONE","onTime",false,"firstSubmitId",1),
+                PlanningData.fields("kind","READING","status","DONE"),PlanningData.fields("kind","PROBLEM","status","OPEN")));
+        assertEquals(2,report.get("编程任务总数"));assertEquals(1,report.get("判题通过任务数"));
+        assertEquals(0,report.get("原截止日期内通过的任务数"));assertEquals(1,report.get("本人自报完成阅读数"));
     }
 }

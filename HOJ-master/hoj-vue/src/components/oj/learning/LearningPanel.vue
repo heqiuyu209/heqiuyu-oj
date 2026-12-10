@@ -1,5 +1,6 @@
 <template>
   <div class="learning-panel">
+    <StudyResumeCard />
     <el-tabs v-model="tab">
       <el-tab-pane v-for="card in cards" :key="card.id" :label="card.title" :name="card.id"
         :class="{ 'learning-action-pane': ['notes', 'todo', 'timer'].includes(card.id) }" lazy>
@@ -12,9 +13,10 @@
 <script>
 import { learningCards } from '@/common/learning';
 import LearningTool from './LearningTool';
+import StudyResumeCard from './StudyResumeCard';
 
 export default {
-  components: { LearningTool },
+  components: { LearningTool, StudyResumeCard },
   props: { showRecommendations: Boolean, showVisualizer: { type: Boolean, default: true }, exportProblem: Object, readCode: Function },
   data: () => ({ tab: 'scratchpad' }),
   computed: {

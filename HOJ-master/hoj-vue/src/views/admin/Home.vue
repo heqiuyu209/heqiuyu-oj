@@ -129,6 +129,11 @@
               class="fa fa-font katex-editor fa-size"
               @click="katexVisible = true"
             ></i>
+            <el-dropdown
+              @command="handleCommand" trigger="click"
+              style="vertical-align: middle;"
+            >
+              <span class="admin-account-trigger">
             <avatar
               :username="userInfo.username"
               :inline="true"
@@ -137,15 +142,11 @@
               :src="userInfo.avatar"
               class="drop-avatar"
             ></avatar>
-            <el-dropdown
-              @command="handleCommand"
-              style="vertical-align: middle;"
-            >
-              <span
-                >{{ userInfo.username
+                {{ userInfo.username
                 }}<i class="el-icon-caret-bottom el-icon--right"></i
               ></span>
               <el-dropdown-menu slot="dropdown">
+                <el-dropdown-item command="front" icon="el-icon-back">返回前台</el-dropdown-item>
                 <el-dropdown-item command="logout">{{
                   $t('m.Logout')
                 }}</el-dropdown-item>
@@ -177,10 +178,12 @@
           v-show="isAuthenticated"
           :open.sync="openusermenu"
         >
-          <mu-button flat>
+          <mu-button flat aria-label="管理员账号菜单">
+            <avatar :username="userInfo.username" :src="userInfo.avatar" :size="28" :inline="true" color="#FFF" class="drop-avatar" />
             {{ userInfo.username }}<i class="el-icon-caret-bottom"></i>
           </mu-button>
           <mu-list slot="content" @change="handleCommand">
+            <mu-list-item button @click="handleCommand('front')"><mu-list-item-content><mu-list-item-title>返回前台</mu-list-item-title></mu-list-item-content></mu-list-item>
             <mu-list-item button value="logout">
               <mu-list-item-content>
                 <mu-list-item-title>{{ $t('m.Logout') }}</mu-list-item-title>
@@ -583,6 +586,7 @@ export default {
   },
   methods: {
     handleCommand(command) {
+      if (command === 'front') { this.openusermenu = false; this.$router.push('/home'); return; }
       if (command === 'logout') {
         api.admin_logout().then((res) => {
           this.$router.push({ path: '/admin/login' });

@@ -1,4 +1,4 @@
-// Page-local descriptors only. No statement, answer, code, key or persistence here.
+// Store the page descriptor and a lazy editor reader. Source is read only for a specific chat request.
 let active = null;
 const listeners = new Set();
 export function publishAiProblem(owner, descriptor) {
