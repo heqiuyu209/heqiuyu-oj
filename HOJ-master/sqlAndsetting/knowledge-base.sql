@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS knowledge_source (
   source_hash char(64) NOT NULL,
   byte_length int NOT NULL,
   pages int NOT NULL,
-  empty_pages varchar(1024) NOT NULL,
+  empty_pages varchar(4096) NOT NULL,
   source_data longblob NOT NULL,
   extraction_mode varchar(16) NOT NULL DEFAULT 'NATIVE',
   PRIMARY KEY (document_id,version),
@@ -76,4 +76,36 @@ CREATE TABLE IF NOT EXISTS knowledge_job (
   UNIQUE KEY uk_knowledge_job (document_id,version,operation),
   KEY idx_knowledge_job_due (state,next_run_at,lease_until),
   CONSTRAINT fk_knowledge_job_version FOREIGN KEY (document_id,version) REFERENCES knowledge_version(document_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Immutable provenance for each version of an AI-assisted lecture.
+CREATE TABLE IF NOT EXISTS knowledge_lecture_source (
+  document_id char(32) NOT NULL,
+  version int NOT NULL,
+  source_document_id char(32) NOT NULL,
+  source_version int NOT NULL,
+  source_title varchar(200) NOT NULL,
+  source_uploader_name varchar(255) DEFAULT NULL,
+  PRIMARY KEY (document_id,version),
+  CONSTRAINT fk_knowledge_lecture_version FOREIGN KEY (document_id,version)
+    REFERENCES knowledge_version(document_id,version) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Derived navigation remains bound to the immutable PDF source version.
+CREATE TABLE IF NOT EXISTS knowledge_pdf_layout (
+  document_id char(32) NOT NULL,
+  version int NOT NULL,
+  layout_json mediumtext NOT NULL,
+  PRIMARY KEY (document_id,version),
+  CONSTRAINT fk_knowledge_pdf_layout_source FOREIGN KEY (document_id,version)
+    REFERENCES knowledge_source(document_id,version) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS knowledge_learning_progress (
+  uid varchar(32) NOT NULL,
+  lesson_id varchar(49) NOT NULL,
+  opened_at datetime(6) NOT NULL,
+  read_at datetime(6) DEFAULT NULL,
+  PRIMARY KEY (uid,lesson_id),
+  KEY idx_knowledge_learning_opened (uid,opened_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

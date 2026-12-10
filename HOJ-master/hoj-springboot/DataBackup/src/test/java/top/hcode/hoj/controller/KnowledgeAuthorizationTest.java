@@ -18,6 +18,7 @@ import top.hcode.hoj.manager.oj.ai.KnowledgeVideoImports;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoSources;
 import top.hcode.hoj.shiro.KnowledgeVideoSession;
 import top.hcode.hoj.manager.oj.ai.KnowledgeManager;
+import top.hcode.hoj.manager.oj.ai.KnowledgeLearningManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgePdfManager;
 import top.hcode.hoj.manager.oj.ai.AiAssistantManager;
 import javax.servlet.http.HttpServletRequest;
@@ -43,9 +44,47 @@ class KnowledgeAuthorizationTest {
     @SuppressWarnings("unchecked") <T>T proxy(T target){AuthorizationAttributeSourceAdvisor advisor=new AuthorizationAttributeSourceAdvisor();advisor.setSecurityManager(security);ProxyFactory factory=new ProxyFactory(target);factory.setProxyTargetClass(true);factory.addAdvisor(advisor);return (T)factory.getProxy();}
     void login(String actor){Subject subject=new Subject.Builder(security).buildSubject();subject.login(new UsernamePasswordToken(actor,"test"));ThreadContext.bind(subject);}
     @AfterEach void cleanup(){ThreadContext.remove();security.destroy();}
+    @Test void onlySiteAdministratorsCanPreviewOutboundLectureExcerptsAndGenerateDrafts() {
+        assertThrows(UnauthenticatedException.class, () -> admin.lectureExcerpt("fixture", 1, 1, null));
+        assertThrows(UnauthenticatedException.class, () -> admin.indexProgress("fixture", 1));
+        assertThrows(UnauthenticatedException.class, () -> admin.reextract("fixture", 1, null));
+        assertThrows(UnauthenticatedException.class, () -> admin.lectureDraft("fixture", 1, null));
+        for (String actor : new String[]{"user","team_admin","problem_admin"}) {
+            login(actor);
+            assertThrows(UnauthorizedException.class, () -> admin.lectureExcerpt("fixture", 1, 1, null));
+            assertThrows(UnauthorizedException.class, () -> admin.indexProgress("fixture", 1));
+            assertThrows(UnauthorizedException.class, () -> admin.reextract("fixture", 1, null));
+            assertThrows(UnauthorizedException.class, () -> admin.lectureDraft("fixture", 1, null));
+        }
+    }
+
+    @Test void onlySiteAdministratorsCanImportPublicSubtitles() {
+        assertThrows(UnauthenticatedException.class, () -> admin.bilibiliSubtitles(java.util.Collections.emptyMap()));
+        for (String actor : new String[]{"user","team_admin","problem_admin"}) {
+            login(actor);
+            assertThrows(UnauthorizedException.class, () -> admin.bilibiliSubtitles(java.util.Collections.emptyMap()));
+        }
+    }
     @Test void anonymousCannotSearchReadAskOrMaintain(){
         assertThrows(UnauthenticatedException.class,()->user.directory(1,null));
         assertThrows(UnauthenticatedException.class,()->user.search(null));assertThrows(UnauthenticatedException.class,()->user.answer(null));assertThrows(UnauthenticatedException.class,()->user.read("a",1));assertThrows(UnauthenticatedException.class,()->admin.list(1,null));verifyNoInteractions(manager,assistant);
+    }
+    @Test void learningPathAndProgressRequireAuthenticationAndSubmissionPermission() {
+        KnowledgeLearningManager learning = mock(KnowledgeLearningManager.class);
+        KnowledgeController target = new KnowledgeController();
+        ReflectionTestUtils.setField(target, "learning", learning);
+        KnowledgeController controller = proxy(target);
+        assertThrows(UnauthenticatedException.class, controller::learningPath);
+        assertThrows(UnauthenticatedException.class, () -> controller.learningProgress(null));
+        login("restricted");
+        assertThrows(UnauthorizedException.class, controller::learningPath);
+        assertThrows(UnauthorizedException.class, () -> controller.learningProgress(null));
+        verifyNoInteractions(learning);
+        login("user");
+        controller.learningPath();
+        controller.learningProgress(null);
+        verify(learning).path();
+        verify(learning).record(null);
     }
     @Test void ordinaryTeamAndProblemAdministratorsCannotMaintainKnowledge(){
         for(String actor:new String[]{"user","team_admin","problem_admin"}){login(actor);assertThrows(UnauthorizedException.class,()->admin.create(null));assertThrows(UnauthorizedException.class,()->admin.detail("a"));assertThrows(UnauthorizedException.class,()->admin.version("a",1));assertThrows(UnauthorizedException.class,()->admin.upload("a",null));assertThrows(UnauthorizedException.class,()->admin.publish("a",null));assertThrows(UnauthorizedException.class,()->admin.visibility("a",null));assertThrows(UnauthorizedException.class,()->admin.unpublish("a",null));assertThrows(UnauthorizedException.class,()->admin.delete("a",null));assertThrows(UnauthorizedException.class,()->admin.retry("a",1,null));}

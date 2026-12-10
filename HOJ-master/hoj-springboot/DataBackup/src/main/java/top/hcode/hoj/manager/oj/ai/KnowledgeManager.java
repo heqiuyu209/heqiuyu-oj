@@ -55,7 +55,7 @@ public class KnowledgeManager {
         boolean video = dto instanceof KnowledgeVideoUpload && "video".equals(dto.getFormat());
         if (dto.getContent() == null || dto.getContent().trim().isEmpty() || length(dto.getContent()) > (pdf ? KnowledgeLimits.PDF_CHARACTERS : KnowledgeLimits.TEXT_CHARACTERS) || dto.getContent().indexOf('\0') >= 0
                 || !("markdown".equals(dto.getFormat()) || "text".equals(dto.getFormat()) || pdf || video))
-            throw new ObjectiveException(400, "Markdown / TXT / 视频正文最多 20 万字；PDF 请上传文件，提取文字最多 30 万字");
+            throw new ObjectiveException(400, "Markdown / TXT / 视频正文最多 20 万字；PDF 请上传文件，提取文字最多 100 万字");
         dto.setTitle(dto.getTitle().trim()); dto.setContent(dto.getContent().replace("\r\n", "\n").replace('\r', '\n'));
     }
     protected String fingerprint(KnowledgeDTO.Upload dto) {
@@ -86,6 +86,9 @@ public class KnowledgeManager {
             KnowledgePdfUpload pdf = (KnowledgePdfUpload) dto;
             jdbc.update("INSERT INTO knowledge_source(document_id,version,source_name,source_hash,byte_length,pages,empty_pages,source_data,extraction_mode) VALUES(?,?,?,?,?,?,?,?,?)",
                     id, version, pdf.sourceName, pdf.sourceHash, pdf.source.length, pdf.pages, pdf.emptyPagesValue(), pdf.source, pdf.extractionMode());
+            if (pdf.layout != null) {
+                jdbc.update("INSERT INTO knowledge_pdf_layout(document_id,version,layout_json) VALUES(?,?,?)", id, version, pdf.layout);
+            }
         }
         if(dto instanceof KnowledgeVideoUpload){
             KnowledgeVideoUpload video=(KnowledgeVideoUpload)dto;
@@ -98,22 +101,105 @@ public class KnowledgeManager {
         jdbc.update("INSERT INTO knowledge_command(document_id,uid,request_id,input_hash,version) VALUES(?,?,?,?,?)", id, actor, dto.getRequestId(), fingerprint(dto), version);
     }
     public Map<String,Object> create(KnowledgeDTO.Upload dto) {
-        String actor = admin(); validate(dto);
+        String actor = admin();
+        validate(dto);
+        return create(dto, actor, fingerprint(dto), null);
+    }
+
+    private Map<String,Object> create(KnowledgeDTO.Upload dto, String actor, String inputHash, LectureSource source) {
         return tx(() -> {
             // Serialize idempotency for this administrator before establishing a snapshot.
             List<Map<String,Object>> users = jdbc.queryForList("SELECT uuid,status FROM user_info WHERE uuid=? FOR UPDATE", actor);
             if (users.isEmpty() || number(users.get(0).get("status")) != 0) throw new ObjectiveException(403, "当前账号无法维护资料");
-            List<Map<String,Object>> duplicates = jdbc.queryForList("SELECT id,creation_hash FROM knowledge_document WHERE created_by=? AND request_id=?", actor, dto.getRequestId());
-            if (!duplicates.isEmpty()) {
-                if (!fingerprint(dto).equals(duplicates.get(0).get("creation_hash"))) throw new ObjectiveException(409, "请求标识已用于其他资料内容");
-                return detail((String) duplicates.get(0).get("id"));
+            Map<String,Object> prior = created(actor, dto.getRequestId(), inputHash);
+            if (prior != null) return prior;
+            if (source != null) {
+                active(document(source.id, true));
+                verifyLectureSource(source);
             }
             String id = UUID.randomUUID().toString().replace("-", "");
             jdbc.update("INSERT INTO knowledge_document(id,title,visibility,state,latest_version,revision,created_by,request_id,creation_hash,created_at,updated_at) VALUES(?,?,?,'ACTIVE',1,1,?,?,?,?,?)",
-                    id, dto.getTitle(), dto.getVisibility(), actor, dto.getRequestId(), fingerprint(dto), time(), time());
-            version(id, 1, actor, dto); command(id, actor, dto, 1); return detail(id);
+                    id, dto.getTitle(), dto.getVisibility(), actor, dto.getRequestId(), inputHash, time(), time());
+            version(id, 1, actor, dto);
+            if (source != null) {
+                jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name)"
+                        + " VALUES(?,1,?,?,?,?)", id, source.id, source.version, source.title, source.uploader);
+            }
+            command(id, actor, dto, 1);
+            return detail(id);
         });
     }
+    private Map<String,Object> created(String actor, String requestId, String inputHash) {
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT id,creation_hash,state FROM knowledge_document WHERE created_by=? AND request_id=?", actor, requestId);
+        if (rows.isEmpty()) return null;
+        Map<String,Object> row = rows.get(0);
+        if (!inputHash.equals(row.get("creation_hash"))) throw new ObjectiveException(409, "请求标识已用于其他资料内容");
+        active(row);
+        return detail((String) row.get("id"));
+    }
+
+    static final class LectureSource {
+        final String id, hash, title, format, content, uploader;
+        final int version;
+        final com.fasterxml.jackson.databind.JsonNode layout;
+
+        LectureSource(String id, int version, Map<String,Object> row) {
+            this.id = id;
+            this.version = version;
+            this.hash = (String) row.get("content_hash");
+            this.title = (String) row.get("title");
+            this.format = (String) row.get("format");
+            this.content = (String) row.get("content");
+            this.uploader = (String) row.get("uploader");
+            this.layout = row.get("pages") == null ? null
+                    : PdfLayout.read((String) row.get("layout_json"), ((Number) row.get("pages")).intValue());
+        }
+    }
+
+    LectureSource lectureSource(String id, int version) {
+        admin();
+        id(id);
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT v.title,v.format,v.content_hash,v.content,u.username AS uploader,s.pages,l.layout_json "
+                + "FROM knowledge_version v JOIN knowledge_document d ON d.id=v.document_id "
+                + "LEFT JOIN user_info u ON u.uuid=v.created_by "
+                + "LEFT JOIN knowledge_source s ON s.document_id=v.document_id AND s.version=v.version "
+                + "LEFT JOIN knowledge_pdf_layout l ON l.document_id=v.document_id AND l.version=v.version "
+                + "WHERE d.id=? AND d.state='ACTIVE' AND v.version=? AND v.state<>'DELETED'", id, version);
+        if (rows.isEmpty()) throw new ObjectiveException(404, "来源资料或版本不存在");
+        return new LectureSource(id, version, rows.get(0));
+    }
+
+    void verifyLectureSource(LectureSource source) {
+        admin();
+        Integer present = jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_version v JOIN knowledge_document d ON d.id=v.document_id "
+                + "WHERE d.id=? AND d.state='ACTIVE' AND v.version=? AND v.state<>'DELETED' AND v.content_hash=?",
+                Integer.class, source.id, source.version, source.hash);
+        if (!Integer.valueOf(1).equals(present)) throw new ObjectiveException(409, "来源资料已变更，请重新选取片段");
+    }
+
+    Map<String,Object> replayLecture(String requestId, String inputHash) {
+        return created(admin(), requestId, inputHash);
+    }
+
+    Map<String,Object> createLecture(LectureSource source, String requestId, String inputHash, String title, String content) {
+        String actor = admin();
+        KnowledgeDTO.Upload dto = new KnowledgeDTO.Upload();
+        dto.setRequestId(requestId);
+        dto.setTitle(title);
+        dto.setContent(content);
+        dto.setFormat("markdown");
+        dto.setVisibility("ADMIN");
+        validate(dto);
+        return create(dto, actor, inputHash, source);
+    }
+
+    private boolean isLecture(String id, int version) {
+        return Integer.valueOf(1).equals(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM knowledge_lecture_source WHERE document_id=? AND version=?", Integer.class, id, version));
+    }
+
     public Map<String,Object> upload(String id, KnowledgeDTO.Upload dto) {
         String actor = admin(); validate(dto);
         return tx(() -> {
@@ -128,9 +214,10 @@ public class KnowledgeManager {
             boolean same = dto.getTitle().equals(previous.get("title")) && dto.getFormat().equals(previous.get("format")) && RagServiceClient.hash(dto.getContent()).equals(previous.get("content_hash"));
             if (dto instanceof KnowledgePdfUpload) {
                 KnowledgePdfUpload pdf = (KnowledgePdfUpload) dto;
-                List<Map<String,Object>> sources = jdbc.queryForList("SELECT source_name,source_hash,extraction_mode FROM knowledge_source WHERE document_id=? AND version=?", id, latest);
+                List<Map<String,Object>> sources = jdbc.queryForList("SELECT s.source_name,s.source_hash,s.extraction_mode,l.layout_json FROM knowledge_source s LEFT JOIN knowledge_pdf_layout l USING(document_id,version) WHERE s.document_id=? AND s.version=?", id, latest);
                 same = same && !sources.isEmpty() && pdf.sourceName.equals(sources.get(0).get("source_name")) && pdf.sourceHash.equals(sources.get(0).get("source_hash"));
-                same = same && pdf.extractionMode().equals(sources.get(0).get("extraction_mode"));
+                same = same && pdf.extractionMode().equals(sources.get(0).get("extraction_mode"))
+                        && Objects.equals(pdf.layout, sources.get(0).get("layout_json"));
             }
             if(dto instanceof KnowledgeVideoUpload){
                 KnowledgeVideoUpload video=(KnowledgeVideoUpload)dto;
@@ -138,10 +225,19 @@ public class KnowledgeManager {
                 same=same&&!sources.isEmpty()&&video.assetId.equals(sources.get(0).get("asset_id"))&&video.sourceName.equals(sources.get(0).get("source_name"))
                         &&video.sourceHash.equals(sources.get(0).get("source_hash"))&&video.modelHash.equals(sources.get(0).get("model_hash"))&&video.mode.equals(sources.get(0).get("extraction_mode"));
             }
+            boolean isLecture = isLecture(id, latest);
+            if (isLecture && !"markdown".equals(dto.getFormat()))
+                throw new ObjectiveException(400, "讲义校订请使用 Markdown");
             int target = latest;
             if (!same) {
                 if (latest == Integer.MAX_VALUE) throw new ObjectiveException(400, "资料版本数已达上限");
-                target++; version(id, target, actor, dto);
+                target++;
+                version(id, target, actor, dto);
+                if (isLecture) {
+                    jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name) "
+                            + "SELECT document_id,?,source_document_id,source_version,source_title,source_uploader_name "
+                            + "FROM knowledge_lecture_source WHERE document_id=? AND version=?", target, id, latest);
+                }
             }
             if (!same || !dto.getVisibility().equals(doc.get("visibility")))
                 jdbc.update("UPDATE knowledge_document SET title=?,visibility=?,latest_version=?,revision=revision+1,updated_at=? WHERE id=?", dto.getTitle(), dto.getVisibility(), target, time(), id);
@@ -154,6 +250,8 @@ public class KnowledgeManager {
             Map<String,Object> doc = document(id, true); active(doc); revision(doc, dto.getExpectedRevision());
             List<Map<String,Object>> versions = jdbc.queryForList("SELECT state FROM knowledge_version WHERE document_id=? AND version=?", id, dto.getVersion());
             if (versions.isEmpty() || !"INDEXED".equals(versions.get(0).get("state"))) throw new ObjectiveException(409, "该版本尚未完成入库，不能发布");
+            if (isLecture(id, dto.getVersion()) && !dto.isReviewedLecture())
+                throw new ObjectiveException(400, "请校订讲义正文，并确认审核后再发布");
             jdbc.update("UPDATE knowledge_document SET published_version=?,revision=revision+1,updated_at=? WHERE id=?", dto.getVersion(), time(), id); return detail(id);
         });
     }
@@ -197,19 +295,54 @@ public class KnowledgeManager {
         result.put("latestVersion", doc.get("latest_version")); result.put("publishedVersion", doc.get("published_version")); result.put("indexConfigured", index.configured());
         result.put("versions", jdbc.queryForList("SELECT v.version,v.title,v.format,v.content_hash AS contentHash,v.state,v.chunks,v.created_at AS createdAt,v.indexed_at AS indexedAt,j.state AS jobState,j.attempts,j.next_run_at AS nextRunAt,j.last_error AS lastError FROM knowledge_version v LEFT JOIN knowledge_job j ON j.document_id=v.document_id AND j.version=v.version AND j.operation='INGEST' WHERE v.document_id=? ORDER BY v.version DESC LIMIT 100", id)); return result;
     }
+    public Map<String,Object> indexProgress(String id, int version) {
+        admin();
+        active(document(id, false));
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT v.content_hash,j.state,j.updated_at FROM knowledge_job j "
+                + "JOIN knowledge_version v ON v.document_id=j.document_id AND v.version=j.version "
+                + "WHERE j.document_id=? AND j.version=? AND j.operation='INGEST'", id, version);
+        if (rows.isEmpty()) throw new ObjectiveException(404, "入库任务不存在");
+        Map<String,Object> job = rows.get(0);
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("state", job.get("state"));
+        if ("RUNNING".equals(job.get("state"))) {
+            KnowledgeDTO.VersionRef ref = new KnowledgeDTO.VersionRef();
+            ref.setDocumentId(id);
+            ref.setVersion(version);
+            ref.setContentHash((String) job.get("content_hash"));
+            result.put("elapsedSeconds", Math.max(0, (now() - ((Timestamp) job.get("updated_at")).getTime()) / 1000));
+            try {
+                result.putAll(index.ingestProgress(ref));
+            } catch (ObjectiveException unavailable) {
+                result.put("stage", "WAITING");
+            }
+        }
+        admin();
+        return result;
+    }
+
     public Map<String,Object> adminVersion(String id, int version) {
         admin(); document(id, false); List<Map<String,Object>> rows = jdbc.queryForList("SELECT version,title,format,content_hash AS contentHash,content,state FROM knowledge_version WHERE document_id=? AND version=?", id, version);
         if (rows.isEmpty()) throw new ObjectiveException(404, "资料版本不存在"); Map<String,Object> result = rows.get(0);
         if ("pdf".equals(result.get("format"))) result.put("source", sourceMetadata(id, version));
         if ("video".equals(result.get("format"))) result.put("source", videoMetadata(id,version));
+        List<Map<String,Object>> origins = jdbc.queryForList("SELECT source_document_id AS sourceId,source_version AS sourceVersion,"
+                + "source_title AS sourceTitle,source_uploader_name AS sourceUploaderName "
+                + "FROM knowledge_lecture_source WHERE document_id=? AND version=?", id, version);
+        if (!origins.isEmpty()) result.put("lecture", origins.get(0));
         admin(); return result;
     }
 
     private Map<String,Object> sourceMetadata(String id, int version) {
-        List<Map<String,Object>> rows = jdbc.queryForList("SELECT source_name AS name,source_hash AS hash,byte_length AS byteLength,pages,empty_pages AS emptyPages,extraction_mode AS extractionMode FROM knowledge_source WHERE document_id=? AND version=?", id, version);
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.source_name AS name,s.source_hash AS hash,s.byte_length AS byteLength,s.pages,s.empty_pages AS emptyPages,s.extraction_mode AS extractionMode,l.layout_json AS layoutJson FROM knowledge_source s LEFT JOIN knowledge_pdf_layout l USING(document_id,version) WHERE s.document_id=? AND s.version=?", id, version);
         if (rows.isEmpty()) throw new ObjectiveException(503, "PDF 原件信息不可用，请联系管理员");
         Map<String,Object> result = rows.get(0);
-        result.put("emptyPages", KnowledgePdfManager.emptyPages((String)result.get("emptyPages"), ((Number)result.get("pages")).intValue())); return result;
+        int pages = ((Number) result.get("pages")).intValue();
+        result.put("emptyPages", KnowledgePdfManager.emptyPages((String) result.get("emptyPages"), pages));
+        com.fasterxml.jackson.databind.JsonNode layout = PdfLayout.read((String) result.remove("layoutJson"), pages);
+        if (layout != null) result.put("layout", layout);
+        return result;
     }
     private Map<String,Object> videoMetadata(String id,int version){
         List<Map<String,Object>> rows=jdbc.queryForList("SELECT source_name AS name,source_hash AS hash,byte_length AS byteLength,duration_ms AS durationMs,mime,language,extraction_mode AS extractionMode FROM knowledge_video_source WHERE document_id=? AND version=?",id,version);
@@ -227,9 +360,9 @@ public class KnowledgeManager {
         if(page<1||page>100000||keyword!=null&&length(keyword)>200)throw new ObjectiveException(400,"分页或搜索条件无效");
         String pattern="%"+(keyword==null?"":keyword.trim()).replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         String scope=maintainer()?"":" AND d.visibility='PUBLIC'";
-        String from=" FROM knowledge_document d JOIN knowledge_version v ON v.document_id=d.id AND v.version=d.published_version WHERE d.state='ACTIVE' AND v.state='INDEXED'"+scope+" AND v.title LIKE ? ESCAPE '!'";
+        String from=" FROM knowledge_document d JOIN knowledge_version v ON v.document_id=d.id AND v.version=d.published_version LEFT JOIN user_info u ON u.uuid=v.created_by LEFT JOIN knowledge_lecture_source l ON l.document_id=v.document_id AND l.version=v.version WHERE d.state='ACTIVE' AND v.state='INDEXED'"+scope+" AND v.title LIKE ? ESCAPE '!'";
         long total=jdbc.queryForObject("SELECT COUNT(*)"+from,Long.class,pattern);
-        List<Map<String,Object>> rows=jdbc.queryForList("SELECT d.id,d.revision,v.version,v.title,d.updated_at AS updatedAt"+from+" ORDER BY d.updated_at DESC,d.id LIMIT 20 OFFSET ?",pattern,(page-1)*20);
+        List<Map<String,Object>> rows=jdbc.queryForList("SELECT d.id,d.revision,v.version,v.title,v.format,u.username AS uploaderName,CASE WHEN l.document_id IS NULL THEN 0 ELSE 1 END AS reviewedLecture,l.source_uploader_name AS sourceUploaderName,d.updated_at AS updatedAt"+from+" ORDER BY d.updated_at DESC,d.id LIMIT 20 OFFSET ?",pattern,(page-1)*20);
         if(!rows.isEmpty()){
             List<String> matches=new ArrayList<>();List<Object> args=new ArrayList<>();
             for(Map<String,Object> row:rows){matches.add("(id=? AND revision=? AND published_version=?)");args.add(row.get("id"));args.add(row.get("revision"));args.add(row.get("version"));}
@@ -358,7 +491,7 @@ public class KnowledgeManager {
                     throw new ObjectiveException(502, "PDF 引用页号无效");
                 }
                 int page = Integer.parseInt(heading.substring(2, heading.length() - 2));
-                if (page > pages.length || page > 200 || !pages[page - 1].contains(excerpt)) {
+                if (page > pages.length || page > KnowledgeLimits.PDF_PAGES || !pages[page - 1].contains(excerpt)) {
                     throw new ObjectiveException(502, "PDF 引用页号与正文不符");
                 }
                 hit.setPage(page);
@@ -405,11 +538,13 @@ public class KnowledgeManager {
     public Map<String,Object> read(String id,Integer version) {
         String uid=uid();access.requireChat(uid);Map<String,Object> doc=document(id,false);active(doc);
         if(doc.get("published_version")==null || !maintainer()&&!"PUBLIC".equals(doc.get("visibility")) || version!=null&&version.longValue()!=number(doc.get("published_version"))) throw new ObjectiveException(404,"资料不存在或已撤回");
-        Map<String,Object> row=jdbc.queryForMap("SELECT version,title,format,content_hash,content,state FROM knowledge_version WHERE document_id=? AND version=?",id,doc.get("published_version"));
+        Map<String,Object> row=jdbc.queryForMap("SELECT v.version,v.title,v.format,v.content_hash,v.content,v.state,u.username AS uploaderName,CASE WHEN l.document_id IS NULL THEN 0 ELSE 1 END AS reviewedLecture,l.source_uploader_name AS sourceUploaderName "
+                + "FROM knowledge_version v LEFT JOIN user_info u ON u.uuid=v.created_by "
+                + "LEFT JOIN knowledge_lecture_source l ON l.document_id=v.document_id AND l.version=v.version WHERE v.document_id=? AND v.version=?",id,doc.get("published_version"));
         if(!"INDEXED".equals(row.get("state"))) throw new ObjectiveException(404,"资料不存在或已撤回");
         Map<String,Object> source="pdf".equals(row.get("format"))?sourceMetadata(id,((Number)row.get("version")).intValue()):null;
         if("video".equals(row.get("format")))source=videoMetadata(id,((Number)row.get("version")).intValue());
         Map<String,Object> current=document(id,false);if(!Objects.equals(doc.get("revision"),current.get("revision"))) throw changed();access.requireChat(uid);
-        Map<String,Object> result=new LinkedHashMap<>();for(String key:Arrays.asList("version","title","format","content"))result.put(key,row.get(key));result.put("id",id);if(source!=null)result.put("source",source);return result;
+        Map<String,Object> result=new LinkedHashMap<>();for(String key:Arrays.asList("version","title","format","content","uploaderName","reviewedLecture","sourceUploaderName"))result.put(key,row.get(key));result.put("id",id);if(source!=null)result.put("source",source);return result;
     }
 }

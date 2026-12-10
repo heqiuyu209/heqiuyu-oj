@@ -2,17 +2,28 @@ import axios from 'axios';
 import { videoAccessPath, serializeVideoAccess } from './knowledgeVideo';
 const admin = '/api/admin/knowledge';
 export default {
+  knowledgeLearningPath: () => axios.get('/api/knowledge/learning-path'),
+  recordKnowledgeLesson: (lessonId, read) => axios.post('/api/knowledge/learning-path/progress', { lessonId, read }),
   knowledgeDirectory: params => axios.get('/api/knowledge/documents', { params }),
   knowledgeDocument: (id, version) => axios.get('/api/knowledge/documents/' + encodeURIComponent(id), { params: { version } }),
   knowledgeSearch: data => axios.post('/api/knowledge/search', data, { timeout: 35000 }),
-  knowledgeAnswer: data => axios.post('/api/knowledge/answer', data, { timeout: 100000 }),
+  knowledgeAnswer: (data, config) => axios.post('/api/knowledge/answer', data, { timeout: 100000, ...config }),
   knowledgeAdminList: params => axios.get(admin, { params }),
   knowledgeAdminDetail: id => axios.get(admin + '/documents/' + encodeURIComponent(id)),
   knowledgeAdminVersion: (id, version) => axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version),
+  knowledgeLectureExcerpt: (id, version, section, topic) =>
+    axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-excerpt', { params: { section, topic } }),
+  knowledgeIndexProgress: (id, version) =>
+    axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/index-progress', { timeout: 6000 }),
+  knowledgeReextractPdf: (id, version, data) =>
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/reextract', data, { timeout: 160000 }),
+  knowledgeLectureDraft: (id, version, data) =>
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 90000 }),
   knowledgeUpload: (id, data) => axios.post(admin + '/documents' + (id ? '/' + encodeURIComponent(id) + '/versions' : ''), data),
-  knowledgeUploadPdf: (id, file, metadata) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
-    params: metadata, headers: { 'Content-Type': 'application/pdf' }, timeout: metadata.ocr ? 120000 : 70000,
+  knowledgeUploadPdf: (id, file, metadata, onUploadProgress) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
+    onUploadProgress, params: metadata, headers: { 'Content-Type': 'application/pdf' }, timeout: metadata.ocr ? 1920000 : 210000,
   }),
+  knowledgeVideoLink: url => axios.post(admin + '/bilibili-subtitles', { url }, { timeout: 45000 }),
   knowledgeVideoImports: () => axios.get(admin + '/video-imports'),
   knowledgeVideoImport: id => axios.get(admin + '/video-imports/' + encodeURIComponent(id)),
   knowledgeUploadVideo: (file, metadata, options = {}) => axios.post(admin + '/video-imports', file, {

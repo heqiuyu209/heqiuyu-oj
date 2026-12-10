@@ -23,7 +23,7 @@ class KnowledgeManagerTest {
     AtomicLong clock;boolean administrator;String actor;int nonce;
     @BeforeEach void setup() throws Exception {
         DriverManagerDataSource source=new DriverManagerDataSource("jdbc:h2:mem:knowledge_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa","");
-        jdbc=new JdbcTemplate(source);jdbc.execute("CREATE TABLE user_info(uuid VARCHAR(32) PRIMARY KEY,status INT)");jdbc.update("INSERT INTO user_info VALUES('alice',0),('bob',0)");
+        jdbc=new JdbcTemplate(source);jdbc.execute("CREATE TABLE user_info(uuid VARCHAR(32) PRIMARY KEY,status INT,username VARCHAR(255))");jdbc.update("INSERT INTO user_info VALUES('alice',0,'Alice'),('bob',0,'Bob')");
         String schema=StreamUtils.copyToString(new ClassPathResource("knowledge-base.sql").getInputStream(),StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_bin","");
         try(Connection c=source.getConnection()){ScriptUtils.executeSqlScript(c,new ByteArrayResource(schema.getBytes(StandardCharsets.UTF_8)));}
         administrator=true;actor="alice";clock=new AtomicLong(1000000);index=mock(RagServiceClient.class);access=mock(AiAccessGuard.class);
@@ -210,10 +210,87 @@ class KnowledgeManagerTest {
         String id=create();publish(id);KnowledgeDTO.Change stale=change(id,1);manager.unpublish(id,change(id,1));fail(()->manager.publish(id,stale),409);fail(()->manager.remove(id,stale),409);
         manager.retry(id,1,change(id,1));assertEquals("INDEXED",jdbc.queryForObject("SELECT state FROM knowledge_version",String.class));
     }
+    @Test void lectureDraftKeepsPrivateVersionProvenanceAcrossReviewAndPublication() {
+        String privateExcerpt = "仅后台可见的原文片段";
+        KnowledgeDTO.Upload original = upload(privateExcerpt);
+        original.setTitle("私有原资料标题");
+        original.setVisibility("ADMIN");
+        String sourceId = (String) manager.create(original).get("id");
+        KnowledgeLectureManager lectures = new KnowledgeLectureManager();
+        AiAssistantManager assistant = mock(AiAssistantManager.class);
+        ReflectionTestUtils.setField(lectures, "knowledge", manager);
+        ReflectionTestUtils.setField(lectures, "assistant", assistant);
+        ReflectionTestUtils.setField(lectures, "access", access);
+        ReflectionTestUtils.setField(lectures, "json", new com.fasterxml.jackson.databind.ObjectMapper());
+
+        actor = "bob";
+        assertEquals(privateExcerpt, lectures.preview(sourceId, 1, 1).get("excerpt"));
+        KnowledgeDTO.LectureDraft command = new KnowledgeDTO.LectureDraft();
+        command.setRequestId("obj_lecture_test");
+        command.setTitle("公开讲义");
+        command.setSections(Collections.singletonList(1));
+        command.setModelFingerprint(String.join("", Collections.nCopies(64,"a")));
+        fail(() -> lectures.generate(sourceId, 1, command), 400);
+        verifyNoInteractions(assistant);
+
+        command.setAllowModelExcerpts(true);
+        when(assistant.generateFromMaterial(anyList(), eq(command.getModelFingerprint()), any(Runnable.class)))
+                .thenAnswer(call -> {
+                    List<Map<String,String>> messages = call.getArgument(0);
+                    assertTrue(messages.get(1).get("content").contains(privateExcerpt));
+                    assertFalse(messages.get(1).get("content").contains(sourceId));
+                    assertFalse(messages.get(1).get("content").contains(original.getTitle()));
+                    assertFalse(messages.get(1).get("content").contains("Alice"));
+                    call.<Runnable>getArgument(2).run();
+                    return Collections.singletonMap("content", "# 草稿\n\n模型整理的讲义");
+                });
+        Map<String,Object> created = lectures.generate(sourceId, 1, command);
+        String id = (String) created.get("id");
+        assertEquals(id, lectures.generate(sourceId, 1, command).get("id"));
+        verify(assistant, times(1)).generateFromMaterial(anyList(), anyString(), any(Runnable.class));
+        assertEquals("ADMIN", created.get("visibility"));
+        assertNull(created.get("publishedVersion"));
+
+        KnowledgeDTO.Upload edit = upload("# 讲义\n\n管理员校订后的正文");
+        edit.setTitle("公开讲义");
+        edit.setExpectedRevision(revision(id));
+        manager.upload(id, edit);
+        assertEquals(1, ((Map<?,?>) manager.adminVersion(id, 2).get("lecture")).get("sourceVersion"));
+        jobs.processOne();
+        jobs.processOne();
+        jobs.processOne();
+        fail(() -> manager.publish(id, change(id, 2)), 400);
+
+        administrator = false;
+        assertEquals(0L, manager.directory(1, null).get("total"));
+        fail(() -> manager.read(id, null), 404);
+        fail(() -> lectures.preview(sourceId, 1, 1), 403);
+        administrator = true;
+        KnowledgeDTO.Change publish = change(id, 2);
+        publish.setReviewedLecture(true);
+        manager.publish(id, publish);
+
+        jdbc.update("UPDATE user_info SET username='Renamed' WHERE uuid='alice'");
+        administrator = false;
+        Map<String,Object> reading = manager.read(id, 2);
+        assertEquals(edit.getContent(), reading.get("content"));
+        assertEquals(1, ((Number) reading.get("reviewedLecture")).intValue());
+        assertEquals("Alice", reading.get("sourceUploaderName"));
+        assertEquals("Bob", reading.get("uploaderName"));
+        assertFalse(reading.toString().contains(sourceId));
+        assertFalse(reading.toString().contains(original.getTitle()));
+        assertFalse(reading.toString().contains(privateExcerpt));
+        assertFalse(reading.containsKey("source"));
+        Map<?,?> directory = (Map<?,?>) ((List<?>) manager.directory(1, null).get("items")).get(0);
+        assertEquals("Alice", directory.get("sourceUploaderName"));
+        assertFalse(directory.toString().contains(sourceId));
+        fail(() -> manager.read(sourceId, 1), 404);
+    }
+
     @Test void directoryShowsPublishedTitlesOnlyAndNeverReturnsBodyOrDraftMetadata(){
         String id=create();publish(id);KnowledgeDTO.Upload next=upload("private draft body");next.setTitle("尚未发布的标题");next.setExpectedRevision(revision(id));manager.upload(id,next);
         KnowledgeDTO.Upload hidden=upload("admin content");hidden.setVisibility("ADMIN");String adminId=(String)manager.create(hidden).get("id");jobs.processOne();jobs.processOne();manager.publish(adminId,change(adminId,1));
         administrator=false;Map<String,Object> directory=manager.directory(1,null);assertEquals(1L,directory.get("total"));Map<?,?> row=(Map<?,?>)((List<?>)directory.get("items")).get(0);
-        assertEquals("算法讲义",row.get("title"));assertFalse(row.containsKey("content"));assertFalse(row.containsKey("revision"));assertEquals(0L,manager.directory(1,"尚未发布").get("total"));
+        assertEquals("Alice",row.get("uploaderName"));assertEquals("Alice",manager.read(id,1).get("uploaderName"));assertEquals("算法讲义",row.get("title"));assertFalse(row.containsKey("content"));assertFalse(row.containsKey("revision"));assertEquals(0L,manager.directory(1,"尚未发布").get("total"));
     }
 }

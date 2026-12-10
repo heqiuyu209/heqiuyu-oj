@@ -10,7 +10,7 @@ const countMath = html => (html.match(/class="katex"/g) || []).length;
 const countFallback = html => (html.match(/class="knowledge-math-fallback"/g) || []).length;
 
 (async () => {
-  const { renderKnowledgeMarkdown: render } = await import(pathToFileURL(path.resolve(__dirname, '../src/common/knowledgeMarkdown.js')));
+  const { renderKnowledgeMarkdown: render, plainTextToMarkdown } = await import(pathToFileURL(path.resolve(__dirname, '../src/common/knowledgeMarkdown.js')));
   if (process.argv.includes('--expansion-probe')) {
     const recursive = render(String.raw`$\def\loop{\loop}\loop$`);
     const doubling = render(String.raw`$\def\a{a}\edef\b{\a\a}\edef\c{\b\b}\edef\d{\c\c}\edef\e{\d\d}\edef\f{\e\e}\edef\g{\f\f}\edef\h{\g\g}\edef\i{\h\h}\edef\j{\i\i}\edef\k{\j\j}\edef\l{\k\k}\edef\m{\l\l}\edef\n{\m\m}\edef\o{\n\n}\o$`);
@@ -22,6 +22,14 @@ const countFallback = html => (html.match(/class="knowledge-math-fallback"/g) ||
 
   const checks = [];
   function check(name, run) { run(); checks.push(name); }
+  check('TXT becomes editable Markdown while preserving literal markup and indentation', () => {
+    const source = '  # 资料\r\n```\r\n<img src=x> $x$';
+    const content = plainTextToMarkdown(source);
+    const html = render(content, true);
+    assert.match(content, /^`{4}text\n/);
+    assert.equal(html, '<pre><code class="language-text">  # 资料\n```\n&lt;img src=x&gt; $x$\n</code></pre>\n');
+    assert.equal(plainTextToMarkdown(' \r\n '), ' \n ');
+  });
   check('Every direct and legacy consumer resolves the patched KaTeX version', () => {
     const lock = require('../package-lock.json');
     const versions = Object.entries(lock.packages).filter(([key]) => key.endsWith('/katex')).map(([, pkg]) => pkg.version);

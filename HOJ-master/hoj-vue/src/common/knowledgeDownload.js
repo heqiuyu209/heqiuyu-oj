@@ -1,5 +1,6 @@
 // Validate error blobs before creating a download; the shared Axios handler
 // deliberately delegates binary response errors to their caller.
+export const pdfLimits = Object.freeze({ bytes: 128 * 1024 * 1024, pages: 800, characters: 1000000 });
 const invalid = message => Object.assign(new Error(message), { data: { msg: message } });
 export async function knowledgePdfBlob(response) {
   const blob = response && response.data;
@@ -12,7 +13,7 @@ export async function knowledgePdfBlob(response) {
     }
     throw invalid(message);
   }
-  if (blob.size < 5 || blob.size > 33554432 || await blob.slice(0, 5).text() !== '%PDF-') throw invalid('PDF 原件响应无效，请重试。');
+  if (blob.size < 5 || blob.size > pdfLimits.bytes || await blob.slice(0, 5).text() !== '%PDF-') throw invalid('PDF 原件响应无效，请重试。');
   return blob;
 }
 

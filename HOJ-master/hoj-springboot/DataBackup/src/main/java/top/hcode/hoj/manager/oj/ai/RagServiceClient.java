@@ -103,7 +103,7 @@ public class RagServiceClient {
         if("video".equals(dto.getFormat()))try{VideoTranscript.parse(dto.getContent());}catch(IllegalArgumentException error){throw new ObjectiveException(400,"视频时间轴无效");}
         JsonNode result = post("ingest", dto, "pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_INGEST_TIMEOUT_MS : 115000);
         if (!sameVersion(result, dto) || !"INDEXED".equals(result.path("state").asText()) || !result.path("chunks").isIntegralNumber() || !result.path("chunks").canConvertToInt()
-                || result.path("chunks").asInt() < 1 || result.path("chunks").asInt() > 400) throw invalidResult();
+                || result.path("chunks").asInt() < 1 || result.path("chunks").asInt() > ("pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_CHUNKS : 400)) throw invalidResult();
         return result.path("chunks").asInt();
     }
 
@@ -174,24 +174,44 @@ public class RagServiceClient {
     private KnowledgeDTO.PdfText extractPdf(byte[] bytes, boolean ocr) {
         if (bytes == null || bytes.length < 5 || bytes.length > KnowledgeLimits.PDF_BYTES
                 || !"%PDF-".equals(new String(bytes, 0, 5, StandardCharsets.US_ASCII)))
-            throw new ObjectiveException(400, "请选择 32 MiB 以内的有效 PDF 文件");
-        JsonNode result = exchange(ocr ? "extract-pdf-ocr" : "extract-pdf", bytes, ContentType.create("application/pdf"), ocr ? 105000 : 55000, KnowledgeLimits.PDF_BYTES, KnowledgeLimits.PDF_RESULT_BYTES);
+            throw new ObjectiveException(400, "请选择 128 MiB 以内的有效 PDF 文件");
+        JsonNode result = exchange(ocr ? "extract-pdf-ocr" : "extract-pdf", bytes, ContentType.create("application/pdf"), ocr ? 1830000 : 150000, KnowledgeLimits.PDF_BYTES, KnowledgeLimits.PDF_RESULT_BYTES);
         try {
-            if (result.size() != 5 || !result.path("sourceHash").isTextual() || !hash(bytes).equals(result.path("sourceHash").asText())
+            if (result.size() != (result.has("layout") ? 6 : 5) || !result.path("sourceHash").isTextual() || !hash(bytes).equals(result.path("sourceHash").asText())
                     || !result.path("content").isTextual() || !result.path("pages").isIntegralNumber() || !result.path("pages").canConvertToInt()
                     || !(ocr ? Collections.singletonList("pdfium-tesseract-chi_sim-eng-v1") : Arrays.asList("pypdf-6.21.1", "pymupdf-text-v1")).contains(result.path("parser").asText()) || !result.path("emptyPages").isArray()) throw invalidResult();
             String content = result.path("content").asText();
             if (content.trim().isEmpty() || length(content) > KnowledgeLimits.PDF_CHARACTERS || content.indexOf('\0') >= 0 || content.indexOf('\r') >= 0) throw invalidResult();
             String[] pages = content.split("\n\f\n", -1);
-            if (pages.length < 1 || pages.length > 200 || result.path("pages").asInt() != pages.length) throw invalidResult();
+            if (pages.length < 1 || pages.length > KnowledgeLimits.PDF_PAGES || result.path("pages").asInt() != pages.length) throw invalidResult();
             List<Integer> empty = new ArrayList<>();
             for (int i = 0; i < pages.length; i++) { if (pages[i].indexOf('\f') >= 0) throw invalidResult(); if (pages[i].trim().isEmpty()) empty.add(i + 1); }
             if (result.path("emptyPages").size() != empty.size()) throw invalidResult();
             for (int i = 0; i < empty.size(); i++) if (!result.path("emptyPages").get(i).isIntegralNumber()
                     || !result.path("emptyPages").get(i).canConvertToInt() || result.path("emptyPages").get(i).asInt() != empty.get(i)) throw invalidResult();
+            PdfLayout.validate(result.get("layout"), pages.length, empty);
             return json.treeToValue(result, KnowledgeDTO.PdfText.class);
         } catch (ObjectiveException e) { throw e; }
         catch (Exception e) { throw invalidResult(); }
+    }
+
+    Map<String,Object> ingestProgress(KnowledgeDTO.VersionRef ref) {
+        ref(ref);
+        JsonNode result = post("ingest-progress", referenceBody(ref), 4200);
+        try {
+            String stage = result.path("stage").asText();
+            if (!Arrays.asList("WAITING", "STARTING", "CHUNKING", "EMBEDDING", "CONTEXT", "WRITING").contains(stage))
+                throw invalidResult();
+            int total = PdfLayout.integer(result.path("total"), 0, KnowledgeLimits.PDF_CHUNKS);
+            int done = PdfLayout.integer(result.path("done"), 0, total);
+            Map<String,Object> progress = new LinkedHashMap<>();
+            progress.put("stage", stage);
+            progress.put("done", done);
+            progress.put("total", total);
+            return progress;
+        } catch (IllegalArgumentException error) {
+            throw invalidResult();
+        }
     }
 
     public void delete(KnowledgeDTO.VersionRef ref) {
@@ -224,7 +244,7 @@ public class RagServiceClient {
                         || !item.path("score").isNumber()) throw invalidResult();
                 KnowledgeDTO.Hit hit = json.treeToValue(item, KnowledgeDTO.Hit.class);
                 if (!identities.contains(identity(hit)) || hit.getChunkId() == null || !hit.getChunkId().matches("[a-f0-9]{64}")
-                        || !chunkIds.add(hit.getChunkId()) || hit.getChunkIndex() < 0 || hit.getChunkIndex() >= 400
+                        || !chunkIds.add(hit.getChunkId()) || hit.getChunkIndex() < 0 || hit.getChunkIndex() >= KnowledgeLimits.PDF_CHUNKS
                         || hit.getExcerpt() == null || hit.getExcerpt().trim().isEmpty() || length(hit.getExcerpt()) > 1000
                         || !hash(hit.getExcerpt()).equals(hit.getChunkHash()) || hit.getTitle() == null || length(hit.getTitle()) > 200
                         || hit.getHeadingPath() == null || length(hit.getHeadingPath()) > 1000
@@ -303,9 +323,11 @@ public class RagServiceClient {
             case "PDF_NO_TEXT": message = "PDF 没有可提取文字；扫描件可启用本地 OCR，仍为空时请检查扫描质量"; break;
             case "PDF_OCR_FAILED": message = "本地 OCR 识别失败，请检查扫描质量或拆分文件重试"; break;
             case "PDF_ENCRYPTED": message = "暂不支持加密 PDF，请上传未加密文件"; break;
-            case "PDF_TOO_MANY_PAGES": message = "PDF 最多支持 200 页，请拆分文件"; break;
-            case "PDF_TOO_MUCH_TEXT": message = "PDF 提取文字超过 30 万字，请拆分文件"; break;
-            case "PDF_RESOURCE_LIMIT": case "PDF_CONTENT_STREAM_TOO_LARGE": message = "PDF 解析超过资源限制，请拆分文件"; break;
+            case "PDF_TOO_MANY_PAGES": message = "PDF 最多支持 800 页，请拆分文件"; break;
+            case "PDF_TOO_MUCH_TEXT": message = "PDF 提取文字超过 100 万字，请拆分文件"; break;
+            case "PDF_PARSE_TIMEOUT": message = "PDF 文字提取超时。如果能选中原文中的文字，请关闭 OCR 重试。扫描件可按章节导入"; break;
+            case "PDF_RESOURCE_LIMIT": message = "PDF 解析的内存或计算资源不足，可关闭 OCR 提取已有文字，或按章节导入"; break;
+            case "PDF_CONTENT_STREAM_TOO_LARGE": message = "PDF 含有过大的单页绘图内容，请压缩该页或重新导出 PDF"; break;
             case "PDF_UNSUPPORTED_TEXT": message = "PDF 文字编码不受支持，请转换后重试"; break;
             default: message = "PDF 文件损坏或格式不受支持";
         }

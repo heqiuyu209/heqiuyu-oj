@@ -7,6 +7,10 @@ import java.util.List;
 /** Internal index contracts. Browser input must never supply allowed versions. */
 public final class KnowledgeDTO {
     private KnowledgeDTO() {}
+    @Getter @Setter public static class LessonProgress {
+        private String lessonId;
+        private Boolean read;
+    }
     @Getter @Setter public static class Upload {
         private String requestId;
         private Long expectedRevision;
@@ -24,6 +28,14 @@ public final class KnowledgeDTO {
         private Long expectedRevision;
         private Integer version;
         private String visibility;
+        private boolean reviewedLecture;
+    }
+    @Getter @Setter public static class LectureDraft {
+        private String requestId;
+        private String title;
+        private List<Integer> sections;
+        private boolean allowModelExcerpts;
+        private String modelFingerprint;
     }
     @Getter @Setter public static class Search {
         private String query;
@@ -66,5 +78,6 @@ public final class KnowledgeDTO {
         private String content;
         private List<Integer> emptyPages;
         private String parser;
+        private com.fasterxml.jackson.databind.JsonNode layout;
     }
 }

@@ -24,7 +24,7 @@ class KnowledgePdfManagerTest {
     String content="第一页的前缀和算法。\n\f\n\n\f\n# 字面文字\n第三页的区间和公式。";
     @BeforeEach void setup() throws Exception {
         DriverManagerDataSource source=new DriverManagerDataSource("jdbc:h2:mem:pdf_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa","");
-        jdbc=new JdbcTemplate(source);jdbc.execute("CREATE TABLE user_info(uuid VARCHAR(32) PRIMARY KEY,status INT)");jdbc.update("INSERT INTO user_info VALUES('alice',0)");
+        jdbc=new JdbcTemplate(source);jdbc.execute("CREATE TABLE user_info(uuid VARCHAR(32) PRIMARY KEY,status INT,username VARCHAR(255))");jdbc.update("INSERT INTO user_info VALUES('alice',0,'Alice')");
         String schema=StreamUtils.copyToString(new ClassPathResource("knowledge-base.sql").getInputStream(),StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_bin","");
         try(Connection c=source.getConnection()){ScriptUtils.executeSqlScript(c,new ByteArrayResource(schema.getBytes(StandardCharsets.UTF_8)));}
         index=mock(RagServiceClient.class);access=mock(AiAccessGuard.class);when(index.configured()).thenReturn(true);when(index.ingest(any())).thenReturn(2);when(index.extractPdf(any())).thenAnswer(call->parsed());
@@ -60,7 +60,7 @@ class KnowledgePdfManagerTest {
         assertEquals(content,manager.adminVersion(id,1).get("content"));assertArrayEquals(large,jdbc.queryForObject("SELECT source_data FROM knowledge_source WHERE document_id=?",byte[].class,id));
         KnowledgeDTO.Upload plain=metadata();plain.setFormat("markdown");plain.setContent(content);fail(()->manager.create(plain),400);
         fail(()->pdf.upload(null,metadata(),"large.pdf",new ByteArrayInputStream(original),KnowledgeLimits.PDF_BYTES+1L),413);
-        text.setContent(String.join("",Collections.nCopies(300001,"文")));fail(()->send(null,metadata(),original),400);
+        text.setContent(String.join("",Collections.nCopies(KnowledgeLimits.PDF_CHARACTERS + 1,"文")));fail(()->send(null,metadata(),original),400);
     }
     @Test void nonceReplayReturnsReceiptWithoutParsingEvenWhenParserIsUnavailable(){
         KnowledgeDTO.Upload first=metadata();String id=(String)send(null,first,original).get("id");
@@ -239,7 +239,7 @@ class KnowledgePdfManagerTest {
     }
     @Test void nativeCorrectionValidationFailureDoesNotChangeVersionOrPublication(){
         String id=create();publish(id);long before=revision(id);
-        for(String invalid:Arrays.asList("", "lost page boundaries", content+"\f", content+"\0", content+"\uD800", String.join("",Collections.nCopies(300001,"文")))){
+        for(String invalid:Arrays.asList("", "lost page boundaries", content+"\f", content+"\0", content+"\uD800", String.join("",Collections.nCopies(KnowledgeLimits.PDF_CHARACTERS + 1,"文")))){
             KnowledgeDTO.Upload edit=metadata();edit.setSourceVersion(1);edit.setReviewedPdf(true);edit.setContent(invalid);edit.setExpectedRevision(before);fail(()->pdf.reuse(id,edit),400);
         }
         KnowledgeDTO.Upload missing=metadata();missing.setSourceVersion(1);missing.setReviewedPdf(true);missing.setExpectedRevision(before);fail(()->pdf.reuse(id,missing),400);

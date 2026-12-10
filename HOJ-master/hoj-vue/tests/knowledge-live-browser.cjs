@@ -45,13 +45,15 @@ module.exports=async function reviewKnowledge({account,output,expectedId,version
       const screenshot=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(output,'knowledge-real-pdf-review.png'),Buffer.from(screenshot.data,'base64'));
       assert.equal(errors.length,0,JSON.stringify(errors));return {apiMocked:false,correctedViaActualUi:true,identity,...saved,screenshots:['knowledge-real-pdf-review.png']};
     }
-    await cdp('Page.navigate',{url:'http://127.0.0.1:8080/knowledge'});await wait(`!!(${component('Knowledge')}&&${component('Knowledge')}.documents.length)`);
+    await cdp('Page.navigate',{url:'http://127.0.0.1:8080/knowledge?view=search'});await wait(`!!(${component('Knowledge')}&&${component('Knowledge')}.documents.length)`);
     assert(await ev(`!${component('Knowledge')}.allowModelExcerpts`));await ev(`${component('Knowledge')}.question=${JSON.stringify(question)};${component('Knowledge')}.submit()`);
     await wait(`!!${component('Knowledge')}.result`);assert(await ev(`!${component('Knowledge')}.result.modelUsed && ${component('Knowledge')}.result.items.some(i=>i.documentId===${JSON.stringify(expectedId)}&&i.version===${version})`));
     await sleep(250);let image=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(output,'knowledge-real-search.png'),Buffer.from(image.data,'base64'));
     await ev(`(()=>{const link=[...document.querySelectorAll('.knowledge-results a[href]')].find(item=>{const url=new URL(item.href);return url.origin===location.origin&&url.pathname===${JSON.stringify('/knowledge/'+expectedId)}&&Number(url.searchParams.get('version'))===${version}${pdfPage?'&&Number(url.searchParams.get("page"))==='+pdfPage:''}${Number.isFinite(videoTime)?'&&Number(url.searchParams.get("t"))==='+videoTime:''};});if(!link)throw Error('Expected verified source link was not rendered');link.scrollIntoView({block:'center'});link.click();return true;})()`);await wait(`!!(${component('KnowledgeDocument')}&&${component('KnowledgeDocument')}.document)`);
     if(pdfPage){
       assert(await ev(`${component('KnowledgeDocument')}.document.version===${version} && ${component('KnowledgeDocument')}.document.format==='pdf'`));
+      await wait(`document.querySelector('.pdf-preview-frame')?.src.includes('page=${pdfPage}&')`);
+      await ev(`document.querySelector('.pdf-text summary').click();true`);
       await wait(`document.querySelectorAll('[data-pdf-page]').length===${pdfPageCount} && document.activeElement.dataset.pdfPage==='${pdfPage}'`);
       assert(await ev(`!document.querySelector('[data-pdf-page="${pdfPage}"] h1')`));
       if(expectedPdfText)assert(await ev(`document.querySelector('[data-pdf-page="${pdfPage}"]').textContent.includes(${JSON.stringify(expectedPdfText)})`));

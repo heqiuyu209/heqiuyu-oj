@@ -1,0 +1,366 @@
+[
+  {
+    "id": "c",
+    "title": "C 语言入门",
+    "lessons": [
+      {
+        "id": "c-input-output",
+        "title": "输入输出与第一次提交",
+        "goal": "读入一组整数，按要求输出计算结果。",
+        "notes": [
+          "程序把输入读到变量里，再把结果写到标准输出。`scanf` 里的 `%d` 读取一个整数，`&a` 指定存入变量 `a`。",
+          "```c",
+          "#include <stdio.h>",
+          "",
+          "int main(void) {",
+          "    int a, b;",
+          "    if (scanf(\"%d %d\", &a, &b) != 2) return 0;",
+          "    printf(\"%d\\n\", a + b);",
+          "    return 0;",
+          "}",
+          "```",
+          "输入 `2 5`，输出 `7`。提交时让输出与题目要求一致，提示语只在本地调试时使用。",
+          "## 动手练",
+          "把程序改为输出两个整数的差。分别用 `8 3` 和 `3 8` 检查输出。"
+        ],
+        "problems": [
+          "1"
+        ]
+      },
+      {
+        "id": "c-control-flow",
+        "title": "条件与循环",
+        "goal": "用分支筛选数据，用循环累计结果。",
+        "notes": [
+          "`if` 负责在条件成立时执行一段代码。`for` 的三个部分分别决定起点、是否继续、下一步如何变化。",
+          "```c",
+          "#include <stdio.h>",
+          "",
+          "int main(void) {",
+          "    int count = 0;",
+          "    for (int i = 1; i <= 7; ++i) {",
+          "        if (i % 2 == 0) {",
+          "            ++count;",
+          "        }",
+          "    }",
+          "    printf(\"%d\\n\", count);",
+          "    return 0;",
+          "}",
+          "```",
+          "条件 `i % 2 == 0` 恰好选中 `2`、`4`、`6`，所以程序输出 `3`。",
+          "## 动手练",
+          "把计数改为求和。测试上限分别为 `1`、`2`、`7` 时的结果，留意循环是否包含上限。"
+        ]
+      },
+      {
+        "id": "c-arrays-strings",
+        "title": "数组与字符串",
+        "goal": "用下标遍历数组，并理解 C 字符串的结束符。",
+        "notes": [
+          "长度为 `n` 的数组，下标范围是 `0` 到 `n - 1`。C 字符串末尾还有一个 `\\0`，需要为它预留空间。",
+          "```c",
+          "#include <stdio.h>",
+          "",
+          "int main(void) {",
+          "    char word[11];",
+          "    if (scanf(\"%10s\", word) != 1) return 0;",
+          "    int count = 0;",
+          "    for (int i = 0; word[i] != '\\0'; ++i) {",
+          "        if (word[i] == 'a') ++count;",
+          "    }",
+          "    printf(\"%d\\n\", count);",
+          "    return 0;",
+          "}",
+          "```",
+          "输入 `banana`，输出 `3`。`%10s` 最多读入 10 个字符。",
+          "## 动手练",
+          "分别用 `a`、`bbbb`、`aaaaaaaaaa` 检查计数。再写一段循环，找出整数数组 `{3, -2, 8, 4}` 的最大值。"
+        ]
+      },
+      {
+        "id": "c-functions",
+        "title": "函数与参数",
+        "goal": "把可重复的计算写成函数，并能检查它的输入和返回值。",
+        "notes": [
+          "先想清楚函数要接收什么、返回什么。下面的 `larger` 只比较两个整数，调用者负责输入输出。",
+          "```c",
+          "#include <stdio.h>",
+          "",
+          "int larger(int a, int b) {",
+          "    return a > b ? a : b;",
+          "}",
+          "",
+          "int main(void) {",
+          "    int best = larger(larger(-3, 8), 5);",
+          "    printf(\"%d\\n\", best);",
+          "    return 0;",
+          "}",
+          "```",
+          "上例输出 `8`。内层调用先比较 `-3` 和 `8`，外层再把结果与 `5` 比较。",
+          "## 动手练",
+          "写一个 `abs_value` 函数。先测试 `-5`、`0`、`7`，再用它比较两个数谁的绝对值更大。"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cpp",
+    "title": "C++ 语法与常用 STL",
+    "lessons": [
+      {
+        "id": "cpp-streams",
+        "title": "输入输出与引用",
+        "goal": "用 C++ 写出熟悉的小程序，并看懂引用参数。",
+        "notes": [
+          "`std::cin` 和 `std::cout` 可以依次读写多个值。参数声明为 `int&` 时，函数可以修改调用方传入的变量。",
+          "```cpp",
+          "#include <iostream>",
+          "",
+          "void exchange(int& a, int& b) {",
+          "    int old = a;",
+          "    a = b;",
+          "    b = old;",
+          "}",
+          "",
+          "int main() {",
+          "    int a, b;",
+          "    if (!(std::cin >> a >> b)) return 0;",
+          "    exchange(a, b);",
+          "    std::cout << a << ' ' << b << '\\n';",
+          "}",
+          "```",
+          "## 动手练",
+          "输入 `2 5` 检查结果。去掉参数里的 `&` 再运行一次，观察调用后的两个变量。"
+        ]
+      },
+      {
+        "id": "cpp-containers",
+        "title": "string 与 vector",
+        "goal": "按实际数据长度保存文本和一组数值。",
+        "notes": [
+          "`std::string` 保存文本。`std::vector<int>` 保存一组整数，可以在读取数据时用 `push_back` 追加元素。",
+          "```cpp",
+          "#include <iostream>",
+          "#include <string>",
+          "#include <vector>",
+          "",
+          "int main() {",
+          "    std::string word = \"banana\";",
+          "    std::vector<std::string::size_type> positions;",
+          "    for (std::string::size_type i = 0; i < word.size(); ++i) {",
+          "        if (word[i] == 'a') positions.push_back(i);",
+          "    }",
+          "    for (auto index : positions) {",
+          "        std::cout << index << '\\n';",
+          "    }",
+          "}",
+          "```",
+          "输出的下标是 `1`、`3`、`5`。这里的 `auto` 让编译器按容器元素推断 `index` 的类型。",
+          "## 动手练",
+          "把字符串换成 `abracadabra`，记录字符 `b` 出现的位置。再练习读取 `n` 个整数到一个 vector。"
+        ]
+      },
+      {
+        "id": "cpp-stl",
+        "title": "sort 与遍历",
+        "goal": "使用标准库对一组数排序，再按顺序读取结果。",
+        "notes": [
+          "`std::sort(a.begin(), a.end())` 把 vector 按从小到大排列。`begin()` 指向第一个元素，`end()` 表示末尾之后的位置。",
+          "```cpp",
+          "#include <algorithm>",
+          "#include <iostream>",
+          "#include <vector>",
+          "",
+          "int main() {",
+          "    std::vector<int> values = {7, 3, 7, 1};",
+          "    std::sort(values.begin(), values.end());",
+          "    for (int value : values) std::cout << value << ' ';",
+          "    std::cout << '\\n';",
+          "}",
+          "```",
+          "输出 `1 3 7 7`。",
+          "## 动手练",
+          "先读入 `n` 个数然后排序。额外读入一个 `k`，输出排序后的第 `k` 个数，注意 `k` 与下标的关系。"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "algorithms",
+    "title": "算法学习",
+    "lessons": [
+      {
+        "id": "algo-enumeration",
+        "title": "复杂度与枚举",
+        "goal": "能估计循环次数，并判断直接枚举是否适合题目的数据规模。",
+        "notes": [
+          "检查数组的每个元素需要大约 $n$ 次操作。检查所有不同的下标对需要 $n(n-1)/2$ 次，通常记为 $O(n^2)$。",
+          "```cpp",
+          "long long pairs = 0;",
+          "for (int i = 0; i < n; ++i) {",
+          "    for (int j = i + 1; j < n; ++j) {",
+          "        if (static_cast<long long>(a[i]) + a[j] == target) ++pairs;",
+          "    }",
+          "}",
+          "```",
+          "## 动手练",
+          "对数组 `{1, 2, 3, 4}` 和目标值 `5` 手动列出下标对，再估计 `n = 100000` 时循环要执行多少次。"
+        ]
+      },
+      {
+        "id": "algo-sort",
+        "title": "排序与比较规则",
+        "goal": "根据题意选出排序关键字，并在排序后完成扫描。",
+        "notes": [
+          "有序的数据更容易比较相邻项。若按多个字段排序，先比较主关键字，再比较次关键字。",
+          "```cpp",
+          "std::sort(records.begin(), records.end(), [](const Record& left, const Record& right) {",
+          "    if (left.score != right.score) return left.score > right.score;",
+          "    return left.id < right.id;",
+          "});",
+          "```",
+          "这段比较器按分数降序，同分按编号升序。两个元素完全相同时，比较结果为 `false`。",
+          "## 动手练",
+          "给一组整数排序，扫描相邻元素找出重复值。用全相同和完全不同两组数据检查。"
+        ]
+      },
+      {
+        "id": "algo-binary-search",
+        "title": "二分查找",
+        "goal": "在有序数组里找出第一个不小于目标值的位置。",
+        "notes": [
+          "在升序数组 `a` 中查找 `x`。用半开区间 `[left, right)` 表示还要检查的元素。当 `a[mid] < x` 时，`mid` 和它左边的元素都可以排除。否则保留 `mid` 作为右边界。",
+          "```cpp",
+          "int left = 0, right = static_cast<int>(a.size());",
+          "while (left < right) {",
+          "    int mid = left + (right - left) / 2;",
+          "    if (a[mid] < x) left = mid + 1;",
+          "    else right = mid;",
+          "}",
+          "```",
+          "循环结束时，`left` 是答案。若它等于数组长度，表示数组里没有符合条件的值。",
+          "## 动手练",
+          "用数组 `{1, 3, 3, 6, 9}`，分别查 `3`、`4`、`10`。手动写出每轮的左右边界。"
+        ]
+      },
+      {
+        "id": "algo-prefix-sums",
+        "title": "前缀和",
+        "goal": "预处理一组数，用常数时间回答区间求和。",
+        "notes": [
+          "令 `prefix[i]` 表示前 `i` 个数的和，并令 `prefix[0] = 0`。求从第 `l` 个到第 `r` 个数的和，答案是 `prefix[r] - prefix[l - 1]`。",
+          "```cpp",
+          "std::vector<long long> prefix(n + 1, 0);",
+          "for (int i = 1; i <= n; ++i) {",
+          "    prefix[i] = prefix[i - 1] + a[i - 1];",
+          "}",
+          "long long intervalSum = prefix[r] - prefix[l - 1];",
+          "```",
+          "## 动手练",
+          "对 `{2, -1, 4, 3}` 求第 `2` 到第 `4` 项的和，再用 `[1, 1]` 和 `[1, 4]` 检查边界。"
+        ]
+      },
+      {
+        "id": "algo-two-pointers",
+        "title": "双指针",
+        "goal": "利用有序数组的单调性，减少寻找数对的次数。",
+        "notes": [
+          "从数组两端各放一个指针。和太小时右移左指针，和太大时左移右指针。每轮至少移动一个指针，总移动次数与数组长度成正比。",
+          "```cpp",
+          "int left = 0, right = n - 1;",
+          "while (left < right) {",
+          "    long long sum = static_cast<long long>(a[left]) + a[right];",
+          "    if (sum == target) break;",
+          "    if (sum < target) ++left;",
+          "    else --right;",
+          "}",
+          "```",
+          "## 动手练",
+          "对有序数组 `{1, 2, 5, 8, 12}` 查找和为 `10` 与 `20` 的数对，记录每步为什么能舍弃一个端点。"
+        ]
+      },
+      {
+        "id": "algo-structures",
+        "title": "栈、队列与堆",
+        "goal": "根据元素取出的顺序选用容器。",
+        "notes": [
+          "| 需要的取出顺序 | 可用容器 | 常见用途 |",
+          "| --- | --- | --- |",
+          "| 后进先出 | `stack` | 括号匹配 |",
+          "| 先进先出 | `queue` | 按层搜索 |",
+          "| 每次取当前最大值 | `priority_queue` | 维护优先级 |",
+          "这些容器都先检查 `empty()`，再读取队首或栈顶。`pop()` 删除元素，取值要在删除之前进行。",
+          "## 动手练",
+          "模拟 `push(2)`、`push(5)`、`push(3)` 后连续取三次，分别写出三个容器的取出顺序。"
+        ]
+      },
+      {
+        "id": "algo-search",
+        "title": "递归与基础搜索",
+        "goal": "描述一个可递归的状态，并能在到达边界时停下来。",
+        "notes": [
+          "枚举一个数组的所有子集时，每个位置都可以选择拿或不拿。用 `index` 记录正在决定的位置，用 `sum` 记录已选元素的和。",
+          "```cpp",
+          "void enumerate(const std::vector<int>& values, std::size_t index, long long sum) {",
+          "    if (index == values.size()) {",
+          "        std::cout << sum << '\\n';",
+          "        return;",
+          "    }",
+          "    enumerate(values, index + 1, sum);",
+          "    enumerate(values, index + 1, sum + values[index]);",
+          "}",
+          "```",
+          "从 `enumerate(values, 0, 0)` 开始。到达末尾时形成一个完整的选择，输出对应的和。",
+          "## 动手练",
+          "对 `{2, 3, 5}` 画三层选择树，找出和为 `5` 的子集。"
+        ]
+      },
+      {
+        "id": "algo-greedy",
+        "title": "贪心入门",
+        "goal": "在挑选最多互不重叠区间时，说明为什么先选结束更早的区间。",
+        "notes": [
+          "按结束时间从早到晚看区间。选一个结束最早的区间，会给后面留下至少同样多的时间。",
+          "处理 `[start, end)` 时，下一个区间的起点等于上一个区间的终点也算可选。",
+          "## 动手练",
+          "给定 `[1, 4)`、`[2, 3)`、`[3, 5)`、`[5, 7)`，按结束时间选择，并比较按开始时间选会得到几个。"
+        ]
+      },
+      {
+        "id": "algo-graphs",
+        "title": "图与宽度优先搜索",
+        "goal": "在无权图中计算从起点到各顶点的最少边数。",
+        "notes": [
+          "邻接表记录每个点能走到哪里。队列按离起点的层数依次取点。第一次把点放进队列时就可以记录距离。",
+          "```cpp",
+          "std::queue<int> active;",
+          "active.push(start);",
+          "distance[start] = 0;",
+          "while (!active.empty()) {",
+          "    int current = active.front();",
+          "    active.pop();",
+          "    for (int next : edges[current]) {",
+          "        if (distance[next] != -1) continue;",
+          "        distance[next] = distance[current] + 1;",
+          "        active.push(next);",
+          "    }",
+          "}",
+          "```",
+          "## 动手练",
+          "初始化所有距离为 `-1`。手动计算一个含有环和孤立点的小图，核对起点、邻点和不可达点的距离。"
+        ]
+      },
+      {
+        "id": "algo-dp",
+        "title": "动态规划入门",
+        "goal": "为简单计数题写出状态、转移和初值。",
+        "notes": [
+          "每次走一阶或两阶，令 `dp[i]` 表示恰好到达第 `i` 阶的方法数。最后一步来自 `i-1` 或 `i-2`，因此 `dp[i] = dp[i-1] + dp[i-2]`。",
+          "第 `0` 阶有一种空走法，第 `1` 阶有一种走法。知道这两个初值后，按下标递增推到目标即可。",
+          "## 动手练",
+          "列出 `dp[0]` 到 `dp[5]`。若某一阶不能踩，考虑把该阶的方法数设为多少。"
+        ]
+      }
+    ]
+  }
+]

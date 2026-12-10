@@ -44,6 +44,7 @@ export default {
 .knowledge-prose /deep/ h3 { font-size: 18px; }
 .knowledge-prose /deep/ pre { padding: 16px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; overflow: auto; line-height: 1.7; }
 .knowledge-prose /deep/ code { font-family: Consolas, monospace; font-size: .93em; }
+.knowledge-prose /deep/ .language-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .knowledge-prose /deep/ blockquote { margin: 16px 0; padding: 5px 18px; border-left: 3px solid var(--accent); color: var(--muted); }
 .knowledge-prose /deep/ table { border-collapse: collapse; display: block; max-width: 100%; overflow: auto; }
 .knowledge-prose /deep/ th, .knowledge-prose /deep/ td { border: 1px solid var(--line); padding: 8px 14px; }

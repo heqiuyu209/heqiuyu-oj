@@ -25,15 +25,23 @@ public class KnowledgePdfManager {
             throw new ObjectiveException(400, "PDF 文件名无效，最多 200 字且不能包含路径或控制字符");
     }
     private byte[] bytes(InputStream input, long length) {
-        if (length > KnowledgeLimits.PDF_BYTES) throw new ObjectiveException(413, "PDF 文件最多 32 MiB");
+        if (length > KnowledgeLimits.PDF_BYTES) throw new ObjectiveException(413, "PDF 文件最多 128 MiB");
         if (input == null) throw new ObjectiveException(400, "请选择 PDF 文件");
-        try (InputStream in = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192]; int count;
-            while ((count = in.read(buffer)) != -1) {
-                if (output.size() + count > KnowledgeLimits.PDF_BYTES) throw new ObjectiveException(413, "PDF 文件最多 32 MiB");
-                output.write(buffer, 0, count);
+        try (InputStream in = input) {
+            byte[] data;
+            if (length >= 0) {
+                data = new byte[(int) length];
+                new DataInputStream(in).readFully(data);
+                if (in.read() != -1) throw new ObjectiveException(400, "上传长度与文件不符，请重新选择 PDF");
+            } else {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192]; int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (output.size() + count > KnowledgeLimits.PDF_BYTES) throw new ObjectiveException(413, "PDF 文件最多 128 MiB");
+                    output.write(buffer, 0, count);
+                }
+                data = output.toByteArray();
             }
-            byte[] data = output.toByteArray();
             if (data.length < 5 || data[0] != '%' || data[1] != 'P' || data[2] != 'D' || data[3] != 'F' || data[4] != '-')
                 throw new ObjectiveException(400, "请选择有效 PDF 文件");
             return data;
@@ -48,7 +56,30 @@ public class KnowledgePdfManager {
         try {
             Map<String,Object> detail = id == null ? null : knowledge.detail(id);
             if (detail != null && !"ACTIVE".equals(detail.get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
-            byte[] data = bytes(input, length);
+            return persist(id, metadata, name, bytes(input, length), actor, detail);
+        } finally { uploads.release(); }
+    }
+
+    public Map<String,Object> reextract(String id, int version, KnowledgeDTO.Upload request) {
+        String actor = knowledge.admin();
+        if (request == null) throw new ObjectiveException(400, "请选择要重新提取的 PDF 版本");
+        if (!uploads.tryAcquire()) throw new ObjectiveException(429, "PDF 正在处理，请稍后再试");
+        try {
+            Map<String,Object> detail = knowledge.detail(id);
+            if (!"ACTIVE".equals(detail.get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
+            Map<String,Object> source = load(id, version);
+            KnowledgeDTO.Upload metadata = new KnowledgeDTO.Upload();
+            metadata.setTitle((String) source.get("title"));
+            metadata.setVisibility((String) detail.get("visibility"));
+            metadata.setRequestId(request.getRequestId());
+            metadata.setExpectedRevision(request.getExpectedRevision());
+            knowledge.validateMetadata(metadata);
+            return persist(id, metadata, (String) source.get("source_name"), (byte[]) source.get("source_data"), actor, detail);
+        } finally { uploads.release(); }
+    }
+
+    private Map<String,Object> persist(String id, KnowledgeDTO.Upload metadata, String name, byte[] data,
+                                       String actor, Map<String,Object> detail) {
             KnowledgePdfUpload identity = new KnowledgePdfUpload(metadata, data, name, unparsed());
             String hash = knowledge.fingerprint(identity);
             List<Map<String,Object>> duplicate = id == null
@@ -64,7 +95,6 @@ public class KnowledgePdfManager {
                 throw new ObjectiveException(409, "资料已更新，请刷新后重试");
             KnowledgePdfUpload upload = new KnowledgePdfUpload(metadata, data, name, metadata.isOcr() ? parser.extractPdfOcr(data) : parser.extractPdf(data));
             return id == null ? knowledge.create(upload) : knowledge.upload(id, upload);
-        } finally { uploads.release(); }
     }
 
     /** Metadata edits reuse the source; explicit PDF corrections preserve its physical pages. */
@@ -82,12 +112,13 @@ public class KnowledgePdfManager {
         KnowledgeDTO.PdfText parsed = new KnowledgeDTO.PdfText();
         parsed.setContent((String)source.get("content")); parsed.setPages(((Number)source.get("pages")).intValue());
         parsed.setEmptyPages(emptyPages((String)source.get("empty_pages"), parsed.getPages()));
+        parsed.setLayout(PdfLayout.read((String) source.get("layout_json"), parsed.getPages()));
         if (correction) {
             String text = metadata.getContent();
             if (text == null) throw new ObjectiveException(400, "请填写校订文字");
             text = text.replace("\r\n", "\n").replace('\r', '\n');
             if (text.trim().isEmpty() || text.codePointCount(0,text.length()) > KnowledgeLimits.PDF_CHARACTERS || text.indexOf('\0') >= 0
-                    || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) throw new ObjectiveException(400, "校订文字最多 30 万字，不能为空或包含无效字符");
+                    || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) throw new ObjectiveException(400, "校订文字最多 100 万字，不能为空或包含无效字符");
             String[] pages = text.split("\n\f\n", -1); List<Integer> empty = new ArrayList<>();
             if (pages.length != parsed.getPages()) throw new ObjectiveException(400, "校订必须保留原 PDF 的物理页数");
             for (int i=0; i<pages.length; i++) {
@@ -100,7 +131,7 @@ public class KnowledgePdfManager {
     }
     static List<Integer> emptyPages(String value, int pages) {
         try {
-            if (pages < 1 || pages > 200 || value == null || value.length() > 1024) throw new IllegalArgumentException();
+            if (pages < 1 || pages > KnowledgeLimits.PDF_PAGES || value == null || value.length() > 4096) throw new IllegalArgumentException();
             List<Integer> result = new ArrayList<>(); int previous = 0;
             if (!value.isEmpty()) for (String item : value.split(",", -1)) {
                 if (!item.matches("[1-9][0-9]{0,2}")) throw new IllegalArgumentException();
@@ -112,7 +143,7 @@ public class KnowledgePdfManager {
         } catch (RuntimeException e) { throw new ObjectiveException(503, "PDF 原件信息校验失败，请联系管理员"); }
     }
     private Map<String,Object> load(String id, int version) {
-        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.*,v.content,v.format FROM knowledge_source s JOIN knowledge_version v ON v.document_id=s.document_id AND v.version=s.version WHERE s.document_id=? AND s.version=?", id, version);
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.*,v.content,v.format,v.title,l.layout_json FROM knowledge_source s JOIN knowledge_version v ON v.document_id=s.document_id AND v.version=s.version LEFT JOIN knowledge_pdf_layout l ON l.document_id=s.document_id AND l.version=s.version WHERE s.document_id=? AND s.version=?", id, version);
         if (rows.isEmpty() || !"pdf".equals(rows.get(0).get("format"))) throw new ObjectiveException(404, "PDF 原件不存在或已撤回");
         Map<String,Object> row = rows.get(0); Object bytes = row.get("source_data");
         if (!Arrays.asList("NATIVE","NATIVE_REVIEWED","OCR","OCR_REVIEWED").contains(row.get("extraction_mode"))) throw new ObjectiveException(503, "PDF 提取方式无效，请联系管理员");

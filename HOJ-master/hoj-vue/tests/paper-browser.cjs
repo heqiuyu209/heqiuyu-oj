@@ -17,6 +17,7 @@ let rejectNextQuestion = false, rejectNextPaper = false;
 let rejectLearning = false;
 const aiConfigurations = new Map();
 let aiBlocked=false, aiDelay=0, aiReject=false;
+let aiProviderKeyRejected=false;
 let aiSettingsDelay=0, aiSettingsReject=false;
 let translationDelay=0, translationReject=false;
 let aiModelRevision=0;
@@ -25,6 +26,7 @@ let virtualDelay=0, virtualLostReply=false;
 const mixedVirtualCase=process.env.PAPER_REVIEW_CASE==='mixed-virtual';
 let recommendationDelay=0, recommendationReadDelay=0, recommendationReject=false;
 let aiContextDelay=0,aiContextRejected=false,aiContextChatRejected=false;
+let aiProblemTutoring=true;
 let historyDelay=0,historyReject=false,historyRevision=0;
 function problemHistoryFixture(url) {
   const entry=(source,key,rating)=>({source,problemKey:key,displayId:key,title:historyRevision?'新会话题目':'公开题面 <img src=x onerror=alert(1)>',solved:source!=='HOJ',handle:source==='HOJ'?null:'verified-fixture',rating,difficultyMetric:{HOJ:'HOJ_RATING',CODEFORCES:'CODEFORCES_PROBLEM_RATING',NOWCODER:'NOWCODER_SOURCE_RATING'}[source],url:source==='HOJ'?'/problem/CF-4A':source==='CODEFORCES'?'https://codeforces.com/problemset/problem/4/A':'https://ac.nowcoder.com/acm/problem/123',submissions:2,firstAttemptAt:null,lastAttemptAt:1800000000000,firstSolvedAt:source==='HOJ'?null:1800000000000,metadataAvailable:source!=='NOWCODER'});
@@ -213,9 +215,37 @@ let rows=clone(atRows);rows[0].importState=atImportState;rows[0].localId=atSourc
     if(method==='PUT')aiConfigurations.set(uid,{baseUrl:data.baseUrl,model:data.model,configured:true,hasKey:true});
     if(method==='PUT')aiConfigurations.get(uid).fingerprint=(++aiModelRevision).toString(16).padStart(64,'0');
     if(method==='DELETE')aiConfigurations.delete(uid);
-    return ok({...aiConfigurations.get(uid)||{baseUrl:'',model:'',configured:false,hasKey:false},contestBlocked:aiBlocked||(virtualRuns.get(uid)?.endsAt>Date.now()),protocol:'OPENAI_COMPATIBLE_CHAT'});
+    return ok({...aiConfigurations.get(uid)||{baseUrl:'',model:'',configured:false,hasKey:false},contestBlocked:aiBlocked||(virtualRuns.get(uid)?.endsAt>Date.now()),protocol:'OPENAI_COMPATIBLE_CHAT',...(process.env.PAPER_REVIEW_CASE==='ai-context'&&aiProblemTutoring?{problemTutoring:true}:{})});
   }
-  if (p === '/api/ai/chat') { if(aiBlocked)return {status:403,msg:'当前有比赛进行，AI 助教暂时停用'};if(aiContextChatRejected){aiContextChatRejected=false;return {status:409,msg:'题面已变化，请刷新题面预览后重新提问'};}if(aiReject){aiReject=false;return {status:502,msg:'AI 服务暂时不可用'};}return ok({content:'先确定循环的边界，再考虑每一步保持什么条件。<img src=x onerror=alert(1)>',model:'fixture-model',modelFingerprint:data.modelFingerprint,problemContextIncluded:!!data.problemContext,problemFingerprint:data.problemContext?.fingerprint,profileIncluded:data.includeProfile}); }
+  if (p === '/api/ai/chat') {
+    if (aiBlocked) return {status:403,msg:'当前有比赛进行，AI 助教暂时停用'};
+    if (aiContextChatRejected) { aiContextChatRejected=false; return {status:409,msg:'题面已变化，请刷新题面预览后重新提问'}; }
+    if (aiReject) { aiReject=false; return {status:502,msg:'AI 服务暂时不可用'}; }
+    if (aiProviderKeyRejected) {
+      aiProviderKeyRejected = false;
+      return {status:400, msg:'配置问题：模型服务未接受 API Key，请重新填写对应服务的密钥（服务商 HTTP 401）'};
+    }
+    if (process.env.PAPER_REVIEW_CASE === 'ai-context' && data.currentProblem?.problemId === 'P1000') {
+      const question = data.messages[data.messages.length - 1].content;
+      const problemFingerprint = 'b'.repeat(64);
+      if (question === '帮我理解题意') return ok({content:'读入两个整数并输出它们的和。', modelUsed:false, problemFingerprint});
+      if (question === '检查长回复排版') {
+        const content = '**读入两个整数**\n\n1. 检查样例。\n2. 输出和。\n\n'
+          + '```cpp\ncin >> a >> b;\ncout << a + b;\n```\n\n'
+          + '检查变量的类型。\n\n'.repeat(40) + '<img src=x onerror=alert(1)>';
+        return ok({content, modelUsed:true, modelFingerprint:data.modelFingerprint, problemFingerprint, problemContextIncluded:true});
+      }
+      if (question === '这个结果怎么和样例不一样？') {
+        if (!data.editorSnapshot) return ok({needsEditorSnapshot:true, modelUsed:false, modelFingerprint:data.modelFingerprint, problemFingerprint, turnId:data.turnId});
+        return ok({content:'检查第二个数有没有参与求和。', modelUsed:true, modelFingerprint:data.modelFingerprint, problemFingerprint, problemContextIncluded:true, codeSource:'EDITOR', codeLines:1});
+      }
+      if (question === '站内哪里讲过怎么读入整数？') {
+        const sourceItems = [{citationId:'K1', title:'输入输出讲义', excerpt:'使用 cin 读入整数。', documentId:'e'.repeat(32), version:1, chunkId:'d'.repeat(64)}];
+        return ok({content:'可以查看输入输出讲义。', modelUsed:data.allowModelExcerpts, modelFingerprint:data.modelFingerprint, problemFingerprint, sourceItems});
+      }
+    }
+    return ok({content:'先确定循环的边界，再考虑每一步保持什么条件。<img src=x onerror=alert(1)>',model:'fixture-model',modelFingerprint:data.modelFingerprint,problemContextIncluded:!!data.problemContext,problemFingerprint:data.problemContext?.fingerprint,profileIncluded:data.includeProfile});
+  }
   if(p.startsWith('/api/learning/training-plans')){
     if(aiBlocked)return {status:403,msg:'你正在参赛，训练建议暂时停用'};
     const id=p.split('/')[4];
@@ -822,28 +852,113 @@ async function until(check, label, timeout = 30000) {
   }
   if (process.env.PAPER_REVIEW_CASE === 'ai-context') {
     role='default_user';await ev("document.getElementById('app').__vue__.$store.commit('changeUserInfo',{userInfo:"+JSON.stringify(user())+"});true");
-    aiConfigurations.set(uid,{configured:true,hasKey:true,baseUrl:'https://fixture.example.com/v1',model:'fixture-model',fingerprint:'a'.repeat(64)});
     const assistant=find('AiAssistant');await route('/problem/P1000');await until(()=>ev("!!document.querySelector('.ai-problem-help')"),'program help entrance');
     await ev("document.querySelector('.ai-problem-help').click();true");await until(()=>ev(assistant+'.open&&'+assistant+'.ready&&!!'+assistant+'.availableProblem'),'current problem descriptor');
     assert.equal(await ev(assistant+'.includeProblem'),false);assert.equal(report.requests.filter(row=>row.path==='/api/ai/problem-context').length,0);
-    await ev(assistant+".question='只讨论通用概念';"+assistant+'.send();true');await until(()=>ev(assistant+'.messages.length===2&&!'+assistant+'.pending'),'generic chat');assert.equal(report.requests.filter(row=>row.path==='/api/ai/chat').pop().data.problemContext,undefined);
-    report.checks.push('The program page has a help entrance, but opening it does not read or send a statement. Generic chat works with no context attached.');
-    await ev("document.querySelector('.ai-problem-context .el-checkbox').click();true");await until(()=>ev('!!'+assistant+'.contextPreview&&!'+assistant+'.contextLoading'),'program preview');assert.equal(await ev(assistant+'.messages.length'),0);
-    await ev("document.querySelector('.ai-problem-context summary').click();true");assert.equal(await ev("document.querySelector('.ai-problem-context img')===null&&document.querySelector('.ai-problem-context pre').textContent.includes('<img')"),true);
+    assert.equal(await ev("document.querySelector('.ai-problem-context .el-checkbox')===null"),true);
+    assert.equal(await ev(assistant+'.settings.configured'),false);
+    assert.equal(await ev(assistant+'.tab'),'chat');
+    assert.match(await ev("document.querySelector('.ai-topic').textContent"), /#P1000 A\+B/);
+    assert.equal(await ev("document.querySelector('.ai-scope').open"),false);
+    assert.equal(await ev("getComputedStyle(document.getElementById('oj-content')).marginRight"),'400px');
+    assert.equal(await ev("document.querySelector('.workspace-grid').getBoundingClientRect().right<=document.querySelector('.ai-popup').getBoundingClientRect().left"),true);
+    await shot('ai-drawer-empty',true);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1160,height:820,deviceScaleFactor:1,mobile:false});
+    await until(()=>ev("getComputedStyle(document.getElementById('oj-content')).marginRight==='0px'"),'narrow windows use overlay');
+    assert.equal(await ev("document.querySelector('.ai-popup').getBoundingClientRect().right<=innerWidth"),true);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+    report.checks.push('Wide problem workspaces reserve room for the dock; narrower windows use an overlay with the current problem labeled.');
+    await ev("document.querySelector('.ai-prompts button').click();true");
+    assert.equal(await ev(assistant+'.question'),'帮我理解题意');
+    assert.equal(report.requests.filter(row=>row.path==='/api/ai/chat').length,0);
+    await ev(assistant+".question='帮我理解题意';"+assistant+'.send().then(()=>true)');
+    assert.equal(await ev(assistant+'.messages[1].content'),'读入两个整数并输出它们的和。');
+    const offline = report.requests.filter(row=>row.path==='/api/ai/chat').pop().data;
+    assert.equal(offline.currentProblem.problemId,'P1000');
+    assert.equal(offline.editorSnapshot,undefined);
+    assert.equal(offline.modelFingerprint,undefined);
+    report.checks.push('The same problem assistant opens without model settings and displays prepared help using the scoped problem reference.');
+    aiConfigurations.set(uid,{configured:true,hasKey:true,baseUrl:'https://fixture.example.com/v1',model:'fixture-model',fingerprint:'a'.repeat(64)});
+    await ev(assistant+'.loadSettings().then(()=>true)');
+    const source = 'int main() { std::cout << "A + B"; }';
+    const editor = find('ProblemDetails')+'.$refs.codeEditor.editor';
+    await ev(editor+'.setValue('+JSON.stringify(source)+');true');
+    aiDelay=500;
+    await ev(assistant+".question='这个结果怎么和样例不一样？';"+assistant+'.send();'+editor+".setValue('// newer edit');true");
+    await until(()=>ev("document.querySelector('.ai-pending')?.textContent.includes('等待代码分析')"),'editor exchange status');
+    await until(()=>ev(assistant+'.messages.length===2&&!'+assistant+'.pending'),'frozen editor reply');
+    aiDelay=0;
+    const [initial, resumed] = report.requests.filter(row=>row.path==='/api/ai/chat').slice(-2).map(row=>row.data);
+    assert.equal(initial.editorSnapshot,undefined);
+    assert.equal(initial.editorHasCode,true);
+    assert.match(initial.turnId,/^[a-f0-9]{32}$/);
+    assert.equal(resumed.turnId,initial.turnId);
+    assert.equal(resumed.editorSnapshot.code,source);
+    assert.equal(resumed.editorSnapshot.problemFingerprint,'b'.repeat(64));
+    assert.equal(await ev(assistant+'.messages[1].content'),'检查第二个数有没有参与求和。');
+    assert.match(await ev("document.querySelector('.ai-code-receipt').textContent"),/编辑器代码（1 行）/);
+    await ev(assistant+'.clearChat();true');
+    report.checks.push('The assistant sends no code to classify, resumes the same turn, and uses the editor snapshot from send time even if the student edits meanwhile.');
+    await ev(assistant+".question='从基础开始聊';"+assistant+'.send().then(()=>true)');
+    const defaultContext = report.requests.filter(row=>row.path==='/api/ai/chat').pop().data;
+    assert.equal(defaultContext.currentProblem.problemId,'P1000');
+    assert.equal(defaultContext.problemContext,undefined);
+    assert.equal(defaultContext.editorSnapshot,undefined);
+    report.checks.push('An ordinary conversation on a programming problem automatically sends the scoped problem reference without attaching source code.');
+    await ev(assistant+".question='站内哪里讲过怎么读入整数？';"+assistant+'.send().then(()=>true)');
+    assert.equal(report.requests.filter(row=>row.path==='/api/ai/chat').pop().data.allowModelExcerpts,false);
+    assert.equal(await ev(assistant+'.messages[3].knowledge.items[0].title'),'输入输出讲义');
+    await ev("document.querySelector('.ai-reply-sources summary').click();document.querySelector('.ai-scope > summary').click();true");
+    assert.equal(await ev("document.querySelector('.ai-scope').open"),true);
+    assert.match(await ev("document.querySelector('.ai-reply-sources a').textContent"),/输入输出讲义/);
+    await ev("document.querySelector('.ai-scope-option input').click();true");
+    assert.equal(await ev(assistant+'.useKnowledge'), true);
+    await ev(assistant+".question='站内哪里讲过怎么读入整数？';"+assistant+'.send().then(()=>true)');
+    assert.equal(report.requests.filter(row=>row.path==='/api/ai/chat').pop().data.allowModelExcerpts,true);
+    assert.equal(report.requests.filter(row=>row.path==='/api/knowledge/answer').length,0);
+    assert.equal(await ev(assistant+'.messages.length'),6);
+    assert.equal(await ev("document.querySelector('.ai-scope').open"),false);
+    report.checks.push('Problem-aware chat shows sources by default and only requests excerpt sharing when enabled, retaining the conversation.');
+    await ev(assistant+".question='检查长回复排版';"+assistant+'.send().then(()=>true)');
+    assert.equal(await ev("document.querySelector('.ai-message-prose strong').textContent"),'读入两个整数');
+    assert.match(await ev("document.querySelector('.ai-history pre code').textContent"),/cout << a \+ b/);
+    assert.equal(await ev("document.querySelector('.ai-history img')===null"),true);
+    assert.equal(await ev("(()=>{const log=document.querySelector('.ai-history'),panel=document.querySelector('.ai-popup'),form=document.querySelector('.ai-compose');return log.scrollHeight>log.clientHeight&&log.scrollHeight-log.clientHeight-log.scrollTop<3&&form.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom&&panel.scrollHeight<=panel.clientHeight+1})()"),true);
+    await shot('ai-drawer-long-reply',true);
+    report.checks.push('Markdown keeps lists and code readable, escapes HTML, and long replies scroll inside a drawer with the composer visible.');
+    aiProviderKeyRejected = true;
+    await ev(assistant+".question='密钥修复后继续这道题';"+assistant+'.send().then(()=>true)');
+    assert.equal(await ev(assistant+'.question'),'密钥修复后继续这道题');
+    assert.match(await ev("document.querySelector('.ai-compose-error').textContent"),/未接受 API Key/);
+    assert.equal(await ev("document.querySelectorAll('.ai-popup [role=alert], .el-message--error, .el-notification .el-icon-error').length"),1);
+    await shot('ai-drawer-key-error',true);
+    await ev("document.querySelector('.ai-compose-error .el-button').click();true");
+    assert.equal(await ev(assistant+'.tab'),'settings');
+    assert.equal(await ev(assistant+'.question'),'密钥修复后继续这道题');
+    await ev(assistant+".form.apiKey='fake-replacement-key';"+assistant+'.saveSettings().then(()=>true)');
+    assert.equal(await ev(assistant+'.tab'),'chat');
+    assert.equal(await ev(assistant+'.question'),'密钥修复后继续这道题');
+    assert.equal(await ev(assistant+'.messages.length'),0);
+    report.checks.push('Provider authentication trouble appears once in the composer and leads to settings; saving clears old model history and preserves the unsent question.');
+    aiProblemTutoring=false;
+    await ev(assistant+'.loadSettings().then(()=>true)');
     await ev(assistant+".question='解释这道题的输入';"+assistant+'.send();true');await until(()=>ev(assistant+'.messages.length===2&&!'+assistant+'.pending'),'program context reply');
     const submitted=report.requests.filter(row=>row.path==='/api/ai/chat').pop().data;assert.equal(submitted.problemContext.reference.kind,'PROGRAMMING');assert.equal(submitted.problemContext.reference.problemId,'P1000');assert.deepEqual(Object.keys(submitted.problemContext).sort(),['fingerprint','reference']);assert.equal(JSON.stringify(submitted).includes('SERVER_SOLUTION_NOT_FOR_AI'),false);
-    const previewBeforeClose=await ev('JSON.stringify('+assistant+'.contextPreview)');
+    assert.equal(submitted.currentProblem,undefined);
+    report.checks.push('A backend without the tutoring capability receives the verified legacy topic context automatically.');
     const previewReads=report.requests.filter(row=>row.path==='/api/ai/problem-context').length;
     await ev(assistant+".question='继续解释边界';"+assistant+'.close();true');await ev(assistant+'.show();true');await until(()=>ev(assistant+'.ready'),'reopened problem conversation');
-    assert.equal(await ev(assistant+'.messages.length'),2);assert.equal(await ev(assistant+'.question'),'继续解释边界');assert.equal(await ev(assistant+'.includeProblem'),true);assert.equal(await ev('JSON.stringify('+assistant+'.contextPreview)'),previewBeforeClose);
+    assert.equal(await ev(assistant+'.messages.length'),2);assert.equal(await ev(assistant+'.question'),'继续解释边界');assert.equal(await ev(assistant+'.includeProblem'),false);
     await ev(assistant+'.openSettings().then(()=>true)');await ev(assistant+".tab='chat';true");
-    assert.equal(await ev(assistant+'.messages.length'),2);assert.equal(await ev(assistant+'.includeProblem'),true);assert.equal(await ev('JSON.stringify('+assistant+'.contextPreview)'),previewBeforeClose);assert.equal(report.requests.filter(row=>row.path==='/api/ai/problem-context').length,previewReads);
-    report.checks.push('Closing/reopening and viewing unchanged settings retain the same problem conversation, draft, verified preview and sharing consent without another context read.');
-    await shot('ai-problem-context-desktop',true);report.checks.push('Opt-in clears old history; the preview escapes markup and chat sends only the verified reference/fingerprint, never browser statement text or hidden solution fields.');
+    assert.equal(await ev(assistant+'.messages.length'),2);assert.equal(report.requests.filter(row=>row.path==='/api/ai/problem-context').length,previewReads);
+    report.checks.push('Closing/reopening and viewing unchanged settings retain the programming problem conversation and draft without sending another request.');
+    await shot('ai-problem-context-desktop',true);
+    aiProblemTutoring=true;
     aiSettingsReject=true;await ev(assistant+'.loadSettings().then(()=>true)');assert.equal(await ev(assistant+'.ready'),false);assert.equal(await ev(assistant+'.includeProblem'),false);assert.equal(await ev(assistant+'.contextPreview'),null);assert.equal(await ev(assistant+'.messages.length'),0);assert.equal(await ev(assistant+'.question'),'');
     await ev(assistant+'.loadSettings().then(()=>true)');assert.equal(await ev(assistant+'.includeProblem'),false);assert.equal(await ev(assistant+'.contextPreview'),null);
     report.checks.push('A settings failure revokes problem sharing and clears its preview, history and draft; a successful retry does not restore prior consent.');
     await route('/objective/run/11');await until(()=>ev(find('ObjectiveRun')+'?.run?.questions.length===2&&'+assistant+'.availableProblem?.reference.kind==="OBJECTIVE_RUN"'),'objective descriptor');
+    assert.equal(await ev("document.getElementById('oj-content').classList.contains('ai-dock-open')"),false);
     assert.equal(await ev(assistant+'.messages.length'),0);aiContextDelay=900;await ev(assistant+'.setIncludeProblem(true);true');await until(()=>ev(assistant+'.contextLoading'),'pending objective preview');
     await ev("document.querySelectorAll('.question-nav .el-button')[1].click();true");await until(()=>ev(assistant+'.availableProblem?.reference.questionKey==="5"'),'same-route question changes');await sleep(1100);aiContextDelay=0;assert.equal(await ev(assistant+'.contextPreview'),null);assert.equal(await ev(assistant+'.includeProblem'),false);
     await ev(assistant+'.setIncludeProblem(true);true');await until(()=>ev(assistant+'.contextPreview?.reference.questionKey==="5"'),'second objective preview');
@@ -857,8 +972,21 @@ async function until(check, label, timeout = 30000) {
     aiContextChatRejected=true;await ev(assistant+".question='变化后的题面';"+assistant+'.send();true');await until(()=>ev(assistant+'.error.includes("题面已变化")&&!'+assistant+'.pending'),'stale context rejected');assert.equal(await ev(assistant+'.contextPreview'),null);assert.equal(await ev(assistant+'.includeProblem'),false);assert.equal(await ev(assistant+'.messages.length'),0);assert.equal(await ev(assistant+'.question'),'变化后的题面');
     await ev(assistant+'.setIncludeProblem(true);true');await until(()=>ev('!!'+assistant+'.contextPreview'),'fresh context after conflict');await ev("document.querySelector('.ai-context-refresh').click();true");await until(()=>ev('!!'+assistant+'.contextPreview&&!'+assistant+'.contextLoading'),'explicit context refresh');await ev(assistant+'.send();true');await until(()=>ev(assistant+'.messages.length===2&&!'+assistant+'.pending'),'resend after explicit refresh');
     report.checks.push('A context conflict removes stale material/history and preserves the question without retrying; the explicit refresh action obtains fresh consent material before a new send.');
-    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await ev("document.documentElement.dataset.theme='dark';document.querySelector('.ai-problem-context summary').click();true");await shot('ai-problem-context-mobile-dark',true);assert.equal(await ev("(()=>{const r=document.querySelector('.ai-popup').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()"),true);
-    assert.equal(await ev("(()=>{const b=document.querySelector('.ai-popup header button'),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.ai-popup')!==null})()"),true);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await ev("document.documentElement.dataset.theme='dark';document.querySelector('.ai-scope > summary').click();document.querySelector('.ai-problem-context summary').click();true");
+    await shot('ai-problem-context-mobile-dark',true);
+    assert.equal(await ev("(()=>{const r=document.querySelector('.ai-popup').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&Math.abs(r.bottom-innerHeight)<=1})()"),true);
+    assert.equal(await ev("(()=>{const b=document.querySelector('.ai-close'),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.ai-close')===b})()"),true);
+    await ev("document.querySelector('.ai-scope').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Escape',keyCode:27}));true");
+    assert.equal(await ev("document.querySelector('.ai-scope').open"),false);
+    assert.equal(await ev(assistant+'.open'),true);
+    const mobileComposerAccessible = "(()=>{const targets=document.querySelectorAll('.ai-compose-input textarea, .ai-compose-input button');return targets.length===2&&[...targets].every(node=>{const rect=node.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight&&node.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))})})()";
+    assert.equal(await ev(mobileComposerAccessible),true);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:520,deviceScaleFactor:1,mobile:true});
+    await until(()=>ev(mobileComposerAccessible),'mobile composer remains clickable in a shorter viewport');
+    await shot('ai-drawer-mobile-composer',true);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    report.checks.push('Mobile question navigation stays behind the drawer, so the composer remains clickable at both tested heights.');
     aiContextRejected=true;await ev(assistant+'.setIncludeProblem(false);'+assistant+'.setIncludeProblem(true);true');await until(()=>ev(assistant+'.error.includes("撤回")&&!'+assistant+'.contextLoading'),'withdrawn preview');assert.equal(await ev(assistant+'.includeProblem'),false);
     aiBlocked=true;await ev(assistant+'.loadSettings(true);true');await until(()=>ev(assistant+'.blocked'),'contest restriction');assert.equal(await ev(assistant+'.contextPreview'),null);assert.equal(await ev("document.querySelector('.ai-problem-context .el-checkbox').classList.contains('is-disabled')"),true);
     uid='paper-bob';await ev("document.getElementById('app').__vue__.$store.commit('changeUserToken','new-context-session');document.getElementById('app').__vue__.$store.commit('changeUserInfo',{userInfo:"+JSON.stringify(user())+"});true");await until(()=>ev('!'+assistant+'.open'),'account context cleared');assert.equal(await ev(assistant+'.contextPreview'),null);assert.equal(await ev(assistant+'.includeProblem'),false);assert.equal(await ev(assistant+'.messages.length'),0);

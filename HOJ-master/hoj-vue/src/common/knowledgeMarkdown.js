@@ -1,6 +1,14 @@
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 
+export function plainTextToMarkdown(content) {
+  const text = content.replace(/\r\n?/g, '\n');
+  if (!text.trim()) return text;
+  const longestFence = (text.match(/`+/g) || []).reduce((longest, run) => Math.max(longest, run.length), 0);
+  const fence = '`'.repeat(Math.max(3, longestFence + 1));
+  return fence + 'text\n' + text + (text.endsWith('\n') ? '' : '\n') + fence;
+}
+
 const delimiters = [
   { left: '$$', right: '$$', display: true },
   { left: '$', right: '$', display: false },

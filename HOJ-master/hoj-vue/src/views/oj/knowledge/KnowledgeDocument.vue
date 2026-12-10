@@ -1,18 +1,24 @@
 <template>
-  <section :class="['knowledge-page knowledge-reader', { 'pdf-comparing': pdfPreviewOpen }]" @transitionend.self="onReaderEntered">
-    <header class="knowledge-heading"><div><router-link to="/knowledge" class="knowledge-back"><i class="el-icon-arrow-left" /> 返回知识库</router-link><h1>{{ document ? document.title : '资料原文' }}</h1><p v-if="document" class="knowledge-muted">版本 {{ document.version }} · 当前已发布原文</p></div></header>
+  <section :class="['knowledge-page knowledge-reader', { 'pdf-reader': hasPdf }]" @transitionend.self="onReaderEntered">
+    <header class="knowledge-heading"><div><router-link :to="backRoute" class="knowledge-back"><i class="el-icon-arrow-left" /> {{ backLabel }}</router-link><h1>{{ document ? document.title : '资料原文' }}</h1><p v-if="document" class="knowledge-muted">{{ document.reviewedLecture ? '原资料上传者' : '上传者' }} · {{ (document.reviewedLecture ? document.sourceUploaderName : document.uploaderName) || '历史管理员（账号已移除）' }} · 版本 {{ document.version }}</p><p v-if="document && document.reviewedLecture" class="knowledge-muted">AI 辅助编写，管理员已审核</p></div></header>
     <el-alert v-if="contestBlocked" title="你正在参赛，比赛结束后恢复知识库阅读。" type="info" :closable="false" show-icon />
     <el-alert v-else-if="accessError" :title="accessError" type="error" :closable="false"><el-button type="text" @click="loadKnowledgeAccess">重新核对</el-button></el-alert>
     <div v-else-if="!accessReady || loading" class="knowledge-empty" role="status"><i class="el-icon-loading" />正在读取当前原文</div>
-    <div v-if="error && knowledgeAllowed" class="knowledge-surface knowledge-empty" role="alert"><i class="el-icon-document-delete" /><h3>这份引用暂不可用</h3><p>{{ error }}</p><el-button @click="loadDocument">重试</el-button><router-link to="/knowledge"><el-button type="primary">重新检索</el-button></router-link></div>
+    <div v-if="error && knowledgeAllowed" class="knowledge-surface knowledge-empty" role="alert"><i class="el-icon-document-delete" /><h3>这份资料暂不可用</h3><p>{{ error }}</p><el-button @click="loadDocument">重试</el-button><router-link :to="backRoute"><el-button type="primary">{{ backLabel }}</el-button></router-link></div>
     <article v-if="document && knowledgeAllowed" class="knowledge-surface">
-      <div v-if="document.format === 'pdf' && document.source" class="knowledge-pdf-source"><div><strong><i class="el-icon-document" /> {{ document.source.name }}</strong><p class="knowledge-muted">共 {{ document.source.pages }} 页 · {{ document.source.extractionMode === 'OCR_REVIEWED' ? '本地 OCR · 管理员校订文字' : document.source.extractionMode === 'OCR' ? '本地 OCR 识别文字，请留意公式与代码的识别误差' : document.source.extractionMode === 'NATIVE_REVIEWED' ? '原有文字 · 管理员校订' : '按原页码提取的文字' }}，版式以 PDF 原件为准。</p></div><el-button icon="el-icon-download" :loading="downloading" :disabled="downloading" @click="downloadOriginal">下载 PDF 原件</el-button></div>
+      <div v-if="hasPdf" class="knowledge-pdf-source"><div><strong><i class="el-icon-document" /> {{ document.source.name }}</strong><p class="knowledge-muted">共 {{ document.source.pages }} 页</p></div><el-button icon="el-icon-download" :loading="downloading" :disabled="downloading" @click="downloadOriginal">下载 PDF 原件</el-button></div>
       <p v-if="downloadError" class="knowledge-error" role="alert">{{ downloadError }}</p>
       <KnowledgeVideo v-if="document.format === 'video'" :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{id:document.id,version:document.version}" :content="document.content" :source="document.source || {}" :allowed="knowledgeAllowed" :start-seconds="videoStart" />
-      <div v-else :class="['knowledge-document-body', { 'pdf-comparison-layout': pdfPreviewOpen }]">
-        <KnowledgePdfPreview v-if="document.format === 'pdf' && document.source" :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{id:document.id,version:document.version}" :identity="knowledgeIdentity" :allowed="knowledgeAllowed" :pages="document.source.pages" :page="pdfPage" @page-change="selectPdfPage" @open-change="pdfPreviewOpen=$event" />
-        <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" allow-links />
-      </div>
+      <template v-else-if="hasPdf">
+        <KnowledgePdfPreview :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{ id: document.id, version: document.version }"
+          :identity="knowledgeIdentity" :allowed="knowledgeAllowed" :pages="document.source.pages" :page="pdfPage" open-by-default @page-change="selectPdfPage" />
+        <details class="pdf-text" @toggle="togglePdfText">
+          <summary>查看提取文字</summary>
+          <p class="knowledge-muted">{{ pdfExtractionLabel }}</p>
+          <KnowledgeText v-if="pdfTextOpen" ref="body" :content="document.content" format="pdf" />
+        </details>
+      </template>
+      <KnowledgeText v-else ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" />
     </article>
   </section>
 </template>
@@ -34,6 +40,23 @@ function citationOffset(value) {
 export default {
   name: 'KnowledgeDocument', mixins: [knowledgeAccess], components: { KnowledgeText, KnowledgeVideo, KnowledgePdfPreview },
   computed: {
+    hasPdf() { return !!(this.document && this.document.format === 'pdf' && this.document.source); },
+    pdfExtractionLabel() {
+      const labels = { OCR: '本地 OCR 识别文字，请以原件核对公式和代码。', OCR_REVIEWED: '本地 OCR · 管理员校订文字', NATIVE_REVIEWED: '原有文字 · 管理员校订' };
+      return labels[this.document.source.extractionMode] || '按 PDF 原页码提取的文字';
+    },
+    originLesson() {
+      const lesson = this.$route.query.lesson;
+      return typeof lesson === 'string' && /^[a-z][a-z0-9-]{0,48}$/.test(lesson) ? lesson : null;
+    },
+    backRoute() {
+      const query = this.originLesson ? { lesson: this.originLesson } : { view: this.$route.query.view === 'search' ? 'search' : 'library' };
+      return { name: 'Knowledge', query };
+    },
+    backLabel() {
+      if (this.originLesson) return '返回学习小节';
+      return this.$route.query.view === 'search' ? '返回知识检索' : '返回资料库';
+    },
     videoStart() { const raw = this.$route.query.t; const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^[0-9]{1,4}(\.[0-9]{1,3})?$/.test(raw) ? Number(raw) : 0; return Number.isFinite(value) && value >= 0 && value <= 7200 ? value : 0; },
     citationRange() {
       const source = this.document, query = this.$route.query;
@@ -44,10 +67,10 @@ export default {
       return { start, end };
     },
   },
-  data: () => ({ pdfPage: 1, pdfPreviewOpen: false, document: null, error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '' }),
+  data: () => ({ pdfPage: 1, pdfTextOpen: false, document: null, error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '' }),
   watch: { '$route.fullPath'() { this.clearKnowledgeData(); if (this.knowledgeAllowed) this.loadDocument(); } },
   methods: {
-    clearKnowledgeData() { this.pdfPage = 1; this.pdfPreviewOpen = false; this.documentRequest++; this.document = null; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
+    clearKnowledgeData() { this.pdfPage = 1; this.pdfTextOpen = false; this.documentRequest++; this.document = null; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
     onKnowledgeReady() { this.loadDocument(); },
     onReaderEntered() {
       const epoch = this.knowledgeEpoch, request = this.documentRequest;
@@ -58,23 +81,19 @@ export default {
       const id = this.$route.params.documentID, raw = this.$route.query.version;
       if (!/^[a-f0-9]{32}$/.test(id) || raw != null && (!/^[1-9][0-9]{0,9}$/.test(raw) || Number(raw) > 2147483647)) { this.error = '资料标识或版本无效，请返回知识库重新检索。'; return; }
       const epoch = this.knowledgeEpoch, request = ++this.documentRequest; this.loading = true; this.document = null; this.error = '';
-      try { const data = responseData(await api.knowledgeDocument(id, raw == null ? undefined : Number(raw))); if (this.knowledgeCurrent(epoch) && request === this.documentRequest) { this.document = data; this.$nextTick(() => this.locateCitation(epoch, request)); } }
+      try {
+        const data = responseData(await api.knowledgeDocument(id, raw == null ? undefined : Number(raw)));
+        if (!this.knowledgeCurrent(epoch) || request !== this.documentRequest) return;
+        const page = citationOffset(this.$route.query.page);
+        this.pdfPage = data.format === 'pdf' && data.source && page >= 1 && page <= data.source.pages ? page : 1;
+        this.document = data;
+        this.$nextTick(() => this.locateCitation(epoch, request));
+      }
       catch (error) { if (this.knowledgeCurrent(epoch) && request === this.documentRequest) this.error = errorMessage(error); }
       finally { if (epoch === this.knowledgeEpoch && request === this.documentRequest) this.loading = false; }
     },
     locateCitation(epoch, request) {
-      if (!this.knowledgeCurrent(epoch) || request !== this.documentRequest || !this.document || !this.$refs.body) return;
-      if (this.document.format === 'pdf') {
-        const raw = this.$route.query.page;
-        // Vue Router keeps numbers for in-app links; a page reload produces strings.
-        const number = typeof raw === 'number' ? raw : typeof raw === 'string' && /^[1-9][0-9]{0,2}$/.test(raw) ? Number(raw) : null;
-        if (Number.isInteger(number) && number >= 1 && number <= this.document.source.pages) {
-          this.pdfPage = number;
-          const page = this.$refs.body.$el.querySelector('[data-pdf-page="' + number + '"]');
-          if (page) { page.focus({ preventScroll: true }); page.scrollIntoView({ block: 'start' }); }
-        }
-        return;
-      }
+      if (!this.knowledgeCurrent(epoch) || request !== this.documentRequest || !this.document || this.hasPdf || !this.$refs.body) return;
       const root = this.$refs.body.$el;
       const target = this.citationRange && (this.document.format === 'text'
         ? root.querySelector('[data-knowledge-citation-target]')
@@ -112,7 +131,14 @@ export default {
     selectPdfPage(page) {
       if (!this.document || !this.document.source || !Number.isInteger(page) || page < 1 || page > this.document.source.pages) return;
       this.pdfPage = page;
-      this.$nextTick(() => { const target = this.$refs.body && this.$refs.body.$el.querySelector('[data-pdf-page="'+page+'"]'); if (target) { target.focus({preventScroll:true}); target.scrollIntoView({block:'nearest'}); } });
+    },
+    togglePdfText(event) {
+      this.pdfTextOpen = event.target.open;
+      if (!this.pdfTextOpen || this.pdfPage === 1 && this.$route.query.page == null) return;
+      this.$nextTick(() => {
+        const target = this.$refs.body && this.$refs.body.$el.querySelector('[data-pdf-page="' + this.pdfPage + '"]');
+        if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest' }); }
+      });
     },
     async downloadOriginal() {
       if (!this.knowledgeAllowed || !this.document || this.downloading) return;
@@ -129,10 +155,8 @@ export default {
 </script>
 <style scoped>
 .knowledge-reader { max-width: 980px; }
-.knowledge-reader.pdf-comparing { max-width: 1560px; }
-.pdf-comparison-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
-.pdf-comparison-layout > .knowledge-pdf-preview { position: sticky; top: 100px; }
-@media (max-width: 1000px) { .pdf-comparison-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; } .pdf-comparison-layout > .knowledge-pdf-preview { position: static; } }
+.knowledge-reader.pdf-reader { max-width: 1160px; }
+.pdf-text summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 .knowledge-back { display: inline-block; font-size: 14px; margin-bottom: 20px; }
 .knowledge-reader article { padding: 32px 42px; }
 .knowledge-pdf-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

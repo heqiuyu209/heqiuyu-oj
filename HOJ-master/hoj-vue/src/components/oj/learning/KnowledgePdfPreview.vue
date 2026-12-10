@@ -15,11 +15,12 @@
       <div v-else-if="error" class="pdf-preview-state" role="alert"><p>{{ error }}</p><el-button size="small" @click="load">重新读取原件</el-button></div>
       <p v-else-if="unsupported" class="pdf-preview-state">此浏览器无法预览 PDF，请下载原件查看。</p>
       <iframe v-else-if="url" :key="previewUrl" :src="previewUrl" :title="'PDF 原件，第 '+page+' 页'" class="pdf-preview-frame" />
-      <p class="pdf-preview-note">页码与提取文字对应；PDF 内部滚动不会改变校订页码。也可下载原件在阅读器中查看。</p>
+      <p class="pdf-preview-note">{{ openByDefault ? '可用上方页码定位，或下载原件在阅读器中查看。' : '页码与提取文字对应。校订时请使用上方页码切换。' }}</p>
     </template>
   </section>
 </template>
 <script>
+import { pdfLimits } from '@/common/knowledgeDownload';
 import api from '@/common/api';
 import { knowledgePdfBlob } from '@/common/knowledgeDownload';
 import { errorMessage } from '@/common/objective';
@@ -29,15 +30,17 @@ export default {
     resource: { type: Object, required: true }, identity: { type: String, required: true },
     allowed: { type: Boolean, default: false }, page: { type: Number, default: 1 },
     pages: { type: Number, required: true },
+    openByDefault: { type: Boolean, default: false },
   },
   data: () => ({ opened: false, loading: false, error: '', url: '', request: 0,
     unsupported: typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false }),
   computed: {
-    available() { return this.allowed && /^[a-f0-9]{32}$/.test(this.resource.id) && Number.isInteger(this.resource.version) && this.resource.version > 0 && Number.isInteger(this.pages) && this.pages >= 1 && this.pages <= 200; },
+    available() { return this.allowed && /^[a-f0-9]{32}$/.test(this.resource.id) && Number.isInteger(this.resource.version) && this.resource.version > 0 && Number.isInteger(this.pages) && this.pages >= 1 && this.pages <= pdfLimits.pages; },
     sourceKey() { return [this.identity, this.resource.id, this.resource.version, !!this.resource.maintenance, this.allowed].join(':'); },
     previewUrl() { return this.url + '#navpanes=0&page=' + this.page + '&zoom=page-width'; },
   },
-  watch: { sourceKey() { this.close(); } },
+  watch: { sourceKey() { this.close(); if (this.openByDefault) this.open(); } },
+  mounted() { if (this.openByDefault) this.open(); },
   beforeDestroy() { this.release(); },
   methods: {
     release() { this.request++; if (this.url) URL.revokeObjectURL(this.url); this.url = ''; this.loading = false; this.error = ''; },

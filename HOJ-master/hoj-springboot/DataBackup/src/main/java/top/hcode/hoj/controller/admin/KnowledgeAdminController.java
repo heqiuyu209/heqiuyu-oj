@@ -6,8 +6,10 @@ import org.springframework.web.bind.annotation.*;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.manager.oj.ai.KnowledgeManager;
+import top.hcode.hoj.manager.oj.ai.KnowledgeLectureManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgePdfManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoSources;
+import top.hcode.hoj.manager.oj.ai.BilibiliLectureManager;
 import top.hcode.hoj.controller.KnowledgePdfResponse;
 import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import javax.servlet.http.HttpServletResponse;
@@ -21,6 +23,29 @@ public class KnowledgeAdminController {
     @Autowired private KnowledgeManager manager;
     @Autowired private KnowledgePdfManager pdf;
     @Autowired private KnowledgeVideoSources videos;
+    @Autowired private BilibiliLectureManager lectures;
+    @Autowired private KnowledgeLectureManager knowledgeLectures;
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @GetMapping("/documents/{id}/versions/{version}/lecture-excerpt")
+    public CommonResult<Map<String,Object>> lectureExcerpt(@PathVariable String id, @PathVariable int version,
+                                                          @RequestParam(defaultValue="1") int section,
+                                                          @RequestParam(required=false) Integer topic) {
+        return call(() -> knowledgeLectures.preview(id, version, section, topic));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/documents/{id}/versions/{version}/lecture-draft")
+    public CommonResult<Map<String,Object>> lectureDraft(@PathVariable String id, @PathVariable int version,
+                                                         @RequestBody KnowledgeDTO.LectureDraft body) {
+        return call(() -> knowledgeLectures.generate(id, version, body));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/bilibili-subtitles")
+    public CommonResult<Map<String,Object>> bilibiliSubtitles(@RequestBody Map<String,String> body) {
+        return call(() -> lectures.preview(body.get("url")));
+    }
     @ModelAttribute public void noCache(HttpServletResponse response){response.setHeader("Cache-Control","no-store");}
     private CommonResult<Map<String,Object>> call(Supplier<Map<String,Object>> action){try{return CommonResult.successResponse(action.get());}catch(ObjectiveException e){return CommonResult.errorResponse(e.getMessage(),e.getStatus());}}
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
@@ -47,6 +72,19 @@ public class KnowledgeAdminController {
         dto.setOcr(ocr);
         return call(()->pdf.upload(id,dto,fileName,input(request),request.getContentLengthLong()));
     }
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @GetMapping("/documents/{id}/versions/{version}/index-progress")
+    public CommonResult<Map<String,Object>> indexProgress(@PathVariable String id, @PathVariable int version) {
+        return call(() -> manager.indexProgress(id, version));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/documents/{id}/versions/{version}/reextract")
+    public CommonResult<Map<String,Object>> reextract(@PathVariable String id, @PathVariable int version,
+                                                      @RequestBody KnowledgeDTO.Upload request) {
+        return call(() -> pdf.reextract(id, version, request));
+    }
+
     private KnowledgeDTO.Upload pdfMetadata(String title,String visibility,String requestId,Long expectedRevision){KnowledgeDTO.Upload dto=new KnowledgeDTO.Upload();dto.setTitle(title);dto.setVisibility(visibility);dto.setRequestId(requestId);dto.setExpectedRevision(expectedRevision);return dto;}
     private java.io.InputStream input(HttpServletRequest request){try{return request.getInputStream();}catch(IOException e){throw new ObjectiveException(400,"PDF 文件读取失败");}}
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
