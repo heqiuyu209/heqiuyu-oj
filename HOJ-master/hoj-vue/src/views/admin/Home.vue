@@ -19,6 +19,10 @@
           <i class="fa fa-tachometer fa-size" aria-hidden="true"></i
           >{{ $t('m.Dashboard') }}
         </el-menu-item>
+        <el-menu-item index="/admin/data-screen">
+          <i class="el-icon-data-line fa-size" aria-hidden="true"></i
+          >数据大屏
+        </el-menu-item>
         <!-- <el-submenu v-if="isSuperAdmin" index="general"> -->
         <el-submenu index="general" v-if="isSuperAdmin">
           <template slot="title"
