@@ -35,10 +35,20 @@ class AiAssistantAuthorizationTest {
     @AfterEach void cleanup() { ThreadContext.remove();security.destroy(); }
     void login(String user) { Subject subject=new Subject.Builder(security).buildSubject();subject.login(new UsernamePasswordToken(user,"test"));ThreadContext.bind(subject); }
     @Test void anonymousCannotReadWriteDeleteSettingsOrChat() {
-        assertThrows(UnauthenticatedException.class,controller::settings);assertThrows(UnauthenticatedException.class,()->controller.save(null));assertThrows(UnauthenticatedException.class,controller::remove);assertThrows(UnauthenticatedException.class,()->controller.chat(null));assertThrows(UnauthenticatedException.class,()->controller.recommendations(null));assertThrows(UnauthenticatedException.class,()->controller.explain(null));verifyNoInteractions(manager);
+        assertThrows(UnauthenticatedException.class,controller::settings);assertThrows(UnauthenticatedException.class,()->controller.save(null));assertThrows(UnauthenticatedException.class,controller::remove);assertThrows(UnauthenticatedException.class,()->controller.chat(null));assertThrows(UnauthenticatedException.class,()->controller.chatStream(null,null));assertThrows(UnauthenticatedException.class,()->controller.recommendations(null));assertThrows(UnauthenticatedException.class,()->controller.explain(null));verifyNoInteractions(manager);
     }
-    @Test void restrictedUserCannotSendPrompts() { login("restricted");assertThrows(UnauthorizedException.class,()->controller.chat(null));assertThrows(UnauthorizedException.class,()->controller.recommendations(null));assertThrows(UnauthorizedException.class,()->controller.explain(null));verifyNoInteractions(manager); }
-    @Test void ordinaryAuthenticatedUserCanReachOwnSettingsAndChatManager() { login("user");controller.settings();controller.save(null);controller.remove();controller.chat(null);controller.recommendations(null);controller.explain(null);verify(manager).settings();verify(manager).save(null);verify(manager).remove();verify(history).chat(null);verify(manager).recommendations(null);verify(manager).explain(null); }
+    @Test void restrictedUserCannotSendPrompts() { login("restricted");assertThrows(UnauthorizedException.class,()->controller.chat(null));assertThrows(UnauthorizedException.class,()->controller.chatStream(null,null));assertThrows(UnauthorizedException.class,()->controller.recommendations(null));assertThrows(UnauthorizedException.class,()->controller.explain(null));verifyNoInteractions(manager); }
+    @Test void ordinaryAuthenticatedUserCanReachOwnSettingsAndChatManager() throws Exception {
+        login("user");controller.settings();controller.save(null);controller.remove();controller.chat(null);
+        javax.servlet.http.HttpServletResponse response = mock(javax.servlet.http.HttpServletResponse.class);
+        java.io.StringWriter out = new java.io.StringWriter();
+        when(response.getWriter()).thenReturn(new java.io.PrintWriter(out));
+        when(history.chat(isNull(), any())).thenReturn(java.util.Collections.singletonMap("content", "ok"));
+        controller.chatStream(null, response);
+        assertTrue(out.toString().contains("event: done"));
+        controller.recommendations(null);controller.explain(null);
+        verify(manager).settings();verify(manager).save(null);verify(manager).remove();verify(history).chat(null);verify(history).chat(isNull(), any());verify(manager).recommendations(null);verify(manager).explain(null);
+    }
 
     @Test void allPlanningRoutesAreProtectedByTheActualAdvisor() throws Exception {
         top.hcode.hoj.controller.oj.PlanningController target=new top.hcode.hoj.controller.oj.PlanningController();

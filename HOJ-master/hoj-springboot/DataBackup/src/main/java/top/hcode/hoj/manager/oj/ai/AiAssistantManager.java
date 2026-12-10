@@ -111,9 +111,13 @@ public class AiAssistantManager {
     }
     private Map<String, String> message(String role, String content) { Map<String, String> result = new LinkedHashMap<>(); result.put("role", role); result.put("content", content); return result; }
     public Map<String, Object> chat(AiDTO.Chat dto) {
+        return chat(dto, AiStreamSink.noop());
+    }
+    public Map<String, Object> chat(AiDTO.Chat dto, AiStreamSink sink) {
+        AiStreamSink stream = AiStreamSink.safe(sink);
         String uid = uid(); access.requireChat(uid); List<Map<String, String>> messages = messages(dto);
         if (dto.isIncludeExternalProfile() && !dto.isIncludeProfile()) throw new ObjectiveException(400, "附带外部画像前请先选择附带本人公开画像");
-        if (dto.getCurrentProblem() != null) return chatProblem(uid, dto, messages);
+        if (dto.getCurrentProblem() != null) return chatProblem(uid, dto, messages, stream);
         if (dto.getEditorSnapshot() != null)
             throw new ObjectiveException(400, "请从编辑器所属题目发起代码分析");
         Map<String, Object> row = setting(uid); if (row == null) throw new ObjectiveException(400, "请先配置 API 地址、模型和 API Key");
@@ -138,7 +142,11 @@ public class AiAssistantManager {
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
-            String reply = provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages);
+            stream.onStatus("正在思考并生成回答...");
+            String reply = stream == AiStreamSink.NOOP
+                    ? provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages)
+                    : provider.streamChat((String) row.get("base_url"), (String) row.get("model"), key, messages, 2048,
+                            System.currentTimeMillis() + 60_000L, stream::onDelta).content;
             access.requireChat(uid); // A competition may start while an upstream response is pending.
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
@@ -146,7 +154,7 @@ public class AiAssistantManager {
         } finally { if (acquired) access.release(uid, requestId); capacity.release(); }
     }
 
-    private Map<String, Object> chatProblem(String uid, AiDTO.Chat dto, List<Map<String, String>> messages) {
+    private Map<String, Object> chatProblem(String uid, AiDTO.Chat dto, List<Map<String, String>> messages, AiStreamSink stream) {
         String id = dto.getTurnId();
         boolean resuming = dto.getEditorSnapshot() != null;
         if (id == null && !resuming) id = UUID.randomUUID().toString().replace("-", "");
@@ -161,6 +169,7 @@ public class AiAssistantManager {
             AiIntentRouter.Decision decision;
             AiProblemContextManager.Context context;
             if (resuming) {
+                stream.onStatus("正在读取发送时的编辑器代码...");
                 AiTutoringTurns.Pending pending = tutoringTurns.resume(uid, id, hash, dto.getEditorSnapshot().getProblemFingerprint());
                 acquired = true;
                 deadline = pending.deadline;
@@ -171,6 +180,7 @@ public class AiAssistantManager {
                 access.acquire(uid, id);
                 acquired = true;
                 tutoringTurns.begin(uid, id);
+                stream.onStatus("正在核验题面与判断意图...");
                 context = tutoring.resolveProblem(uid, dto);
                 tutoringTurns.enter("intent", token, deadline);
                 try { decision = intentRouter.classify(dto); }
@@ -205,7 +215,7 @@ public class AiAssistantManager {
                 result.put("turnId", id);
                 return result;
             }
-            return generateTutoring(uid, token, deadline, messages, lesson, row, modelFingerprint);
+            return generateTutoring(uid, token, deadline, messages, lesson, row, modelFingerprint, stream);
         } finally {
             if (acquired && !awaitingEditor) access.release(uid, id);
         }
@@ -224,7 +234,7 @@ public class AiAssistantManager {
     }
 
     private Map<String, Object> generateTutoring(String uid, String token, long deadline, List<Map<String, String>> messages,
-                                                 AiTutoringManager.Turn lesson, Map<String, Object> row, String fingerprint) {
+                                                 AiTutoringManager.Turn lesson, Map<String, Object> row, String fingerprint, AiStreamSink stream) {
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "AI 助教当前繁忙，请稍后再试");
         boolean admitted = false;
         try {
@@ -238,8 +248,11 @@ public class AiAssistantManager {
             AiTutoringTurns.checkDeadline(deadline);
             Map<String, Object> result = tutoring.response(lesson);
             try {
-                AiProviderClient.Completion completion = provider.tutor((String) row.get("base_url"), (String) row.get("model"), key,
-                        prompt, lesson.groundedQuestions == null ? 1200 : 2048, deadline);
+                stream.onStatus("正在生成题目辅导回复...");
+                AiProviderClient.Completion completion = (lesson.groundedQuestions == null && stream != AiStreamSink.NOOP)
+                        ? provider.streamTutor((String) row.get("base_url"), (String) row.get("model"), key, prompt, 1200, deadline, stream::onDelta)
+                        : provider.tutor((String) row.get("base_url"), (String) row.get("model"), key,
+                                prompt, lesson.groundedQuestions == null ? 1200 : 2048, deadline);
                 if (lesson.groundedQuestions == null) result.put("content", completion.content);
                 else result.putAll(KnowledgeAnswer.parse(completion.content, lesson.sourceItems, json, lesson.groundedQuestions));
                 if (!completion.usage.isEmpty()) result.put("usage", completion.usage);

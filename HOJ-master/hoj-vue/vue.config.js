@@ -109,7 +109,14 @@ module.exports={
     proxy: {
       '/api': {                                //   以'/api'开头的请求会被代理进行转发
         target: process.env.HOJ_DEV_API_TARGET || 'http://localhost:6688',
-        changeOrigin: true 
+        changeOrigin: true,
+        onProxyRes(proxyRes) {
+          const contentType = String((proxyRes.headers && proxyRes.headers['content-type']) || '').toLowerCase();
+          if (contentType.indexOf('text/event-stream') >= 0) {
+            proxyRes.headers['cache-control'] = 'no-cache, no-store';
+            proxyRes.headers['x-accel-buffering'] = 'no';
+          }
+        },
       }
     },
     disableHostCheck: true,

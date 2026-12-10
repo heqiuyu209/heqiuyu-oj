@@ -182,4 +182,50 @@ class AiProviderClientTest {
         }
         assertEquals(3,requests.get());finishReason.set("stop");assertEquals("先检查边界条件。",client.chat("unused","controlled-model","test-only-key",Collections.emptyList(),8192));
     }
+
+    @Test void streamChatEmitsSseDeltasAndFallsBackToJson() throws Exception {
+        HttpServer sseServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        sseServer.createContext("/v1/chat/completions", exchange -> {
+            ByteArrayOutputStream reqBuf = new ByteArrayOutputStream();
+            byte[] tmp = new byte[1024]; int n;
+            while ((n = exchange.getRequestBody().read(tmp)) != -1) reqBuf.write(tmp, 0, n);
+            body.set(new String(reqBuf.toByteArray(), StandardCharsets.UTF_8));
+            String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"，世界\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n"
+                    + "data: [DONE]\n\n";
+            byte[] out = sse.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
+        sseServer.start();
+        AiEndpointPolicy ssePolicy = new AiEndpointPolicy() {
+            @Override public URI endpoint(String base) { return URI.create("http://sse.test:" + sseServer.getAddress().getPort() + "/v1/chat/completions"); }
+            @Override public InetAddress[] resolve(String host) throws UnknownHostException { return new InetAddress[]{InetAddress.getByName("127.0.0.1")}; }
+        };
+        try {
+            ReflectionTestUtils.setField(client, "endpoints", ssePolicy);
+            List<String> deltas = new ArrayList<>();
+            Map<String, String> message = new LinkedHashMap<>();
+            message.put("role", "user"); message.put("content", "流式测试");
+            AiProviderClient.Completion streamed = client.streamChat("unused", "controlled-model", "test-only-key",
+                    Collections.singletonList(message), 1200, System.currentTimeMillis() + 5000, deltas::add);
+            assertEquals("你好，世界", streamed.content);
+            assertEquals(Arrays.asList("你好", "，世界"), deltas);
+            assertEquals(10L, streamed.usage.get("inputTokens"));
+            assertTrue(json.readTree(body.get()).path("stream").asBoolean());
+
+            ReflectionTestUtils.setField(client, "endpoints", policy);
+            List<String> jsonFallback = new ArrayList<>();
+            finishReason.set("stop");
+            AiProviderClient.Completion plain = client.streamTutor("unused", "controlled-model", "test-only-key",
+                    Collections.singletonList(message), 1200, System.currentTimeMillis() + 5000, jsonFallback::add);
+            assertEquals("先检查边界条件。", plain.content);
+            assertEquals(Collections.singletonList("先检查边界条件。"), jsonFallback);
+        } finally {
+            ssePolicy.close();
+            sseServer.stop(0);
+        }
+    }
 }

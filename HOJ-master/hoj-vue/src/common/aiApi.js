@@ -1,5 +1,102 @@
 import axios from 'axios';
+import store from '@/store';
 const inline = { hojInlineError: true };
+
+function httpError(status, msg, raw) {
+  return {
+    response: {
+      status: status || 500,
+      data: raw && typeof raw === 'object' ? raw : { status: status || 500, msg: msg || '' },
+    },
+  };
+}
+
+async function aiChatStream(chat, handlers) {
+  const opts = handlers || {};
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream, application/json',
+    'Url-Type': 'general',
+  };
+  const token = localStorage.getItem('token');
+  if (token) headers.Authorization = token;
+  const epoch = store.getters.authEpoch;
+  const response = await window.fetch('/api/ai/chat/stream', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(chat),
+    signal: opts.signal,
+  });
+  if (epoch !== store.getters.authEpoch) {
+    throw new axios.Cancel('Previous login session');
+  }
+  const refreshedToken = response.headers.get('authorization');
+  if (response.headers.get('refresh-token') && refreshedToken) {
+    store.commit('refreshUserToken', refreshedToken);
+  }
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  if (!response.ok) {
+    let body = null;
+    try { body = await response.json(); } catch (_) { body = null; }
+    throw httpError((body && body.status) || response.status, body && body.msg, body);
+  }
+  if (contentType.indexOf('text/event-stream') < 0 || !response.body || !response.body.getReader) {
+    const body = await response.json();
+    if (body && body.status !== undefined && body.status !== 200) {
+      throw httpError(body.status, body.msg, body);
+    }
+    return { data: body };
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let doneResult = null;
+  const processBlock = block => {
+    const lines = block.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line || line.charAt(0) === ':') continue;
+      if (line.indexOf('event:') === 0) eventName = line.slice(6).trim();
+      else if (line.indexOf('data:') === 0) dataLines.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (!dataLines.length) return;
+    const raw = dataLines.join('\n');
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (_) { parsed = raw; }
+    if (eventName === 'status' && parsed && parsed.text && typeof opts.onStatus === 'function') {
+      opts.onStatus(parsed.text);
+    } else if (eventName === 'delta' && parsed && typeof parsed.content === 'string' && typeof opts.onDelta === 'function') {
+      opts.onDelta(parsed.content);
+    } else if (eventName === 'error') {
+      const status = (parsed && parsed.status) || 500;
+      const msg = (parsed && parsed.message) || (parsed && parsed.msg) || '请求失败';
+      throw httpError(status, msg, { status, msg });
+    } else if (eventName === 'done') {
+      if (parsed && parsed.status !== undefined && parsed.status !== 200) {
+        throw httpError(parsed.status, parsed.msg, parsed);
+      }
+      doneResult = { data: parsed };
+    }
+  };
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    buffer += decoder.decode(step.value, { stream: true });
+    let match;
+    while ((match = /\r?\n\r?\n/.exec(buffer)) !== null) {
+      const block = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      processBlock(block);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) processBlock(buffer);
+  if (!doneResult) throw httpError(502, '流式回答未正常结束');
+  return doneResult;
+}
+
 export default {
   learningReview: (kind, id) => axios.get('/api/learning/reviews/' + kind + '/' + id, inline),
   explainLearningReview: (kind, id, data) => axios.post('/api/learning/reviews/' + kind + '/' + id + '/explain', data, { ...inline, timeout: 70000 }),
@@ -16,6 +113,7 @@ export default {
   saveAiSettings: (settings, config) => axios.put('/api/ai/settings', settings, config),
   removeAiSettings: config => axios.delete('/api/ai/settings', config),
   aiChat: (chat, config) => axios.post('/api/ai/chat', chat, { timeout: 70000, ...config }),
+  aiChatStream,
   aiRecommendations: params => axios.get('/api/ai/recommendations', { params }),
   aiExplainRecommendations: data => axios.post('/api/ai/recommendations/explain', data, { timeout: 70000 }),
   aiCompareAnalyze: data => axios.post('/api/ai/compare/analyze', data, { ...inline, timeout: 70000 }),

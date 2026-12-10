@@ -139,6 +139,7 @@
               </article>
               <p v-if="pending && !testing" class="ai-pending" role="status">
                 <i class="el-icon-loading" aria-hidden="true" /> {{ pendingText }}
+                <button v-if="streamAbort" type="button" class="ai-text-button ai-stop-stream" @click="stopStream">停止</button>
               </p>
             </div>
             <form class="ai-compose" @submit.prevent="send">
@@ -235,7 +236,7 @@ export default {
     knowledgeLookup: false, useKnowledge: false, includeProfile: false, includeExternalProfile: false, includeProblem: false,
     knowledgeDocumentIds: [],
     problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
-    saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0,
+    saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
   }),
   computed: {
     settingsDirty() { return !!this.form.apiKey || this.form.baseUrl !== this.settings.baseUrl || this.form.model !== this.settings.model; },
@@ -405,7 +406,14 @@ export default {
     refreshPolicy() { this.epoch++; this.settingsRequest++; this.clearChat(); this.form.apiKey=''; this.saving=false; this.ready=false; if (this.open && this.authenticated) this.loadSettings(true); },
     reset() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.knowledgeDocumentIds=[]; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
     clearError() { this.error = ''; this.modelSettingsError = false; },
+    stopStream() {
+      if (this.streamAbort) {
+        this.streamAbort.abort();
+        this.streamAbort = null;
+      }
+    },
     clearChat(keepDraft = false) {
+      this.stopStream();
       this.forgetHistory();
       this.lastTodoRunId = null;
       this.todoAttempt = null;
@@ -439,6 +447,7 @@ export default {
       if (epoch === this.epoch && this.open) this.focusPanel();
     },
     close() {
+      this.stopStream();
       if (this.knowledgeOnly || this.testing) this.clearChat();
       this.open = false;
       this.form.apiKey = '';
@@ -579,6 +588,7 @@ export default {
         this.modelSettingsError = needsAiModelSettings(error);
         this.loadSettings(true);
       } finally {
+        this.streamAbort = null;
         if (epoch === this.epoch && request === this.chatRequest) {
           this.pending = false;
           this.pendingText = '';
@@ -677,7 +687,31 @@ export default {
           includeProfile: this.includeProfile,
           includeExternalProfile: !problem && this.includeProfile && this.includeExternalProfile,
         };
-        let reply = responseData(await api.aiChat(payload, inlineErrors));
+        const runStream = async body => {
+          const controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+          this.streamAbort = controller;
+          let liveBubble = null;
+          try {
+            return responseData(await api.aiChatStream(body, {
+              signal: controller ? controller.signal : undefined,
+              onStatus: text => {
+                if (current()) this.pendingText = text;
+              },
+              onDelta: delta => {
+                if (!current()) return;
+                if (!liveBubble) {
+                  liveBubble = { role: 'assistant', content: '' };
+                  this.messages = [...sent, liveBubble].slice(-14);
+                }
+                liveBubble.content += delta;
+                this.$nextTick(this.scrollHistory);
+              },
+            }));
+          } finally {
+            if (this.streamAbort === controller) this.streamAbort = null;
+          }
+        };
+        let reply = await runStream(payload);
         if (reply.studyPlanApplied) {
           if (!current()) return;
           this.activeStudyPlan=null;
@@ -747,9 +781,9 @@ export default {
             this.clearChat(); this.error='题目或模型配置已变化，请重新提问'; return;
           }
           this.pendingText = '正在等待代码分析';
-          reply = responseData(await api.aiChat({
+          reply = await runStream({
             ...payload, editorSnapshot: { ...snapshot, problemFingerprint: reply.problemFingerprint },
-          }, inlineErrors));
+          });
         }
         // A foreground settings read pauses new sends; it need not discard an already authorized reply.
         if (epoch!==this.epoch || request!==this.chatRequest || this.settings.contestBlocked) return;
@@ -773,6 +807,11 @@ export default {
         this.messages=[...sent,answer].slice(-14); this.question='';
       } catch (error) {
         if (epoch!==this.epoch || request!==this.chatRequest) return;
+        if (error && error.name === 'AbortError') {
+          this.messages = history;
+          this.question = content;
+          return;
+        }
         if (awaitingAction) {
           this.messages = history;
           this.error = aiErrorStatus(error) ? aiRequestError(error, '查询学习操作结果')
@@ -786,6 +825,7 @@ export default {
         this.modelSettingsError = needsAiModelSettings(error);
         this.loadSettings(true);
       } finally {
+        this.streamAbort = null;
         if (epoch === this.epoch && request === this.chatRequest) {
           this.pending = false;
           this.pendingText = '';
@@ -914,7 +954,8 @@ export default {
 .ai-source { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line); font-size: 13px; }
 .ai-source p { margin: 1px 0 0; color: var(--muted); white-space: pre-wrap; }
 .ai-code-receipt { display: flex; align-items: baseline; gap: 5px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-.ai-pending { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.ai-pending { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.ai-stop-stream { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .ai-compose {
   flex: 0 0 auto;
   padding: 12px 14px 9px;

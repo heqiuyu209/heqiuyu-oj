@@ -28,6 +28,11 @@ public class AiConversationHistory {
     protected String uid() { return ShiroUtils.getProfile().getUid(); }
 
     public Map<String,Object> chat(AiDTO.Chat request) {
+        return chat(request, AiStreamSink.noop());
+    }
+
+    public Map<String,Object> chat(AiDTO.Chat request, AiStreamSink sink) {
+        AiStreamSink stream = AiStreamSink.safe(sink);
         String uid=uid();
         access.requireChat(uid);
         if(request==null) throw new ObjectiveException(400,"对话格式无效");
@@ -58,7 +63,7 @@ public class AiConversationHistory {
                     request.isExtendDiagram());
             if (intent!=null) return learningAction(uid,request,scope,availableToken,intent,latest.getContent());
         }
-        Map<String,Object> reply=assistant.chat(request);
+        Map<String,Object> reply=stream==AiStreamSink.NOOP ? assistant.chat(request) : assistant.chat(request, stream);
         if(Boolean.TRUE.equals(reply.get("needsEditorSnapshot"))) return reply;
         Object content=reply.get("content");
         if(!(content instanceof String)) return reply;
