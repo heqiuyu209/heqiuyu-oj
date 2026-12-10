@@ -76,6 +76,7 @@ public class AiSampleRunner {
     public Map<String, Object> run(String uid, Long pid, String language, String code, String input,
                                    String expectedOutput, String label, long deadline) {
         access.requireChat(uid);
+        AiTutoringTurns.checkDeadline(deadline);
         if (pid == null) throw new ObjectiveException(400, "当前题目不支持沙箱试跑");
         if (code == null || code.trim().isEmpty() || code.getBytes(StandardCharsets.UTF_8).length > MAX_CODE_BYTES) {
             throw new ObjectiveException(400, "当前代码为空或超过 12KB，无法在沙箱中试跑");

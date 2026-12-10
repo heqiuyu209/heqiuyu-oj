@@ -148,10 +148,10 @@
                         <span class="ai-sample-verdict" :class="run.matched ? 'is-ok' : 'is-fail'">{{ run.verdict }}</span>
                         <small v-if="run.timeMs !== null && run.timeMs !== undefined">{{ run.timeMs }} ms / {{ run.memoryKb || 0 }} KB</small>
                       </div>
-                      <pre v-if="run.input">输入:\n{{ run.input }}</pre>
-                      <pre v-if="run.expectedOutput">预期:\n{{ run.expectedOutput }}</pre>
-                      <pre v-if="run.actualOutput">实际:\n{{ run.actualOutput }}</pre>
-                      <pre v-if="run.stderr" class="ai-sample-stderr">诊断:\n{{ run.stderr }}</pre>
+                      <pre v-if="run.input">{{ '输入:\n' + run.input }}</pre>
+                      <pre v-if="run.expectedOutput">{{ '预期:\n' + run.expectedOutput }}</pre>
+                      <pre v-if="run.actualOutput">{{ '实际:\n' + run.actualOutput }}</pre>
+                      <pre v-if="run.stderr" class="ai-sample-stderr">{{ '诊断:\n' + run.stderr }}</pre>
                     </div>
                   </details>
                 </template>
@@ -614,7 +614,6 @@ export default {
         this.modelSettingsError = needsAiModelSettings(error);
         this.loadSettings(true);
       } finally {
-        this.streamAbort = null;
         if (epoch === this.epoch && request === this.chatRequest) {
           this.pending = false;
           this.pendingText = '';

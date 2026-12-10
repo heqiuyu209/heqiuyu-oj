@@ -21,6 +21,7 @@ import javax.servlet.http.HttpServletResponse;
 @RestController
 @RequestMapping("/api/ai")
 public class AiAssistantController {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AiAssistantController.class);
     @Autowired private AiAssistantManager manager;
     @Autowired private top.hcode.hoj.manager.oj.ai.AiConversationHistory history;
     private final ObjectMapper json = new ObjectMapper();
@@ -66,6 +67,12 @@ public class AiAssistantController {
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("status", e.getStatus());
             error.put("message", e.getMessage());
+            writeSse(writer, "error", error);
+        } catch (RuntimeException e) {
+            LOG.warn("AI stream failed unexpectedly ({})", e.getClass().getSimpleName());
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("status", 500);
+            error.put("message", "本站服务处理请求时出错，请稍后重试");
             writeSse(writer, "error", error);
         }
     }
