@@ -64,6 +64,12 @@ public class AiConversationHistory {
             if (intent!=null) return learningAction(uid,request,scope,availableToken,intent,latest.getContent());
         }
         Map<String,Object> reply=stream==AiStreamSink.NOOP ? assistant.chat(request) : assistant.chat(request, stream);
+        if (reply.get("agentActionHandoff") instanceof AiLearningIntent) {
+            AiLearningIntent handoff = (AiLearningIntent) reply.get("agentActionHandoff");
+            Map<String, Object> actionResult = learningAction(uid, request, scope, availableToken, handoff, latest.getContent());
+            if (reply.get("toolTrace") != null) actionResult.put("toolTrace", reply.get("toolTrace"));
+            return actionResult;
+        }
         if(Boolean.TRUE.equals(reply.get("needsEditorSnapshot"))) return reply;
         Object content=reply.get("content");
         if(!(content instanceof String)) return reply;

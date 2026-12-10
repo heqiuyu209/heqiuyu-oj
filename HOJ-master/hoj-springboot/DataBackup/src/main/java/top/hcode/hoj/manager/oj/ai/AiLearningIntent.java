@@ -21,6 +21,8 @@ final class AiLearningIntent {
 
     private AiLearningIntent(Kind kind,String operation) { this.kind=kind; this.operation=operation; }
 
+    static AiLearningIntent of(Kind kind, String operation) { return new AiLearningIntent(kind, operation); }
+
     static AiLearningIntent requested(String text,boolean hasPlan,boolean justShown,boolean hasRecent) {
         return requested(text,hasPlan,justShown,hasRecent,false,false);
     }

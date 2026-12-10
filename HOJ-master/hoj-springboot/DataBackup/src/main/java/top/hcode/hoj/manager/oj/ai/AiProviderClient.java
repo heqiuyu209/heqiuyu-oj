@@ -40,6 +40,36 @@ public class AiProviderClient {
         }
     }
 
+    public static final class ToolCall {
+        public final String id;
+        public final String name;
+        public final String arguments;
+
+        public ToolCall(String id, String name, String arguments) {
+            this.id = id;
+            this.name = name;
+            this.arguments = arguments;
+        }
+    }
+
+    public static final class AgentTurn {
+        public final String content;
+        public final List<ToolCall> toolCalls;
+        public final Map<String, Long> usage;
+        public final boolean toolsUnsupported;
+
+        AgentTurn(String content, List<ToolCall> toolCalls, Map<String, Long> usage, boolean toolsUnsupported) {
+            this.content = content;
+            this.toolCalls = toolCalls == null ? Collections.emptyList() : Collections.unmodifiableList(toolCalls);
+            this.usage = usage == null ? Collections.emptyMap() : usage;
+            this.toolsUnsupported = toolsUnsupported;
+        }
+
+        static AgentTurn unsupported() {
+            return new AgentTurn(null, Collections.emptyList(), Collections.emptyMap(), true);
+        }
+    }
+
     public String chat(String baseUrl, String model, String apiKey, List<Map<String, String>> messages) {
         return request(baseUrl,model,apiKey,messages,2048,false).content;
     }
@@ -60,14 +90,26 @@ public class AiProviderClient {
                                   int outputTokens, long deadline, java.util.function.Consumer<String> onDelta) {
         return request(baseUrl, model, apiKey, messages, outputTokens, true, deadline, null, null, true, onDelta);
     }
-    private Completion request(String baseUrl,String model,String apiKey,List<Map<String,String>> messages,int outputTokens,boolean requireComplete){
+    public Completion streamMessages(String baseUrl, String model, String apiKey, List<Map<String, Object>> messages,
+                                     int outputTokens, long expiresAt, java.util.function.Consumer<String> onDelta) {
+        return request(baseUrl, model, apiKey, messages, outputTokens, false, expiresAt, null, null, true, onDelta);
+    }
+    public Completion streamTutorMessages(String baseUrl, String model, String apiKey, List<Map<String, Object>> messages,
+                                          int outputTokens, long deadline, java.util.function.Consumer<String> onDelta) {
+        return request(baseUrl, model, apiKey, messages, outputTokens, true, deadline, null, null, true, onDelta);
+    }
+    public AgentTurn agentStep(String baseUrl, String model, String apiKey, List<Map<String, Object>> messages,
+                               List<ObjectNode> tools, int outputTokens, long deadline) {
+        return executeAgentStep(baseUrl, model, apiKey, messages, tools, outputTokens, deadline);
+    }
+    private Completion request(String baseUrl,String model,String apiKey,List<? extends Map<String, ?>> messages,int outputTokens,boolean requireComplete){
         return request(baseUrl, model, apiKey, messages, outputTokens, requireComplete, System.currentTimeMillis() + 60_000L);
     }
-    private Completion request(String baseUrl, String model, String apiKey, List<Map<String, String>> messages,
+    private Completion request(String baseUrl, String model, String apiKey, List<? extends Map<String, ?>> messages,
                                int outputTokens, boolean requireComplete, long expiresAt) {
         return request(baseUrl, model, apiKey, messages, outputTokens, requireComplete, expiresAt, null, null, false, null);
     }
-    private Completion request(String baseUrl, String model, String apiKey, List<Map<String, String>> messages,
+    private Completion request(String baseUrl, String model, String apiKey, List<? extends Map<String, ?>> messages,
                                int outputTokens, boolean requireComplete, long expiresAt,
                                java.util.function.Consumer<Runnable> beforeSend, ObjectNode tool) {
         return request(baseUrl, model, apiKey, messages, outputTokens, requireComplete, expiresAt, beforeSend, tool, false, null);
@@ -171,11 +213,56 @@ public class AiProviderClient {
         return request(baseUrl,model,key,messages,512,true,deadline,beforeSend,tool);
     }
 
-    private Completion request(String baseUrl, String model, String apiKey, List<Map<String, String>> messages,
+    @FunctionalInterface
+    private interface ResponseReader<T> {
+        T read(CloseableHttpResponse response) throws IOException;
+    }
+
+    private Completion request(String baseUrl, String model, String apiKey, List<? extends Map<String, ?>> messages,
                                int outputTokens, boolean requireComplete, long expiresAt,
                                java.util.function.Consumer<Runnable> beforeSend, ObjectNode tool,
                                boolean stream, java.util.function.Consumer<String> onDelta) {
         URI uri = endpoints.endpoint(baseUrl);
+        Map<String, Object> body = new LinkedHashMap<>(); body.put("model", model); body.put("messages", messages); body.put("stream", stream); body.put("max_tokens", outputTokens);
+        String toolName = null;
+        if (tool != null) {
+            body.put("tools", Collections.singletonList(tool));
+            toolName = tool.path("function").path("name").asText();
+            if ("api.deepseek.com".equalsIgnoreCase(uri.getHost())) body.put("thinking", Collections.singletonMap("type", "disabled"));
+        }
+        final String resolvedToolName = toolName;
+        return sendWithRetry(uri, apiKey, body, outputTokens, tool == null, expiresAt, stream, beforeSend, response -> {
+            if (stream && isEventStream(response)) {
+                return readStream(response, requireComplete, onDelta);
+            }
+            Completion result = reply(response, requireComplete, resolvedToolName);
+            if (stream && onDelta != null) onDelta.accept(result.content);
+            return result;
+        }, false);
+    }
+
+    private AgentTurn executeAgentStep(String baseUrl, String model, String apiKey, List<Map<String, Object>> messages,
+                                       List<ObjectNode> tools, int outputTokens, long expiresAt) {
+        URI uri = endpoints.endpoint(baseUrl);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("messages", messages);
+        body.put("stream", false);
+        body.put("max_tokens", outputTokens);
+        if (tools != null && !tools.isEmpty()) {
+            body.put("tools", tools);
+            body.put("tool_choice", "auto");
+            if ("api.deepseek.com".equalsIgnoreCase(uri.getHost())) {
+                body.put("thinking", Collections.singletonMap("type", "disabled"));
+            }
+        }
+        AgentTurn turn = sendWithRetry(uri, apiKey, body, outputTokens, true, expiresAt, false, null, this::readAgentTurn, true);
+        return turn == null ? AgentTurn.unsupported() : turn;
+    }
+
+    private <T> T sendWithRetry(URI uri, String apiKey, Map<String, Object> body, int outputTokens, boolean allowTokenRetry,
+                                long expiresAt, boolean stream, java.util.function.Consumer<Runnable> beforeSend,
+                                ResponseReader<T> reader, boolean tolerateToolsUnsupported) {
         HttpPost request = new HttpPost(uri);
         long remaining = Math.min(60_000L, expiresAt - System.currentTimeMillis());
         if (remaining <= 0) throw new ObjectiveException(504, "连接超时：本次模型请求已超时，可稍后重试");
@@ -184,14 +271,8 @@ public class AiProviderClient {
                 .setDnsResolver(host -> endpoints.resolve(host))
                 .disableRedirectHandling().disableAutomaticRetries().disableCookieManagement().disableAuthCaching().disableContentCompression()
                 .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setConnectionRequestTimeout(1000).setSocketTimeout(45000).build()).build()) {
-            Map<String, Object> body = new LinkedHashMap<>(); body.put("model", model); body.put("messages", messages); body.put("stream", stream); body.put("max_tokens", outputTokens);
-            String toolName = null;
-            if (tool != null) {
-                body.put("tools", Collections.singletonList(tool));
-                toolName=tool.path("function").path("name").asText();
-                if ("api.deepseek.com".equalsIgnoreCase(uri.getHost())) body.put("thinking",Collections.singletonMap("type","disabled"));
-            }
-            request.setHeader("Authorization", "Bearer " + apiKey); request.setHeader("Accept", stream ? "text/event-stream, application/json" : "application/json");
+            request.setHeader("Authorization", "Bearer " + apiKey);
+            request.setHeader("Accept", stream ? "text/event-stream, application/json" : "application/json");
             for (int attempt = 0; attempt < 2; attempt++) {
                 request.setEntity(new StringEntity(json.writeValueAsString(body), ContentType.APPLICATION_JSON));
                 if (beforeSend != null) beforeSend.accept(request::abort);
@@ -199,19 +280,16 @@ public class AiProviderClient {
                     int status = response.getStatusLine().getStatusCode();
                     if (status != 200) {
                         JsonNode error = providerError(response);
-                        // Only a definite rejection of this parameter permits a compatibility retry.
-                        if (tool == null && attempt == 0 && status == 400 && "unsupported_parameter".equals(error.path("code").asText())
+                        if (tolerateToolsUnsupported && status == 400 && isToolsUnsupported(error)) {
+                            return null;
+                        }
+                        if (allowTokenRetry && attempt == 0 && status == 400 && "unsupported_parameter".equals(error.path("code").asText())
                                 && "max_tokens".equals(error.path("param").asText())) {
                             body.remove("max_tokens"); body.put("max_completion_tokens", outputTokens); continue;
                         }
                         throw providerFailure(status, error);
                     }
-                    if (stream && isEventStream(response)) {
-                        return readStream(response, requireComplete, onDelta);
-                    }
-                    Completion result = reply(response, requireComplete, toolName);
-                    if (stream && onDelta != null) onDelta.accept(result.content);
-                    return result;
+                    return reader.read(response);
                 }
             }
             throw new ObjectiveException(502, "AI 服务未能完成回复");
@@ -229,6 +307,51 @@ public class AiProviderClient {
             throw new ObjectiveException(502, "连接问题：本站未收到模型服务的有效响应，请核对 API 地址或联系管理员检查出站网络");
         }
         finally { deadline.cancel(false); }
+    }
+
+    private boolean isToolsUnsupported(JsonNode error) {
+        if (error == null) return false;
+        String param = error.path("param").asText("").toLowerCase(Locale.ROOT);
+        if ("tools".equals(param) || "tool_choice".equals(param) || "functions".equals(param)) return true;
+        String msg = error.path("message").asText("").toLowerCase(Locale.ROOT);
+        return msg.contains("tool") || msg.contains("function call");
+    }
+
+    private AgentTurn readAgentTurn(CloseableHttpResponse response) throws IOException {
+        JsonNode root;
+        try { root = json.readTree(readText(response)); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new ObjectiveException(502, "接口格式问题：模型服务返回了非 JSON 内容，请检查 API 基础地址是否指向兼容对话接口");
+        }
+        JsonNode message = root == null ? null : root.path("choices").path(0).path("message");
+        JsonNode finish = root == null ? null : root.path("choices").path(0).path("finish_reason");
+        Map<String, Long> usage = readUsage(root);
+        JsonNode calls = message == null ? null : message.path("tool_calls");
+        if (calls != null && calls.isArray() && calls.size() > 0) {
+            List<ToolCall> parsed = new ArrayList<>();
+            int limit = Math.min(4, calls.size());
+            for (int i = 0; i < limit; i++) {
+                JsonNode call = calls.get(i);
+                if (!"function".equals(call.path("type").asText())) continue;
+                String name = call.path("function").path("name").asText("").trim();
+                String args = call.path("function").path("arguments").asText("{}");
+                String id = call.path("id").asText("call_" + (i + 1));
+                if (!name.isEmpty()) parsed.add(new ToolCall(id, name, args));
+            }
+            if (!parsed.isEmpty()) {
+                return new AgentTurn(message.path("content").isTextual() ? message.path("content").asText() : null, parsed, usage, false);
+            }
+        }
+        if (finish != null && !finish.isMissingNode() && !finish.isNull()
+                && !"stop".equals(finish.asText()) && !"tool_calls".equals(finish.asText())) {
+            throw new ObjectiveException(502, "模型未完整生成内容，请重试或缩小本次请求范围");
+        }
+        JsonNode content = message == null ? null : message.path("content");
+        if (content == null || !content.isTextual() || content.asText().trim().isEmpty()) {
+            throw new ObjectiveException(502, "AI 服务没有返回文字回复，请更换兼容的对话模型");
+        }
+        if (content.asText().length() > 24000) throw new ObjectiveException(502, "AI 回复超过长度限制，请缩小提问范围");
+        return new AgentTurn(content.asText(), Collections.emptyList(), usage, false);
     }
     protected String reply(CloseableHttpResponse response) throws IOException {
         return reply(response,false,null).content;

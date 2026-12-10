@@ -35,6 +35,7 @@ public class AiAssistantManager {
     @Autowired private AiTutoringManager tutoring;
     @Autowired private AiIntentRouter intentRouter;
     @Autowired private AiTutoringTurns tutoringTurns;
+    @Autowired(required = false) private AiAgentTools agentTools;
     @Autowired private ObjectMapper json;
     private final Semaphore capacity = new Semaphore(12);
     private static final String INSTRUCTION = "你是 OJ 的编程学习助教，只帮助编程、算法和学习规划。先理解学生当前尝试，以追问和逐步提示帮助独立解题；默认不直接代写完整题解代码。"
@@ -138,20 +139,109 @@ public class AiAssistantManager {
         try {
             access.acquire(uid, requestId); acquired = true;
             verifyModel(uid, modelFingerprint);
-            String key = secrets.decrypt(uid, (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
+            String baseUrl = (String) row.get("base_url"), model = (String) row.get("model");
+            String key = secrets.decrypt(uid, baseUrl, model, (String) row.get("key_ciphertext"));
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
-            stream.onStatus("正在思考并生成回答...");
-            String reply = stream == AiStreamSink.NOOP
-                    ? provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages)
-                    : provider.streamChat((String) row.get("base_url"), (String) row.get("model"), key, messages, 2048,
-                            System.currentTimeMillis() + 60_000L, stream::onDelta).content;
+            Map<String, Object> result = runGeneralOrAgentChat(uid, dto, messages, context, baseUrl, model, modelFingerprint, key, stream);
             access.requireChat(uid); // A competition may start while an upstream response is pending.
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
-            Map<String, Object> result = new LinkedHashMap<>(); result.put("content", reply); result.put("model", row.get("model")); result.put("modelFingerprint", modelFingerprint); result.put("problemContextIncluded",context!=null);if(context!=null)result.put("problemFingerprint",context.fingerprint); result.put("profileIncluded", dto.isIncludeProfile()); result.put("externalProfileIncluded", dto.isIncludeExternalProfile()); return result;
+            if (result.containsKey("agentActionHandoff")) return result;
+            result.put("model", model); result.put("modelFingerprint", modelFingerprint); result.put("problemContextIncluded",context!=null);if(context!=null)result.put("problemFingerprint",context.fingerprint); result.put("profileIncluded", dto.isIncludeProfile()); result.put("externalProfileIncluded", dto.isIncludeExternalProfile()); return result;
         } finally { if (acquired) access.release(uid, requestId); capacity.release(); }
+    }
+
+    private Map<String, Object> runGeneralOrAgentChat(String uid, AiDTO.Chat dto, List<Map<String, String>> messages,
+                                                      AiProblemContextManager.Context context, String baseUrl,
+                                                      String model, String modelFingerprint, String key, AiStreamSink stream) {
+        if (dto.getTodoRequestId() != null && agentTools != null) {
+            long deadline = System.currentTimeMillis() + 60_000L;
+            List<Map<String, Object>> agentMessages = new ArrayList<>();
+            for (Map<String, String> m : messages) agentMessages.add(new LinkedHashMap<String, Object>(m));
+            Map<String, Object> toolHint = new LinkedHashMap<>();
+            toolHint.put("role", "system");
+            toolHint.put("content", "你可以使用站内只读工具查看学生本人待办、能力画像、真实推荐题和课程讲义；不得编造未查到的题号、资料或记录。"
+                    + "仅当学生明确提出新建或调整学习安排、待办、番茄钟、训练清单或知识导图请求时，才调用 propose_learning_action 转交站内工作流。");
+            agentMessages.add(1, toolHint);
+            String latestQuestion = messages.get(messages.size() - 1).get("content");
+            AiAgentTools.Session session = new AiAgentTools.Session(uid, dto, latestQuestion);
+            List<com.fasterxml.jackson.databind.node.ObjectNode> schemas = agentTools.schemas();
+            String reply = null;
+            boolean unsupported = false;
+            for (int round = 0; round < 2; round++) {
+                stream.onStatus(round == 0 ? "正在思考并检查可用工具..." : "正在整合工具查询结果...");
+                AiProviderClient.AgentTurn turn = provider.agentStep(baseUrl, model, key, agentMessages, schemas, 2048, deadline);
+                access.requireChat(uid);
+                verifyModel(uid, modelFingerprint);
+                if (context != null) problemContexts.verify(uid, context);
+                if (turn.toolsUnsupported) {
+                    unsupported = true;
+                    break;
+                }
+                if (turn.toolCalls.isEmpty()) {
+                    reply = turn.content;
+                    if (stream != AiStreamSink.NOOP && reply != null) stream.onDelta(reply);
+                    break;
+                }
+                Map<String, Object> assistantMsg = new LinkedHashMap<>();
+                assistantMsg.put("role", "assistant");
+                assistantMsg.put("content", turn.content == null ? "" : turn.content);
+                List<Map<String, Object>> callsList = new ArrayList<>();
+                for (AiProviderClient.ToolCall call : turn.toolCalls) {
+                    Map<String, Object> fn = new LinkedHashMap<>();
+                    fn.put("name", call.name);
+                    fn.put("arguments", call.arguments == null ? "{}" : call.arguments);
+                    Map<String, Object> tc = new LinkedHashMap<>();
+                    tc.put("id", call.id);
+                    tc.put("type", "function");
+                    tc.put("function", fn);
+                    callsList.add(tc);
+                }
+                assistantMsg.put("tool_calls", callsList);
+                agentMessages.add(assistantMsg);
+                for (AiProviderClient.ToolCall call : turn.toolCalls) {
+                    stream.onStatus(agentTools.statusLabel(call.name));
+                    AiAgentTools.Execution exec = agentTools.execute(session, call);
+                    access.requireChat(uid);
+                    verifyModel(uid, modelFingerprint);
+                    if (context != null) problemContexts.verify(uid, context);
+                    if (exec.handoffTriggered && session.handoff != null) {
+                        Map<String, Object> handoffResult = new LinkedHashMap<>();
+                        handoffResult.put("agentActionHandoff", session.handoff);
+                        if (!session.trace.isEmpty()) handoffResult.put("toolTrace", session.trace);
+                        return handoffResult;
+                    }
+                    Map<String, Object> toolMsg = new LinkedHashMap<>();
+                    toolMsg.put("role", "tool");
+                    toolMsg.put("tool_call_id", call.id);
+                    toolMsg.put("content", exec.content);
+                    agentMessages.add(toolMsg);
+                }
+            }
+            if (!unsupported) {
+                if (reply == null) {
+                    stream.onStatus("正在生成最终回答...");
+                    reply = stream == AiStreamSink.NOOP
+                            ? provider.agentStep(baseUrl, model, key, agentMessages, Collections.emptyList(), 2048, deadline).content
+                            : provider.streamMessages(baseUrl, model, key, agentMessages, 2048, deadline, stream::onDelta).content;
+                }
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("content", reply);
+                if (!session.trace.isEmpty()) result.put("toolTrace", session.trace);
+                if (!session.sourceItems.isEmpty()) result.put("sourceItems", session.sourceItems);
+                return result;
+            }
+        }
+        stream.onStatus("正在思考并生成回答...");
+        String reply = stream == AiStreamSink.NOOP
+                ? provider.chat(baseUrl, model, key, messages)
+                : provider.streamChat(baseUrl, model, key, messages, 2048,
+                        System.currentTimeMillis() + 60_000L, stream::onDelta).content;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", reply);
+        return result;
     }
 
     private Map<String, Object> chatProblem(String uid, AiDTO.Chat dto, List<Map<String, String>> messages, AiStreamSink stream) {

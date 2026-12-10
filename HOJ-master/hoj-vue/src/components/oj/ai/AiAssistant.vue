@@ -135,6 +135,11 @@
                   <small v-if="message.codeReceipt" class="ai-code-receipt">
                     <i class="el-icon-document" aria-hidden="true" />{{ message.codeReceipt }}
                   </small>
+                  <div v-if="message.toolTrace && message.toolTrace.length" class="ai-tool-trace" aria-label="站内工具调用记录">
+                    <span v-for="(step, sIdx) in message.toolTrace" :key="sIdx" class="ai-tool-chip">
+                      {{ step.label }}<template v-if="step.summary"> · {{ step.summary }}</template>
+                    </span>
+                  </div>
                 </template>
               </article>
               <p v-if="pending && !testing" class="ai-pending" role="status">
@@ -804,6 +809,9 @@ export default {
           const source = reply.codeSource === 'SUBMISSION' ? '本人提交' : '发送时的编辑器';
           answer.codeReceipt = `本轮已附带${source}代码（${reply.codeLines} 行）`;
         }
+        if (Array.isArray(reply.toolTrace) && reply.toolTrace.length) {
+          answer.toolTrace = reply.toolTrace;
+        }
         this.messages=[...sent,answer].slice(-14); this.question='';
       } catch (error) {
         if (epoch!==this.epoch || request!==this.chatRequest) return;
@@ -954,6 +962,8 @@ export default {
 .ai-source { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line); font-size: 13px; }
 .ai-source p { margin: 1px 0 0; color: var(--muted); white-space: pre-wrap; }
 .ai-code-receipt { display: flex; align-items: baseline; gap: 5px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.ai-tool-trace { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ai-tool-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 11px; }
 .ai-pending { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .ai-stop-stream { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .ai-compose {
