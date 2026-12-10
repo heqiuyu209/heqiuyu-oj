@@ -60,8 +60,47 @@ class AiIntentRouterTest {
             assertThrows(ObjectiveException.class, () -> router.decision("{\"intent\":\"诊断当前代码\",\"lookupTopic\":\"\",\"path\":\"secret\"}"));
             assertEquals("", router.decision("{\"intent\":\"查找讲义\",\"lookupTopic\":\"https://example.org\"}").lookupTopic);
             assertEquals("", router.decision("{\"intent\":\"理解题意\",\"lookupTopic\":\"题面\"}").lookupTopic);
-            assertEquals(503, assertThrows(ObjectiveException.class, () -> router.classify(question("解释题意", false))).getStatus());
         } finally { router.close(); }
+    }
+
+    @Test void unconfiguredAndUnavailableRouterFallsBackToDeterministicRules() throws Exception {
+        AiIntentRouter unconfigured = new AiIntentRouter(json, "", "fixture");
+        try {
+            AiIntentRouter.Decision statement = unconfigured.classify(question("解释题意", false));
+            assertEquals(AiTutoringIntent.STATEMENT, statement.intent);
+            assertTrue(statement.fallback);
+
+            AiDTO.Chat editorPrompt = question("为什么不对", true);
+            AiDTO.EditorSnapshot editor = new AiDTO.EditorSnapshot();
+            editor.setCode("RAW_EDITOR_CODE");
+            editorPrompt.setEditorSnapshot(editor);
+            assertEquals(AiTutoringIntent.EDITOR, unconfigured.classify(editorPrompt).intent);
+            assertEquals(AiTutoringIntent.EDITOR, unconfigured.classify(question("我照着题面写完了，算出来的数和样例对不上，能帮我看看吗？", true)).intent);
+            assertEquals(AiTutoringIntent.STATEMENT, unconfigured.classify(question("先不看我的代码，能告诉我本题应该输出什么吗？", true)).intent);
+            assertEquals(AiTutoringIntent.SUBMISSION, unconfigured.classify(question("刚才交上去的那次为什么超时了？", true)).intent);
+            assertEquals(AiTutoringIntent.LEARNING, unconfigured.classify(question("我才学完 for 循环，想知道要按什么顺序补知识", false)).intent);
+            AiIntentRouter.Decision knowledge = unconfigured.classify(question("站内讲义有没有讲过树状数组？", false));
+            assertEquals(AiTutoringIntent.KNOWLEDGE, knowledge.intent);
+            assertEquals("树状数组", knowledge.lookupTopic);
+            assertEquals(AiTutoringIntent.GENERAL, unconfigured.classify(question("你好，陪我聊聊", false)).intent);
+        } finally { unconfigured.close(); }
+
+        HttpServer failingServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        failingServer.createContext("/api/chat", exchange -> {
+            byte[] body = "upstream error".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(500, body.length);
+            try (java.io.OutputStream output = exchange.getResponseBody()) { output.write(body); }
+        });
+        failingServer.start();
+        AiIntentRouter remote = new AiIntentRouter(json, "http://127.0.0.1:" + failingServer.getAddress().getPort(), "fixture");
+        try {
+            AiIntentRouter.Decision recovered = remote.classify(question("帮我理解题意", true));
+            assertEquals(AiTutoringIntent.STATEMENT, recovered.intent);
+            assertTrue(recovered.fallback);
+        } finally {
+            remote.close();
+            failingServer.stop(0);
+        }
     }
 
     @Test void installedModelRoutesDifferentPhasesOfProblemTutoring() throws Exception {

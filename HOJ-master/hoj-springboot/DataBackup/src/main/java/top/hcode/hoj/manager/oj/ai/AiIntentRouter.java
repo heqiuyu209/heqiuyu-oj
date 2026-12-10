@@ -12,6 +12,8 @@ import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -26,11 +28,25 @@ import java.net.URI;
 import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public class AiIntentRouter {
+    private static final Logger LOG = LoggerFactory.getLogger(AiIntentRouter.class);
     private static final int TIMEOUT_MS = 12000;
     private static final int MAX_REPLY_BYTES = 16384;
+    private static final Pattern NEGATE_CODE = Pattern.compile("(?:不要|先不|别|不用|暂不).{0,6}(?:看|分析|读|查).{0,6}(?:代码|提交)");
+    private static final Pattern SUBMISSION_CUE = Pattern.compile("上次交|刚提交|刚才交|提交\\s*(?:编号|ID|[#＃])|超时|TLE|WA|RE|MLE|CE|判题|评测|Wrong Answer|Time Limit", Pattern.CASE_INSENSITIVE);
+    private static final Pattern KNOWLEDGE_CUE = Pattern.compile("讲义|知识库|课程资料|课件|站内资料|资料里|教程");
+    private static final Pattern KNOWLEDGE_TOPIC = Pattern.compile("(?:讲过|介绍过|关于|查找|查一下|搜一下)\\s*([\\p{L}\\p{N} +._-]{1,80})");
+    private static final Pattern LEARNING_CUE = Pattern.compile("先学什么|先掌握|补学|补知识|学习顺序|前置知识|先修|需要哪些知识|从哪开始学|先看什么");
+    private static final Pattern EDITOR_CUE = Pattern.compile("代码|写法|报错|不对|对不上|差了一点|哪里漏|哪错|为什么错|只打印|跑出|帮我看|看看我|bug|调试|试跑|写完了|哪里有问题", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HINT_CUE = Pattern.compile("提示|下一步思路|给个思路|点拨|卡住");
+    private static final Pattern STATEMENT_CUE = Pattern.compile("题意|读题|理解题|输入|输出|样例|题目意思|什么意思|第二个数|第[一二三四五1-5]个");
+    private static final Pattern COMPARE_CUE = Pattern.compile("比较|对比|区别|优缺点|哪个更好|两种解法");
+    private static final Pattern START_CUE = Pattern.compile("怎么做|怎么入手|怎么写|开始解题|如何做|思路是什么");
+    private static final Pattern EXPLANATION_CUE = Pattern.compile("为什么能|原理|复杂度|解释|证明|算法");
     private static final String INSTRUCTION =
             "你是在线编程题助教的请求分流器。根据当前用户请求选择一个任务。明确要求复盘交上去的评测才选诊断本人提交。"
             + "分析写法、报错、输出或结果不符都属于诊断当前代码，有代码时短问题也可指向当前代码。理解输入输出和样例是理解题意。"
@@ -64,14 +80,28 @@ public class AiIntentRouter {
     static final class Decision {
         final AiTutoringIntent intent;
         final String lookupTopic;
+        final boolean fallback;
         Decision(AiTutoringIntent intent, String lookupTopic) {
+            this(intent, lookupTopic, false);
+        }
+        Decision(AiTutoringIntent intent, String lookupTopic, boolean fallback) {
             this.intent = intent;
             this.lookupTopic = lookupTopic;
+            this.fallback = fallback;
         }
     }
 
     Decision classify(AiDTO.Chat chat) {
-        if (!configured()) throw new ObjectiveException(503, "站点意图模型尚未配置");
+        if (!configured()) return classifyByRule(chat);
+        try {
+            return classifyRemote(chat);
+        } catch (ObjectiveException e) {
+            LOG.warn("Site intent model unavailable (status {}), falling back to deterministic rule router", e.getStatus());
+            return classifyByRule(chat);
+        }
+    }
+
+    private Decision classifyRemote(AiDTO.Chat chat) {
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "助教意图判断繁忙，请稍后重试");
         HttpPost request = new HttpPost(endpoint);
         ScheduledFuture<?> deadline = deadlines.schedule(request::abort, TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -99,6 +129,51 @@ public class AiIntentRouter {
             deadline.cancel(false);
             capacity.release();
         }
+    }
+
+    Decision classifyByRule(AiDTO.Chat chat) {
+        List<AiDTO.Message> messages = chat == null ? null : chat.getMessages();
+        String raw = (messages == null || messages.isEmpty() || messages.get(messages.size() - 1).getContent() == null)
+                ? "" : messages.get(messages.size() - 1).getContent();
+        String text = AiTutoringIntent.prose(raw);
+        boolean negateCode = NEGATE_CODE.matcher(text).find();
+        if (!negateCode && SUBMISSION_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.SUBMISSION, "", true);
+        }
+        if (KNOWLEDGE_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.KNOWLEDGE, extractKnowledgeTopic(text), true);
+        }
+        if (AiTutoringIntent.STUDY_PROGRESS.matcher(text).find() || LEARNING_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.LEARNING, "", true);
+        }
+        if (!negateCode && (chat != null && chat.isEditorHasCode() || raw.contains("```"))
+                && (EDITOR_CUE.matcher(text).find() || raw.contains("```"))) {
+            return new Decision(AiTutoringIntent.EDITOR, "", true);
+        }
+        if (HINT_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.HINT, "", true);
+        }
+        if (STATEMENT_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.STATEMENT, "", true);
+        }
+        if (COMPARE_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.COMPARE, "", true);
+        }
+        if (START_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.START, "", true);
+        }
+        if (EXPLANATION_CUE.matcher(text).find()) {
+            return new Decision(AiTutoringIntent.EXPLANATION, "", true);
+        }
+        return new Decision(AiTutoringIntent.GENERAL, "", true);
+    }
+
+    private static String extractKnowledgeTopic(String text) {
+        Matcher matcher = KNOWLEDGE_TOPIC.matcher(text);
+        if (!matcher.find()) return "";
+        String candidate = matcher.group(1).replaceAll("[吗呢啊吧呀？?！!。，,]+$", "").trim();
+        if (candidate.length() > 80 || !candidate.matches("[\\p{L}\\p{N} +._-]*")) return "";
+        return candidate;
     }
 
     ObjectNode payload(AiDTO.Chat chat) throws IOException {

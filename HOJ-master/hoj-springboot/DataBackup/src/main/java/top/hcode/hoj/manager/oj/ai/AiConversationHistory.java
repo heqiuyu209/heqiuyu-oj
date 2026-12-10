@@ -64,8 +64,7 @@ public class AiConversationHistory {
         if(!(content instanceof String)) return reply;
         boolean sourced=request.getCurrentProblem()!=null || request.getProblemContext()!=null || request.isIncludeProfile() || request.isIncludeExternalProfile() || request.isAllowModelExcerpts();
         AiDTO.Message message=new AiDTO.Message(); message.setRole("assistant");
-        // Keep the student's previous words for tutoring. Source-derived prose stays on its original card.
-        message.setContent(sourced?"上轮辅导材料已在站内展示。":(String)content);
+        message.setContent(retainAssistantReply((String)content, sourced));
         turns.add(message);
         while(turns.size()>14 || turns.stream().mapToInt(m->m.getContent().length()).sum()>32000) turns.subList(0,2).clear();
         String next=PlanningData.id();
@@ -120,6 +119,21 @@ public class AiConversationHistory {
             return fields("id",request.getStudyPlanId(),"revision",request.getStudyPlanRevision(),
                     "count",slots.size(),"message","已将整份学习方案保存为 "+slots.size()+" 条待办。");
         });
+    }
+    static String retainAssistantReply(String content, boolean sourced) {
+        if (!sourced || content == null) return content;
+        StringBuffer buffer = new StringBuffer();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?s)```.*?```").matcher(content);
+        while (matcher.find()) {
+            String block = matcher.group();
+            matcher.appendReplacement(buffer, java.util.regex.Matcher.quoteReplacement(block.length() > 400 ? "\n[代码片段已省略]\n" : block));
+        }
+        matcher.appendTail(buffer);
+        String compact = buffer.toString().replace("\r\n", "\n").replaceAll("\n{3,}", "\n\n").trim();
+        if (compact.isEmpty()) return "上轮辅导材料已在站内展示。";
+        if (compact.length() <= 1600) return compact;
+        int end = Character.isHighSurrogate(compact.charAt(1599)) ? 1599 : 1600;
+        return compact.substring(0, end) + "…";
     }
     public void forget(String uid,String token) { jdbc.update("DELETE FROM ai_chat_history WHERE uid=? AND id=?",uid,token); }
     @Scheduled(fixedDelay=120000) public void expire() {

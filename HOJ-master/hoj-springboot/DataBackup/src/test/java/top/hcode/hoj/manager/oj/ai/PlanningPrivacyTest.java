@@ -40,11 +40,19 @@ class PlanningPrivacyTest {
         });
         String token=(String)history.chat(request(null,"m",true,"提问一")).get("historyToken");
         String next=(String)history.chat(request(token,"m",true,"提问二")).get("historyToken");
-        assertEquals(Arrays.asList("提问一","上轮辅导材料已在站内展示。","提问二"),sent.get(1));
+        assertEquals(Arrays.asList("提问一","画像推导的答案","提问二"),sent.get(1));
         actor="bob"; history.chat(request(next,"m",true,"乙的问题"));assertEquals(Collections.singletonList("乙的问题"),sent.get(2));
         actor="alice";String plain=(String)history.chat(request(next,"m",false,"撤回画像")).get("historyToken");
         assertEquals(Collections.singletonList("撤回画像"),sent.get(3));
         history.chat(request(plain,"other-model",false,"切换模型"));assertEquals(Collections.singletonList("切换模型"),sent.get(4));
+
+        String largeCode = "先检查边界。\n```cpp\n" + String.join("", Collections.nCopies(500, "a")) + "\n```\n然后重新计算。";
+        String compacted = AiConversationHistory.retainAssistantReply(largeCode, true);
+        assertTrue(compacted.contains("[代码片段已省略]"));
+        assertTrue(compacted.contains("先检查边界。"));
+        String longProse = String.join("", Collections.nCopies(2000, "解"));
+        String bounded = AiConversationHistory.retainAssistantReply(longProse, true);
+        assertTrue(bounded.length() <= 1601 && bounded.endsWith("…"));
     }
 
     @Test void onlyAnExplicitLastMessageRoutesTodoWrites() {
