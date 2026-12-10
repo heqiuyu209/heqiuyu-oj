@@ -11,6 +11,9 @@
     </div>
     <el-card>
       <div class="recent-login">
+        <router-link v-if="profile.username" :to="compareRoute" class="compare-user-link">
+          <el-button size="small" icon="el-icon-s-data">对比 TA</el-button>
+        </router-link>
         <el-tooltip
           :content="profile.recentLoginTime | localtime"
           placement="top"
@@ -241,6 +244,14 @@ export default {
       PROBLEM_LEVEL: {},
     };
   },
+  computed: {
+    compareRoute() {
+      const mine = this.$store.getters.isAuthenticated && this.$store.getters.userInfo && this.$store.getters.userInfo.username;
+      const target = this.profile && this.profile.username;
+      const users = mine && target && mine !== target ? [mine, target] : target ? [target] : [];
+      return { name: 'UserCompare', query: users.length ? { u: users.join(',') } : {} };
+    },
+  },
   created(){
     const uid = this.$route.query.uid;
     const username = this.$route.query.username;
@@ -384,6 +395,10 @@ export default {
 </script>
 
 <style scoped>
+.compare-user-link {
+  margin-right: 8px;
+  display: inline-block;
+}
 .submission {
   background: skyblue;
   color: #fff;

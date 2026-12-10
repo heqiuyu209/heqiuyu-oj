@@ -15,14 +15,26 @@ import LearningTool from './LearningTool';
 
 export default {
   components: { LearningTool },
-  props: { showRecommendations: Boolean, exportProblem: Object, readCode: Function },
+  props: { showRecommendations: Boolean, showVisualizer: { type: Boolean, default: true }, exportProblem: Object, readCode: Function },
   data: () => ({ tab: 'scratchpad' }),
   computed: {
-    cards() { return learningCards.filter(card => !card.practiceOnly || this.showRecommendations); },
+    cards() {
+      return learningCards.filter(card =>
+        (!card.practiceOnly || this.showRecommendations) &&
+        (!card.programmingOnly || this.showVisualizer));
+    },
   },
   watch: {
     showRecommendations(visible) {
       if (!visible && this.tab === 'recommend') this.tab = 'scratchpad';
+    },
+    showVisualizer(visible) {
+      if (!visible && this.tab === 'visualizer') this.tab = 'scratchpad';
+    },
+  },
+  methods: {
+    openTab(id) {
+      if (this.cards.some(card => card.id === id)) this.tab = id;
     },
   },
 };

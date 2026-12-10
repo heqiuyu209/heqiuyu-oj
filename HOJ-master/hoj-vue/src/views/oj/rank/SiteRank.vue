@@ -1,6 +1,6 @@
 <template>
   <section class="site-rank">
-    <header class="rank-heading"><div><h1>比赛 Rating</h1><p>记录正式计分赛的表现与成长</p></div><router-link to="/contest">查看比赛 <i class="el-icon-arrow-right" /></router-link></header>
+    <header class="rank-heading"><div><h1>比赛 Rating</h1><p>记录正式计分赛的表现与成长</p></div><div class="rank-actions"><router-link to="/compare">多人对比</router-link><router-link to="/contest">查看比赛 <i class="el-icon-arrow-right" /></router-link></div></header>
     <div class="rank-explanation"><p>正式计分赛结束并完成判题后，根据对手实力和实际名次更新。表现超出预期则上升，低于预期则下降。</p><small>站内独立评分，与 Codeforces 账号分数无关。初始基准 1400，至少两名有效参赛者才计分；并列使用平均名次。约每分钟更新。</small></div>
     <form class="rank-search" @submit.prevent="search"><el-input v-model="keyword" clearable maxlength="100" placeholder="搜索用户名或昵称" aria-label="搜索用户名或昵称" /><el-button native-type="submit" type="primary" :loading="loading">搜索</el-button></form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
@@ -43,6 +43,6 @@ export default {
 };
 </script>
 <style scoped>
-.site-rank { padding: 28px; color: var(--text); }.rank-heading, .rank-search, .rank-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.rank-heading h1 { font-size: 30px; margin: 0 0 10px; }.rank-heading p, small { color: var(--muted); }.rank-explanation { max-width: 80ch; line-height: 1.8; margin: 24px 0; }.rank-explanation p { margin: 0 0 8px; }.rank-search { justify-content: flex-start; margin-bottom: 22px; }.rank-search .el-input { max-width: 380px; }.rating-number { color: var(--accent); font-size: 19px; font-variant-numeric: tabular-nums; }.rating-table small { display: block; margin-top: 5px; }.gain { color: #128354; }.loss { color: #c84b48; }.rank-footer { margin-top: 20px; flex-wrap: wrap; }a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-@media(max-width:600px) { .site-rank { padding: 18px 12px; }.rank-heading { align-items: flex-start; }.rank-heading h1 { font-size: 25px; }.rank-heading > a { white-space: nowrap; font-size: 13px; }.rank-footer { justify-content: center; } }
+.site-rank { padding: 28px; color: var(--text); }.rank-heading, .rank-search, .rank-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.rank-actions { display: flex; align-items: center; gap: 14px; white-space: nowrap; }.rank-heading h1 { font-size: 30px; margin: 0 0 10px; }.rank-heading p, small { color: var(--muted); }.rank-explanation { max-width: 80ch; line-height: 1.8; margin: 24px 0; }.rank-explanation p { margin: 0 0 8px; }.rank-search { justify-content: flex-start; margin-bottom: 22px; }.rank-search .el-input { max-width: 380px; }.rating-number { color: var(--accent); font-size: 19px; font-variant-numeric: tabular-nums; }.rating-table small { display: block; margin-top: 5px; }.gain { color: #128354; }.loss { color: #c84b48; }.rank-footer { margin-top: 20px; flex-wrap: wrap; }a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media(max-width:600px) { .site-rank { padding: 18px 12px; }.rank-heading { align-items: flex-start; }.rank-heading h1 { font-size: 25px; }.rank-actions a { white-space: nowrap; font-size: 13px; }.rank-footer { justify-content: center; } }
 </style>

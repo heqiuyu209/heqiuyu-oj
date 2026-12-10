@@ -40,4 +40,6 @@ public class AiAssistantController {
     public CommonResult<Map<String, Object>> recommendations(@ModelAttribute AiDTO.RecommendationFilter filters) { return execute(() -> manager.recommendations(filters)); }
     @PostMapping("/recommendations/explain") @RequiresAuthentication @RequiresPermissions("submit")
     public CommonResult<Map<String, Object>> explain(@RequestBody AiDTO.RecommendationExplanation dto) { return execute(() -> manager.explain(dto)); }
+    @PostMapping("/compare/analyze") @RequiresAuthentication @RequiresPermissions("submit")
+    public CommonResult<Map<String, Object>> analyzeCompare(@RequestBody AiDTO.CompareAnalysis dto) { return execute(() -> manager.analyzeCompare(dto)); }
 }

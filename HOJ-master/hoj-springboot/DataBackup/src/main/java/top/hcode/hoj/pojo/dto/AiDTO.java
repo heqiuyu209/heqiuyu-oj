@@ -86,4 +86,10 @@ public final class AiDTO {
         private boolean includeProfile;
         private boolean includeExternalProfile;
     }
+    @Getter @Setter public static class CompareAnalysis {
+        private List<String> uids;
+        private String source;
+        private String focus;
+        private String modelFingerprint;
+    }
 }

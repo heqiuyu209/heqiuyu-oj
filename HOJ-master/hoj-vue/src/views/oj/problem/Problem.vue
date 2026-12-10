@@ -6,7 +6,7 @@
     </el-alert>
     <div id="problem-main">
       <!--problem main-->
-      <WorkspaceLayout :editor-title="isObjective ? '作答区' : '编程与自测'"
+      <WorkspaceLayout ref="workspaceLayout" :editor-title="isObjective ? '作答区' : '编程与自测'"
         learning-title="学习工具" :match-panel-heights="!isObjective" @resize="refreshWorkspaceEditor">
         <template #statement>
         <div class="problem-left">
@@ -190,6 +190,7 @@
                 <RemoteLanguageSwitch
                   v-if="!contestID && !groupID && problemData.problem.isRemote && /^(CF|AC|NC)-/.test(problemData.problem.problemId || '') && problemData.problem.id"
                   :key="problemData.problem.id" :pid="problemData.problem.id" @change="changeRemoteLanguage" />
+                <StatementHighlighter :scope-key="statementHighlightKey" :notes-key="problemNotesKey" :content-signature="statementSignature">
                 <div id="problem-content">
                   <template v-if="problemData.problem.description">
                     <p class="title">{{ $t('m.Description') }}</p>
@@ -219,6 +220,9 @@
                   </template>
 
                   <template v-if="!isObjective && problemData.problem.examples">
+                    <div class="sample-visualize-entry" v-if="problemData.problem.examples.length">
+                      <el-button size="mini" type="text" icon="el-icon-share" @click="openSampleVisualizer">可视化样例</el-button>
+                    </div>
                     <div
                       v-for="(example, index) of problemData.problem.examples"
                       :key="index"
@@ -283,6 +287,7 @@
                     </template>
                   </template>
                 </div>
+                </StatementHighlighter>
               </div>
             </el-tab-pane>
             <el-tab-pane name="mySubmission">
@@ -724,7 +729,7 @@
         </div>
         </template>
         <template #learning>
-          <LearningPanel :show-recommendations="!$route.params.contestID"
+          <LearningPanel ref="learningPanel" :show-recommendations="!$route.params.contestID" :show-visualizer="!isObjective"
             :export-problem="loading ? null : problemData.problem" :read-code="!isObjective ? readProblemEditor : null" />
         </template>
       </WorkspaceLayout>
@@ -794,6 +799,7 @@ import LearningPanel from '@/components/oj/learning/LearningPanel';
 import ProblemMeta from '@/components/oj/learning/ProblemMeta';
 import AiProblemHelp from '@/components/oj/ai/AiProblemHelp';
 import RemoteLanguageSwitch from '@/components/oj/problem/RemoteLanguageSwitch';
+import StatementHighlighter from '@/components/oj/problem/StatementHighlighter';
 import problemWorkspace from '@/common/problemWorkspace';
 import { readPreference } from '@/common/appearance';
 import { mapGetters, mapActions } from "vuex";
@@ -830,6 +836,7 @@ export default {
     ProblemMeta,
     AiProblemHelp,
     RemoteLanguageSwitch,
+    StatementHighlighter,
     CodeMirror,
     PersonalRemoteSubmit,
     Pagination,
@@ -854,6 +861,7 @@ export default {
       language: "",
       isRemote: false,
       remoteBaseProblem: null,
+      remoteStatementLanguage: 'local',
       theme: "solarized",
       fontSize: "14px",
       tabSize: 4,
@@ -940,6 +948,7 @@ export default {
         ['title', 'description', 'input', 'output', 'hint', 'timeLimit', 'memoryLimit'].forEach(field => { problem[field] = content[field]; });
         problem.examples = utils.stringToExamples(content.examples || '');
       }
+      this.remoteStatementLanguage = language || 'local';
       this.problemData.problem = problem;
     },
     ...mapActions(["changeDomTitle"]),
@@ -1094,6 +1103,7 @@ export default {
           }
 
           this.remoteBaseProblem = { ...result.problem };
+          this.remoteStatementLanguage = 'local';
           this.problemData = result;
 
           this.loading = false;
@@ -1530,6 +1540,12 @@ export default {
     openTestJudgeDrawer() {
       this.openTestCaseDrawer = !this.openTestCaseDrawer;
     },
+    openSampleVisualizer() {
+      if (this.$refs.workspaceLayout) this.$refs.workspaceLayout.openTool('visualizer');
+      this.$nextTick(() => {
+        if (this.$refs.learningPanel) this.$refs.learningPanel.openTab('visualizer');
+      });
+    },
     switchFocusMode(isOpen) {
       this.openFocusMode = isOpen;
       this.$router.push({
@@ -1554,6 +1570,16 @@ export default {
     }
   },
   computed: {
+    problemNotesKey() {
+      return 'notes:' + this.draftIdentity;
+    },
+    statementHighlightKey() {
+      return 'hl:' + this.draftIdentity + ':' + this.remoteStatementLanguage;
+    },
+    statementSignature() {
+      const p = this.problemData && this.problemData.problem ? this.problemData.problem : {};
+      return [p.id || '', this.remoteStatementLanguage, (p.description || '').length, (p.input || '').length, (p.output || '').length, (p.hint || '').length].join(':');
+    },
     supportsPersonalRemote() { return !this.isObjective && this.problemData.problem.isRemote && /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(this.problemData.problem.problemId || ''); },
     isObjective() { return ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_BLANK'].includes(this.problemData.problem.questionType); },
     ...mapGetters([

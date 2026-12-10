@@ -65,6 +65,7 @@ export default {
   methods: {
     persist() { this.saved = savePreference(this.preferenceKey, { order: this.order, learning: this.learning, weights: this.weights, heights: this.heights }); this.$nextTick(() => this.$emit('resize')); },
     preset(learning) { this.learning = learning; this.expanded = ''; this.order = defaults().order; this.weights = learning ? { statement: 36, editor: 40, learning: 24 } : defaults().weights; this.persist(); this.$nextTick(this.observe); },
+    openTool(id) { if (this.allowLearning && !this.learning) this.preset(true); },
     startDrag(event, panel) { this.dragging = panel; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', panel); },
     drop(target) { if (!this.dragging || target === this.dragging) return; const next = [...this.order]; const a = next.indexOf(this.dragging); const b = next.indexOf(target); [next[a], next[b]] = [next[b], next[a]]; this.order = next; this.dragging = ''; this.persist(); },
     move(panel, direction) { const index = this.visiblePanels.indexOf(panel); const target = this.visiblePanels[index + direction]; if (target) { this.dragging = panel; this.drop(target); } },

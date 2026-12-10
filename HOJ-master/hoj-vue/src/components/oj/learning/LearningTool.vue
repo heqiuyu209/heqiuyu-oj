@@ -9,6 +9,7 @@
     </template>
     <LearningPomodoro v-else-if="kind === 'timer'" :storage-key="timerKey" />
     <LearningClaimList v-else-if="kind === 'claims'" :active="active || standalone" />
+    <ProblemSampleVisualizer v-else-if="kind === 'visualizer'" :problem="exportProblem" :active="active || standalone" />
     <template v-else-if="kind === 'recommend'">
       <LearningRecommendations v-if="viewerUid" :uid="viewerUid" compact />
       <el-button v-else type="text" @click="login">登录查看推荐</el-button>
@@ -25,11 +26,12 @@ import LearningPomodoro from './LearningPomodoro';
 import { pomodoroKey } from '@/common/pomodoro';
 import LearningRecommendations from './LearningRecommendations';
 import LearningClaimList from './LearningClaimList';
+import ProblemSampleVisualizer from '@/components/oj/problem/ProblemSampleVisualizer';
 
 export default {
   components: {
     ProblemScratchpad, LearningProblemNotes, LearningTodoList, LearningPomodoro, LearningRecommendations,
-    LearningClaimList,
+    LearningClaimList, ProblemSampleVisualizer,
   },
   props: {
     kind: { type: String, required: true }, active: Boolean, standalone: Boolean, tiled: Boolean,

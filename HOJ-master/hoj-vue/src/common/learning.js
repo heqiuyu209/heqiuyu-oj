@@ -38,5 +38,6 @@ export const learningCards = [
   { id: 'todo', title: '待办', x: 16, y: 7, w: 4, h: 5 },
   { id: 'timer', title: '番茄钟', x: 20, y: 7, w: 4, h: 5 },
   { id: 'claims', title: '学习卡点', x: 16, y: 18, w: 8, h: 7 },
+  { id: 'visualizer', title: '样例可视化', x: 16, y: 12, w: 8, h: 8, initiallyHidden: true, programmingOnly: true },
   { id: 'recommend', title: '推荐', x: 16, y: 12, w: 8, h: 6, initiallyHidden: true, practiceOnly: true },
 ];
