@@ -1,0 +1,2 @@
+# Only the optional read-only MySQL export needs a third-party package.
+PyMySQL>=1.1.1,<2
