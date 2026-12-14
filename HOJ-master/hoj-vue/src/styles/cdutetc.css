@@ -3,13 +3,13 @@
   --page: #edf3f6; --surface: #ffffff; --soft: #f4f8fa; --text: #233e4c;
   --muted: #657c88; --accent: #217c9e; --line: #d8e5eb;
   --glass: rgba(247, 252, 255, .72); --shadow: 0 5px 24px rgba(40, 77, 96, .045);
-  --nav-glass: rgba(240, 246, 250, .28); --nav-edge: rgba(255, 255, 255, .72);
-  --nav-hover: rgba(255, 255, 255, .74); --nav-ink: #294454;
+  --nav-glass: rgba(244, 249, 252, .72); --nav-glass-hover: rgba(250, 253, 255, .90); --nav-edge: rgba(255, 255, 255, .78);
+  --nav-hover: rgba(33, 124, 158, .09); --nav-ink: #294454;
   --nav-primary: #294b60; --nav-primary-text: #ffffff;
   --nav-menu-accent: #1b6c8b;
   --primary: #217c9e; --on-primary: #ffffff; --primary-hover: #1b6c8b;
   --primary-active: #175b76; --primary-soft: #eaf4f8;
-  --nav-duration: 620ms; --nav-ease: cubic-bezier(.22, 1, .36, 1);
+  --nav-duration: 300ms; --nav-ease: cubic-bezier(.22, 1, .36, 1);
   --ai-drawer-width: 400px;
   color-scheme: light;
 }
@@ -17,7 +17,7 @@
   --page: #101f29; --surface: #192f3c; --soft: #203b49; --text: #deedf4;
   --muted: #a5bdc9; --accent: #7acbe5; --line: #345260;
   --glass: rgba(23, 45, 59, .64); --shadow: none; color-scheme: dark;
-  --nav-glass: rgba(16, 27, 40, .32); --nav-edge: rgba(225, 238, 250, .16);
+  --nav-glass: rgba(18, 33, 46, .72); --nav-glass-hover: rgba(22, 41, 56, .90); --nav-edge: rgba(225, 238, 250, .18);
   --nav-hover: rgba(239, 246, 255, .12); --nav-ink: #f1f5fa;
   --nav-primary: #f1f5fa; --nav-primary-text: #253746;
   --nav-menu-accent: #7acbe5;
@@ -37,7 +37,7 @@ a { color: var(--accent); }
 button, a, [tabindex], input, textarea { touch-action: manipulation; }
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .muted { color: var(--muted); line-height: 1.8; }
-#app #oj-content { padding: 0 clamp(12px, 3vw, 52px); margin-top: 28px; }
+#app #oj-content { padding: 0 clamp(12px, 3vw, 52px); margin-top: 16px; }
 @media (min-width: 1440px) {
   #app #oj-content.ai-dock-open { margin-right: var(--ai-drawer-width); }
 }
@@ -98,63 +98,69 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #app .site-backtop { box-sizing: border-box; border: 1px solid var(--line); background: var(--surface); color: var(--accent); box-shadow: 0 4px 16px rgba(9, 27, 43, .1); }
 #app .site-backtop:hover { background: var(--soft); }
 /* Floating glass navigation. The spacer keeps scroll transitions out of document flow. */
-#app #header { top: 14px; left: 50%; transform: translateX(-50%); width: calc(100% - 56px); max-width: 1560px; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; color: var(--nav-ink); isolation: isolate; transition: width var(--nav-duration) var(--nav-ease), max-width var(--nav-duration) var(--nav-ease), top var(--nav-duration) var(--nav-ease), border-radius var(--nav-duration) var(--nav-ease); }
-#app #header::before { content: ''; position: absolute; inset: -1px; z-index: -1; pointer-events: none; border: 1px solid var(--nav-edge); border-radius: inherit; background: var(--nav-glass); backdrop-filter: blur(22px) saturate(125%); -webkit-backdrop-filter: blur(22px) saturate(125%); box-shadow: 0 8px 32px rgba(9, 27, 43, .08), inset 0 1px 0 var(--nav-edge); opacity: 0; transition: opacity 280ms ease; }
-#app #header-hidden { height: 96px !important; }
-#app #header > .nav-shell { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 18px; border-radius: inherit; transition: padding var(--nav-duration) var(--nav-ease); }
+#app #header { top: 10px; left: 50%; transform: translateX(-50%); width: calc(100% - 40px); max-width: 1440px; background: transparent; border: 1px solid transparent; border-radius: 9999px; box-shadow: none; color: var(--nav-ink); isolation: isolate; transition: width var(--nav-duration) var(--nav-ease), max-width var(--nav-duration) var(--nav-ease), top var(--nav-duration) var(--nav-ease), border-radius var(--nav-duration) var(--nav-ease), transform var(--nav-duration) var(--nav-ease), background-color var(--nav-duration) ease, border-color var(--nav-duration) ease; }
+#app #header::before { content: ''; position: absolute; inset: -1px; z-index: -1; pointer-events: none; border: 1px solid var(--nav-edge); border-radius: inherit; background: var(--nav-glass); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); box-shadow: 0 8px 26px rgba(9, 27, 43, .08), inset 0 1px 0 var(--nav-edge); opacity: 0; transition: opacity var(--nav-duration) ease, background-color var(--nav-duration) ease, box-shadow var(--nav-duration) ease; }
+#app #header-hidden { height: 58px !important; }
+#app #header > .nav-shell { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 22px; border-radius: inherit; transition: padding var(--nav-duration) var(--nav-ease), gap var(--nav-duration) var(--nav-ease); }
 #app #header .nav-links::before, #app #header .nav-links::after { display: none; }
 #app #header .logo { display: flex; align-items: center; float: none; width: auto; height: auto; margin: 0; flex-shrink: 0; }
-#app #header .brand-lockup { gap: 9px; color: var(--nav-ink); }
-#app #header .brand-lockup img { width: 38px; height: 38px; }
-#app #header .brand-lockup > span, #app .mobile-nav .brand-lockup > span { display: inline-flex; align-items: center; gap: 8px; }
-#app #header .brand-lockup strong { font-size: 22px; letter-spacing: .6px; font-weight: 650; }
-#app #header .brand-lockup small, #app .mobile-nav .brand-lockup small { padding: 3px 5px; border-radius: 3px; background: var(--nav-primary); color: var(--nav-primary-text); font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .6px; }
-#app #header .nav-links, #app #header .nav-actions { display: flex; align-items: center; gap: 3px; min-width: 0; }
+#app #header .brand-lockup { gap: 7px; color: var(--nav-ink); transition: gap var(--nav-duration) var(--nav-ease); }
+#app #header .brand-lockup img { width: 28px; height: 28px; transition: width var(--nav-duration) var(--nav-ease), height var(--nav-duration) var(--nav-ease); }
+#app #header .brand-lockup > span, #app .mobile-nav .brand-lockup > span { display: inline-flex; align-items: center; gap: 6px; }
+#app #header .brand-lockup strong { font-size: 17px; letter-spacing: .4px; font-weight: 650; transition: font-size var(--nav-duration) var(--nav-ease); }
+#app #header .brand-lockup small, #app .mobile-nav .brand-lockup small { padding: 2px 5px; border-radius: 3px; background: var(--nav-primary); color: var(--nav-primary-text); font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: .5px; }
+#app #header .nav-links, #app #header .nav-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
 #app #header .nav-links { justify-content: center; flex: 1; background: transparent; border: 0; }
-#app #header .nav-actions { gap: 7px; flex-shrink: 0; }
-#app #header .el-menu-item, #app #header .el-submenu__title { height: 42px; line-height: 42px; padding: 0 13px; border-radius: 999px; color: var(--nav-ink) !important; background: transparent !important; border-bottom: 0 !important; font-size: 14px; white-space: nowrap; transition: padding var(--nav-duration) var(--nav-ease), background-color 180ms ease, transform 180ms var(--nav-ease); }
+#app #header .nav-actions { gap: 6px; flex-shrink: 0; }
+#app #header .el-menu-item, #app #header .el-submenu__title { height: 34px; line-height: 34px; padding: 0 11px; border-radius: 999px; color: var(--nav-ink) !important; background: transparent !important; border-bottom: 0 !important; font-size: 13.5px; white-space: nowrap; transition: padding var(--nav-duration) var(--nav-ease), height var(--nav-duration) var(--nav-ease), line-height var(--nav-duration) var(--nav-ease), font-size var(--nav-duration) var(--nav-ease), background-color 180ms ease, transform 180ms var(--nav-ease); }
 #app #header .el-menu-item i, #app #header .el-submenu__title > i { display: none; }
 #app #header .el-menu-item.is-active, #app #header .el-submenu.is-active > .el-submenu__title, #app #header .el-menu-item:hover, #app #header .el-submenu__title:hover { background: var(--nav-hover) !important; color: var(--nav-ink) !important; }
-#app #header .el-menu-item.is-active { font-weight: 600; }
+#app #header .el-menu-item.is-active { font-weight: 600; color: var(--nav-menu-accent) !important; }
 @media (hover: hover) and (pointer: fine) {
   #app #header .el-menu-item:hover, #app #header .el-submenu__title:hover { transform: translateY(-1px); }
   #app #header .el-menu-item:active, #app #header .el-submenu__title:active { transform: translateY(0) scale(.97); }
 }
 #app #header .el-menu-item:focus-visible, #app #header .el-submenu:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
 #app #header .el-submenu { float: none; background: transparent !important; }
-#app #header .nav-context .el-submenu__title { font-size: 12px; padding: 0 9px; border: 1px solid var(--nav-edge); line-height: 40px; }
+#app #header .nav-context .el-submenu__title { font-size: 12px; padding: 0 9px; border: 1px solid var(--nav-edge); line-height: 32px; }
 #app #header .btn-menu, #app #header .drop-menu, #app #header .drop-msg, #app #header .drop-avatar { float: none; margin: 0; right: auto; flex-shrink: 0; }
 #app #header .btn-menu { display: flex; gap: 6px; order: 3; }
-#app #header .btn-menu .el-button { height: 40px; padding: 0 18px; border-radius: 999px; background: transparent; border-color: var(--nav-edge); color: var(--nav-ink); font-weight: 500; margin-left: 0 !important; }
+#app #header .btn-menu .el-button { height: 32px; padding: 0 14px; border-radius: 999px; background: transparent; border-color: var(--nav-edge); color: var(--nav-ink); font-weight: 500; font-size: 13px; margin-left: 0 !important; }
 #app #header .btn-menu .el-button--primary { background: var(--nav-primary); border-color: var(--nav-primary); color: var(--nav-primary-text); }
-#app #header .btn-menu .el-button:hover { opacity: .85; }
-#app #header .drop-menu { order: 3; font-size: 13px; }
+#app #header .btn-menu .el-button:hover { opacity: .88; }
+#app #header .drop-menu { order: 3; font-size: 12.5px; }
 #app #header .drop-msg { order: 2; }
-#app #header .nav-account, #app #header .nav-notifications { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 9px; border: 1px solid var(--nav-edge); border-radius: 999px; background: transparent; color: var(--nav-ink) !important; cursor: pointer; font-size: 13px; }
-#app #header .nav-notifications { width: 40px; font-size: 20px; position: relative; border-color: transparent; }
-#app #header .nav-notifications svg { position: absolute; top: 7px; right: 7px; margin: 0 !important; }
+#app #header .nav-account, #app #header .nav-notifications { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 8px; border: 1px solid var(--nav-edge); border-radius: 999px; background: transparent; color: var(--nav-ink) !important; cursor: pointer; font-size: 12.5px; }
+#app #header .nav-notifications { width: 32px; font-size: 17px; position: relative; border-color: transparent; }
+#app #header .nav-notifications svg { position: absolute; top: 5px; right: 5px; margin: 0 !important; }
 #app #header .nav-account:hover, #app #header .nav-notifications:hover { background: var(--nav-hover); }
-#app #header .nav-username { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app #header .nav-username { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #app #header .nav-appearance { order: 1; }
-#app #header .nav-appearance .el-button { width: 38px; height: 38px; padding: 0; background: transparent; border-color: transparent; color: var(--nav-ink); }
+#app #header .nav-appearance .el-button { width: 32px; height: 32px; padding: 0; background: transparent; border-color: transparent; color: var(--nav-ink); }
 #app #header .nav-appearance .el-button:hover { background: var(--nav-hover); }
 #app #header.nav-glass::before, #app #header.nav-dynamic.nav-scrolled::before { opacity: 1; }
-#app #header.nav-dynamic { top: 0; width: 100%; max-width: 2560px; border-radius: 0; }
-#app #header.nav-dynamic > .nav-shell { padding: 18px 28px; }
-#app #header.nav-dynamic.nav-scrolled { top: 12px; width: calc(100% - 48px); border-radius: 999px; }
-#app #header.nav-dynamic.nav-condensed { top: 16px; width: 68%; max-width: 1120px; min-width: 1000px; }
-#app #header.nav-dynamic.nav-condensed > .nav-shell { padding: 6px 18px; }
-#app #header.nav-dynamic.nav-condensed .el-menu-item, #app #header.nav-dynamic.nav-condensed .el-submenu__title { padding-left: 10px; padding-right: 10px; }
+#app #header.nav-dynamic { top: 0; width: 100%; max-width: 100%; border-radius: 0; background: transparent; border-bottom-color: rgba(120, 150, 170, .14); }
+#app #header.nav-dynamic > .nav-shell { max-width: 1480px; margin: 0 auto; padding: 9px 24px; }
+#app #header.nav-dynamic.nav-scrolled { top: 10px; width: min(1040px, calc(100% - 32px)); max-width: 1040px; border-radius: 9999px; border-bottom-color: transparent; }
+#app #header.nav-dynamic.nav-scrolled > .nav-shell { gap: 10px; padding: 5px 14px; }
+#app #header.nav-dynamic.nav-scrolled .brand-lockup { gap: 6px; }
+#app #header.nav-dynamic.nav-scrolled .brand-lockup img { width: 24px; height: 24px; }
+#app #header.nav-dynamic.nav-scrolled .brand-lockup strong { font-size: 15.5px; }
+#app #header.nav-dynamic.nav-scrolled .el-menu-item, #app #header.nav-dynamic.nav-scrolled .el-submenu__title { height: 30px; line-height: 30px; padding: 0 9px; font-size: 13px; }
+#app #header.nav-dynamic.nav-scrolled .nav-context .el-submenu__title { line-height: 28px; }
+#app #header.nav-dynamic.nav-scrolled .nav-account, #app #header.nav-dynamic.nav-scrolled .nav-notifications, #app #header.nav-dynamic.nav-scrolled .theme-toggle, #app #header.nav-dynamic.nav-scrolled .nav-appearance .el-button, #app #header.nav-dynamic.nav-scrolled .btn-menu .el-button { height: 30px; }
+#app #header.nav-dynamic.nav-scrolled .nav-notifications, #app #header.nav-dynamic.nav-scrolled .theme-toggle, #app #header.nav-dynamic.nav-scrolled .nav-appearance .el-button { width: 30px; }
+#app #header.nav-dynamic.nav-scrolled .btn-menu .el-button { padding: 0 12px; }
 @media (hover: hover) and (pointer: fine) {
-  #app #header.nav-dynamic.nav-condensed > .nav-shell { gap: 12px; padding: 5px 14px; }
-  #app #header.nav-dynamic.nav-condensed .brand-lockup { gap: 7px; }
-  #app #header.nav-dynamic.nav-condensed .brand-lockup img { width: 30px; height: 30px; }
-  #app #header.nav-dynamic.nav-condensed .brand-lockup strong { font-size: 18px; }
-  #app #header.nav-dynamic.nav-condensed .el-menu-item, #app #header.nav-dynamic.nav-condensed .el-submenu__title { height: 36px; line-height: 36px; padding: 0 8px; font-size: 13px; }
-  #app #header.nav-dynamic.nav-condensed .nav-context .el-submenu__title { line-height: 34px; }
-  #app #header.nav-dynamic.nav-condensed .nav-account, #app #header.nav-dynamic.nav-condensed .nav-notifications, #app #header.nav-dynamic.nav-condensed .theme-toggle, #app #header.nav-dynamic.nav-condensed .nav-appearance .el-button, #app #header.nav-dynamic.nav-condensed .btn-menu .el-button { height: 34px; }
-  #app #header.nav-dynamic.nav-condensed .nav-notifications, #app #header.nav-dynamic.nav-condensed .theme-toggle, #app #header.nav-dynamic.nav-condensed .nav-appearance .el-button { width: 34px; }
-  #app #header.nav-dynamic.nav-condensed .btn-menu .el-button { padding: 0 13px; }
+  #app #header.nav-dynamic.nav-scrolled:hover,
+  #app #header.nav-dynamic.nav-scrolled.nav-engaged {
+    transform: translateX(-50%) scale(1.035);
+  }
+  #app #header.nav-dynamic.nav-scrolled:hover::before,
+  #app #header.nav-dynamic.nav-scrolled.nav-engaged::before {
+    background: var(--nav-glass-hover);
+    box-shadow: 0 12px 32px rgba(9, 27, 43, .13), inset 0 1px 0 var(--nav-edge);
+  }
 }
 #app #header.nav-normal { top: 0; width: 100%; max-width: none; border-radius: 0; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); }
 #app #header.nav-normal::before { display: none; }
@@ -244,18 +250,21 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 :root[data-density='compact'] #app .el-card__body { padding: 15px; }
 :root[data-density='compact'] #app .el-card__header { padding: 13px 17px; }
 @media (max-width: 1200px) and (min-width: 992px) {
-  #app #header { width: calc(100% - 32px); }
-  #app #header.nav-dynamic.nav-condensed { width: calc(100% - 56px); max-width: 1000px; min-width: 0; }
-  #app #header > .nav-shell, #app #header.nav-dynamic > .nav-shell, #app #header.nav-dynamic.nav-condensed > .nav-shell { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  #app #header.nav-glass { width: calc(100% - 28px); }
+  #app #header.nav-dynamic.nav-scrolled { width: calc(100% - 28px); max-width: 980px; }
+  #app #header.nav-dynamic.nav-scrolled:hover,
+  #app #header.nav-dynamic.nav-scrolled.nav-engaged { transform: translateX(-50%) scale(1.015); }
+  #app #header > .nav-shell, #app #header.nav-dynamic > .nav-shell { gap: 8px; padding-left: 14px; padding-right: 14px; }
+  #app #header.nav-dynamic.nav-scrolled > .nav-shell { gap: 6px; padding: 5px 10px; }
   #app #header .brand-lockup { gap: 6px; }
-  #app #header .brand-lockup strong { font-size: 18px; }
+  #app #header .brand-lockup strong { font-size: 15px; }
   #app #header .brand-lockup small { display: none; }
-  #app #header .brand-lockup img { width: 30px; height: 30px; }
-  #app #header .el-menu-item, #app #header .el-submenu__title, #app #header.nav-dynamic.nav-condensed .el-menu-item, #app #header.nav-dynamic.nav-condensed .el-submenu__title { padding: 0 7px; }
-  #app #header .nav-links, #app #header .nav-actions { gap: 1px; }
+  #app #header .brand-lockup img { width: 24px; height: 24px; }
+  #app #header .el-menu-item, #app #header .el-submenu__title, #app #header.nav-dynamic.nav-scrolled .el-menu-item, #app #header.nav-dynamic.nav-scrolled .el-submenu__title { padding: 0 7px; font-size: 13px; }
+  #app #header .nav-links, #app #header .nav-actions { gap: 2px; }
   #app #header .nav-username { max-width: 64px; }
   #app #header .nav-account { padding: 0 6px; gap: 5px; }
-  #app #header .btn-menu .el-button { padding: 0 12px; }
+  #app #header .btn-menu .el-button { padding: 0 11px; }
 }
 @media (max-width: 991px) {
   #app #oj-content { margin-top: 20px; }
@@ -271,20 +280,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   #app .mobile-nav .mobile-username { max-width: 44px; }
 }
 @media (max-width: 480px) { .xcpc-placeholder { flex-direction: column; align-items: flex-start; } #app .mundb-footer h1 { font-size: 16px; } }
-@media (hover: none), (pointer: coarse) {
-  #app #header.nav-dynamic.nav-condensed { top: 12px; width: calc(100% - 48px); max-width: 2560px; min-width: 0; }
-  #app #header.nav-dynamic.nav-condensed > .nav-shell { padding: 10px 18px; }
-  #app #header.nav-dynamic.nav-condensed .el-menu-item, #app #header.nav-dynamic.nav-condensed .el-submenu__title { padding: 0 13px; }
-}
-@media (max-width: 1200px) and (min-width: 992px) and (hover: none), (max-width: 1200px) and (min-width: 992px) and (pointer: coarse) {
-  #app #header.nav-dynamic.nav-condensed { width: calc(100% - 32px); }
-  #app #header.nav-dynamic.nav-condensed > .nav-shell { padding: 10px 12px; }
-  #app #header.nav-dynamic.nav-condensed .el-menu-item, #app #header.nav-dynamic.nav-condensed .el-submenu__title { padding: 0 7px; }
-}
 html[data-motion='reduced'] #app #header,
 html[data-motion='reduced'] #app #header::before,
 html[data-motion='reduced'] #app #header > .nav-shell,
 html[data-motion='reduced'] #app #header .el-menu-item,
 html[data-motion='reduced'] #app #header .el-submenu__title { transition: none; transform: none; }
-html[data-motion='reduced'] #app #header { transform: translateX(-50%); }
+html[data-motion='reduced'] #app #header,
+html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled:hover,
+html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled.nav-engaged { transform: translateX(-50%); }
 @supports not (backdrop-filter: blur(1px)) { #app #header::before, #app .mobile-nav { background: var(--surface); } }

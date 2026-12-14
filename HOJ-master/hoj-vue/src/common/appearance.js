@@ -59,32 +59,13 @@ export function applyAppearance() {
 let themeTransition;
 let themeRequest = 0;
 
-// Native theme snapshots, inspired by Vuetify's View Transition theme switch.
-// https://github.com/vuetifyjs/vuetify/blob/master/packages/vuetify/src/composables/theme.ts
-function parabolicReveal(x, y, width, height) {
-  // Aim from the selected button towards the centre; the curved front sweeps
-  // across the page while the region behind the button fills in first.
-  const dx = width / 2 - x;
-  const dy = height / 2 - y;
-  const length = Math.hypot(dx, dy);
-  const nx = length ? dx / length : 0;
-  const ny = length ? dy / length : 1;
-  const curvature = .65 / Math.hypot(width, height);
-  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([cx, cy]) => ({
-    u: (cx - x) * nx + (cy - y) * ny,
-    v: -(cx - x) * ny + (cy - y) * nx,
-  }));
-  const frontEnd = Math.max(...corners.map(({ u, v }) => u + curvature * v * v)) + 32;
-  const backEnd = Math.min(...corners.map(({ u }) => u)) - 32;
-  const point = (u, v) => (x + nx * u - ny * v).toFixed(2) + ' ' + (y + ny * u + nx * v).toFixed(2);
-  // Matching path commands allow native interpolation. No per-frame JS work.
-  return Array.from({ length: 33 }, (_, index) => {
-    const progress = index / 32;
-    const front = frontEnd * progress;
-    const back = backEnd * Math.min(progress / .22, 1);
-    const span = Math.sqrt((front - back) / curvature);
-    return { clipPath: 'path("M ' + point(back, -span) + ' Q ' + point(2 * front - back, 0) + ' ' + point(back, span) + ' Z")', offset: progress };
-  });
+// Native theme snapshots using GPU-friendly circular View Transition reveal.
+function circularReveal(x, y, width, height) {
+  const endRadius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+  return [
+    { clipPath: `circle(0px at ${x}px ${y}px)` },
+    { clipPath: `circle(${endRadius.toFixed(1)}px at ${x}px ${y}px)` },
+  ];
 }
 
 export async function updateAppearance(key, value, origin) {
@@ -109,7 +90,7 @@ export async function updateAppearance(key, value, origin) {
 
   const x = Math.min(window.innerWidth, Math.max(0, origin ? origin.x : window.innerWidth / 2));
   const y = Math.min(window.innerHeight, Math.max(0, origin ? origin.y : 0));
-  const frames = parabolicReveal(x, y, window.innerWidth, window.innerHeight);
+  const frames = circularReveal(x, y, window.innerWidth, window.innerHeight);
   let transition;
   try {
     root.classList.add('theme-revealing');
@@ -123,8 +104,8 @@ export async function updateAppearance(key, value, origin) {
     await transition.ready;
     if (request === themeRequest) {
       root.animate(frames, {
-        duration: 1400,
-        easing: 'cubic-bezier(.4, 0, .6, 1)',
+        duration: 1000,
+        easing: 'cubic-bezier(.4, 0, .2, 1)',
         pseudoElement: '::view-transition-new(root)',
       });
     }

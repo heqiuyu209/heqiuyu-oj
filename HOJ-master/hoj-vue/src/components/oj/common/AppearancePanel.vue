@@ -1,44 +1,160 @@
 <template>
   <div class="appearance-panel">
-    <h3>主题与布局</h3>
-    <label>主题</label>
-    <el-radio-group class="theme-options" :value="settings.theme" size="small" aria-label="主题" @click.native.capture="rememberOrigin" @keydown.native.capture="rememberOrigin" @input="set('theme', $event)">
-      <el-radio-button label="light">浅色</el-radio-button><el-radio-button label="dark">深色</el-radio-button><el-radio-button label="system">跟随系统</el-radio-button>
-    </el-radio-group>
+    <div class="ap-header">
+      <h3>主题与布局</h3>
+      <span v-if="runtime.minimal" class="ap-badge">简洁</span>
+    </div>
+
+    <div class="ap-group">
+      <div class="ap-label">外观主题</div>
+      <div class="ap-segmented" role="radiogroup" aria-label="主题" @click.capture="rememberOrigin" @keydown.capture="rememberOrigin">
+        <button
+          v-for="opt in themeOptions"
+          :key="opt.value"
+          type="button"
+          class="ap-seg-btn"
+          :class="{ active: settings.theme === opt.value }"
+          role="radio"
+          :aria-checked="String(settings.theme === opt.value)"
+          @click="set('theme', opt.value)"
+        >
+          <i :class="opt.icon" aria-hidden="true" />
+          <span>{{ opt.label }}</span>
+        </button>
+      </div>
+    </div>
+
     <template v-if="!themeOnly">
-      <label>显示模式</label>
-      <el-radio-group class="experience-options" :value="settings.experience" size="small" aria-label="显示模式" @input="set('experience', $event)">
-        <el-radio-button label="standard">标准效果</el-radio-button><el-radio-button label="minimal">简洁模式</el-radio-button>
-      </el-radio-group>
-      <p class="appearance-hint" aria-live="polite">{{ runtime.minimal ? '当前为简洁模式：使用普通导航，暂停装饰动效与玻璃模糊。' : '按下面的选项调整本站外观，选择会在此浏览器保留。' }}</p>
-      <div class="appearance-setting"><span>比赛中自动简化</span><el-switch aria-label="比赛中自动简化" :value="settings.autoContest" @input="set('autoContest', $event)" /></div>
-      <p v-if="runtime.contest && settings.autoContest" class="appearance-hint">已为当前比赛自动简化，离开比赛恢复原设置。可关闭上面的选项。</p>
-      <label>导航栏</label>
-      <el-radio-group class="navigation-options" :value="settings.navigation" size="small" :disabled="runtime.minimal" aria-label="导航栏" @input="set('navigation', $event)">
-        <el-radio-button label="normal">普通</el-radio-button><el-radio-button label="glass">静态玻璃</el-radio-button><el-radio-button label="dynamic">悬浮玻璃</el-radio-button>
-      </el-radio-group>
-      <p class="appearance-hint">悬浮导航随滚动收拢，鼠标移入或键盘聚焦时展开。</p>
-      <div class="appearance-setting"><span>卡片柔光</span><el-switch aria-label="卡片柔光" :value="settings.spotlight" :disabled="runtime.minimal" @input="set('spotlight', $event)" /></div>
-      <div class="appearance-setting"><span>首页液态玻璃</span><el-switch aria-label="首页液态玻璃" :value="settings.homeGlass" :disabled="runtime.minimal" @input="set('homeGlass', $event)" /></div>
-      <div class="appearance-setting"><span>头像菜单变形动画</span><el-switch aria-label="头像菜单变形动画" :value="settings.morph" :disabled="runtime.minimal" @input="set('morph', $event)" /></div>
-      <div class="appearance-setting"><span>紧凑间距</span><el-switch aria-label="紧凑间距" :value="settings.compact" @input="set('compact', $event)" /></div>
+      <div class="ap-group">
+        <div class="ap-label">显示模式</div>
+        <div class="ap-segmented" role="radiogroup" aria-label="显示模式">
+          <button
+            v-for="opt in experienceOptions"
+            :key="opt.value"
+            type="button"
+            class="ap-seg-btn"
+            :class="{ active: settings.experience === opt.value }"
+            role="radio"
+            :aria-checked="String(settings.experience === opt.value)"
+            @click="set('experience', opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+        <p v-if="runtime.contest && settings.autoContest" class="ap-hint is-accent">已为当前比赛自动简化，离赛后恢复原设置。</p>
+      </div>
+
+      <div class="ap-group" :class="{ 'is-disabled': runtime.minimal }">
+        <div class="ap-label">导航栏样式</div>
+        <div class="ap-segmented" role="radiogroup" aria-label="导航栏">
+          <button
+            v-for="opt in navOptions"
+            :key="opt.value"
+            type="button"
+            class="ap-seg-btn"
+            :class="{ active: settings.navigation === opt.value }"
+            :disabled="runtime.minimal"
+            role="radio"
+            :aria-checked="String(settings.navigation === opt.value)"
+            @click="set('navigation', opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="ap-card">
+        <label class="ap-row">
+          <span>比赛中自动简化</span>
+          <button type="button" class="ap-switch" :class="{ checked: settings.autoContest }" role="switch"
+            :aria-checked="String(settings.autoContest)" aria-label="比赛中自动简化" @click="set('autoContest', !settings.autoContest)">
+            <span class="ap-switch-thumb" />
+          </button>
+        </label>
+        <label class="ap-row" :class="{ 'is-disabled': runtime.minimal }">
+          <span>卡片柔光</span>
+          <button type="button" class="ap-switch" :class="{ checked: settings.spotlight }" :disabled="runtime.minimal" role="switch"
+            :aria-checked="String(settings.spotlight)" aria-label="卡片柔光" @click="set('spotlight', !settings.spotlight)">
+            <span class="ap-switch-thumb" />
+          </button>
+        </label>
+        <label class="ap-row" :class="{ 'is-disabled': runtime.minimal }">
+          <span>首页液态玻璃</span>
+          <button type="button" class="ap-switch" :class="{ checked: settings.homeGlass }" :disabled="runtime.minimal" role="switch"
+            :aria-checked="String(settings.homeGlass)" aria-label="首页液态玻璃" @click="set('homeGlass', !settings.homeGlass)">
+            <span class="ap-switch-thumb" />
+          </button>
+        </label>
+        <label class="ap-row" :class="{ 'is-disabled': runtime.minimal }">
+          <span>菜单变形动画</span>
+          <button type="button" class="ap-switch" :class="{ checked: settings.morph }" :disabled="runtime.minimal" role="switch"
+            :aria-checked="String(settings.morph)" aria-label="头像菜单变形动画" @click="set('morph', !settings.morph)">
+            <span class="ap-switch-thumb" />
+          </button>
+        </label>
+        <label class="ap-row">
+          <span>紧凑间距</span>
+          <button type="button" class="ap-switch" :class="{ checked: settings.compact }" role="switch"
+            :aria-checked="String(settings.compact)" aria-label="紧凑间距" @click="set('compact', !settings.compact)">
+            <span class="ap-switch-thumb" />
+          </button>
+        </label>
+      </div>
     </template>
-    <label>动画效果</label>
-    <el-radio-group class="motion-options" :value="settings.motion" size="small" :disabled="runtime.minimal" aria-label="动画效果" @input="set('motion', $event)">
-      <el-radio-button label="system">跟随系统</el-radio-button><el-radio-button label="full">完整动画</el-radio-button><el-radio-button label="reduced">减少动画</el-radio-button>
-    </el-radio-group>
-    <p class="appearance-hint">{{ runtime.minimal ? '简洁模式下直接切换主题。' : settings.motion === 'system' && runtime.reduced ? '电脑已开启减少动画；选择完整动画可单独开启本站过渡。' : settings.motion === 'full' ? '已开启主题扩散与交互过渡，仅对本站生效。' : settings.motion === 'reduced' ? '主题与导航直接切换，减少动态效果。' : '动画跟随电脑设置。' }}</p>
+
+    <div class="ap-group" :class="{ 'is-disabled': runtime.minimal }">
+      <div class="ap-label">动画效果</div>
+      <div class="ap-segmented" role="radiogroup" aria-label="动画效果">
+        <button
+          v-for="opt in motionOptions"
+          :key="opt.value"
+          type="button"
+          class="ap-seg-btn"
+          :class="{ active: settings.motion === opt.value }"
+          :disabled="runtime.minimal"
+          role="radio"
+          :aria-checked="String(settings.motion === opt.value)"
+          @click="set('motion', opt.value)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>
+
 <script>
 import { appearance, appearanceRuntime, updateAppearance } from '@/common/appearance';
+
 export default {
   name: 'AppearancePanel',
   props: { themeOnly: Boolean },
-  data: () => ({ settings: appearance, runtime: appearanceRuntime }),
+  data: () => ({
+    settings: appearance,
+    runtime: appearanceRuntime,
+    themeOptions: [
+      { value: 'light', label: '浅色', icon: 'el-icon-sunny' },
+      { value: 'dark', label: '深色', icon: 'el-icon-moon' },
+      { value: 'system', label: '系统', icon: 'el-icon-monitor' },
+    ],
+    experienceOptions: [
+      { value: 'standard', label: '标准效果' },
+      { value: 'minimal', label: '简洁模式' },
+    ],
+    navOptions: [
+      { value: 'normal', label: '普通' },
+      { value: 'glass', label: '静态玻璃' },
+      { value: 'dynamic', label: '悬浮胶囊' },
+    ],
+    motionOptions: [
+      { value: 'system', label: '跟随系统' },
+      { value: 'full', label: '完整动画' },
+      { value: 'reduced', label: '减少动画' },
+    ],
+  }),
   methods: {
     rememberOrigin(event) {
-      const button = event.target.closest('.el-radio-button');
+      const button = event.target.closest('.ap-seg-btn');
       if (!button) return;
       const rect = button.getBoundingClientRect();
       this.themeOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -51,9 +167,97 @@ export default {
   },
 };
 </script>
+
 <style scoped>
-.appearance-panel > label { display: block; margin: 18px 0 9px; font-weight: 600; }
-.appearance-panel h3 { margin: 0; font-size: 16px; }
-.appearance-hint { font-size: 12px; line-height: 1.8; margin: 10px 0; color: var(--muted); }
-.appearance-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 15px 0; font-size: 13px; }
+.appearance-panel { display: flex; flex-direction: column; gap: 12px; color: var(--text); }
+.ap-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-header h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); letter-spacing: .2px; }
+.ap-badge { padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
+.ap-group { display: flex; flex-direction: column; gap: 6px; }
+.ap-group.is-disabled { opacity: .52; }
+.ap-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ap-hint { margin: 2px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.ap-hint.is-accent { color: var(--accent); }
+.ap-segmented {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.ap-seg-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+}
+.ap-seg-btn:hover:not(:disabled):not(.active) { color: var(--text); background: var(--nav-hover); }
+.ap-seg-btn.active {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(15, 45, 62, .16);
+}
+.ap-seg-btn:disabled { cursor: not-allowed; }
+.ap-card {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.ap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 12.5px;
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  user-select: none;
+}
+.ap-row:last-child { border-bottom: 0; }
+.ap-row.is-disabled { opacity: .5; cursor: not-allowed; }
+.ap-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background-color 220ms ease;
+}
+.ap-switch.checked { background: var(--primary); }
+.ap-switch:disabled { cursor: not-allowed; }
+.ap-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+}
+.ap-switch.checked .ap-switch-thumb { transform: translateX(15px); }
 </style>

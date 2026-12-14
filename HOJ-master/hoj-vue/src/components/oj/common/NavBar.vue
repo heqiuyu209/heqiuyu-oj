@@ -1,7 +1,7 @@
 <template>
   <div>
     <template v-if="!mobileNar">
-      <div id="header" aria-label="CDUTETC 导航栏" :class="['nav-' + runtime.navigation, { 'nav-scrolled': scrolled, 'nav-condensed': scrolled && !navEngaged }]" @mouseenter="onNavEnter" @mouseleave="onNavLeave" @focusin="navFocused = true" @focusout="onNavFocusOut">
+      <div id="header" aria-label="CDUTETC 导航栏" :class="['nav-' + runtime.navigation, { 'nav-scrolled': scrolled, 'nav-condensed': scrolled, 'nav-engaged': scrolled && navEngaged }]" @mouseenter="onNavEnter" @mouseleave="onNavLeave" @focusin="navFocused = true" @focusout="onNavFocusOut">
         <div class="nav-shell">
           <router-link class="logo" to="/home" aria-label="CDUTETC · 成理工程在线测评平台首页"><BrandLogo compact /></router-link>
           <el-menu
@@ -27,11 +27,14 @@
               ><i class="el-icon-s-claim"></i
               >{{ $t('m.NavBar_Training') }}</el-menu-item
             >
-            <el-menu-item index="/learning"
-              ><i class="el-icon-notebook-2"></i
-              >{{ $t('m.NavBar_Learning') }}</el-menu-item
-            >
-            <el-menu-item index="/knowledge"><i class="el-icon-reading"></i>{{ $t('m.Knowledge') }}</el-menu-item>
+            <el-submenu index="study" popper-class="cdutetc-nav-popup">
+              <template slot="title"
+                ><i class="el-icon-notebook-2"></i>{{ $t('m.NavBar_Learning') }}</template
+              >
+              <el-menu-item index="/learning">学习工作台</el-menu-item>
+              <el-menu-item index="/knowledge">{{ $t('m.Knowledge') }}</el-menu-item>
+              <el-menu-item index="/compare">多人训练对比</el-menu-item>
+            </el-submenu>
             <el-menu-item index="/contest"
               ><i class="el-icon-trophy"></i
               >{{ $t('m.NavBar_Contest') }}</el-menu-item
@@ -570,9 +573,8 @@ export default {
     onScroll() {
       if (this.scrollFrame) return;
       this.scrollFrame = requestAnimationFrame(() => {
-        // Separate thresholds prevent jitter when the scroll position hovers near the boundary.
-        if (window.scrollY > 64) this.scrolled = true;
-        else if (window.scrollY < 24) this.scrolled = false;
+        if (window.scrollY > 50) this.scrolled = true;
+        else if (window.scrollY < 30) this.scrolled = false;
         this.scrollFrame = null;
       });
     },
@@ -786,8 +788,8 @@ export default {
   height: auto;
   width: 100%;
   z-index: 2000;
-  background-color: #fff;
-  box-shadow: 0 1px 5px 0 rgba(0, 0, 0, 0.1);
+  background-color: var(--surface, #fff);
+  box-shadow: 0 1px 5px 0 rgba(0, 0, 0, 0.08);
 }
 .mobile-nav {
   position: fixed;
@@ -804,8 +806,6 @@ export default {
   bottom: 0px;
   z-index: 1000;
   width: 100%;
-  box-shadow: 00px 0px 00px rgb(255, 255, 255), 0px 0px 10px rgb(255, 255, 255),
-    0px 0px 0px rgb(255, 255, 255), 1px 1px 0px rgb(218, 218, 218);
 }
 
 .logo {
@@ -819,7 +819,7 @@ export default {
 }
 .el-dropdown-link {
   cursor: pointer;
-  color: #409eff !important;
+  color: var(--accent, #217c9e) !important;
 }
 .el-icon-arrow-down {
   font-size: 18px;
@@ -856,59 +856,27 @@ export default {
   margin-top: 12px;
 }
 /deep/ .el-dialog {
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   text-align: center;
 }
 /deep/ .el-dialog__header .el-dialog__title {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  font-family: Arial, Helvetica, sans-serif;
-  line-height: 1em;
-  color: #4e4e4e;
+  line-height: 1.2em;
+  color: var(--text, #233e4c);
 }
-.el-submenu__title i {
-  color: #495060 !important;
+.el-submenu__title i,
+.el-menu-item i {
+  color: var(--muted, #657c88);
 }
 .el-menu-item {
   padding: 0 13px;
 }
-.el-menu-item:hover, .el-menu .el-menu-item:hover{
-  border-bottom: 2px solid #2474b5 !important;
-}
-.el-menu .el-menu-item:hover, 
-.el-menu .el-menu-item:hover i,
-.el-submenu .el-submenu__title:hover,
-.el-submenu .el-submenu__title:hover i{
-  outline: 0 !important;
-  color: #2E95FB !important;
-  background: linear-gradient(270deg, #F2F7FC 0%, #FEFEFE 100%)!important;
-  transition: all .2s ease;
-}
-.el-menu .el-menu-item.is-active, 
-.el-menu .el-menu-item.is-active i,
-.el-submenu.is-active,
-.el-submenu.is-active i
-{
-  color: #2E95FB !important;
-  background: linear-gradient(270deg, #F2F7FC 0%, #FEFEFE 100%)!important;
-  transition: all .2s ease;
-}
-.el-menu--horizontal .el-menu .el-menu-item:hover, 
-.el-submenu /deep/.el-submenu__title:hover {
-  color: #2E95FB !important;
-  background: linear-gradient(270deg, #F2F7FC 0%, #FEFEFE 100%)!important;
-}
-.el-menu-item i {
-  color: #495060;
-}
 .is-active .el-submenu__title i,
-.is-active {
-  color: #2196f3 !important;
-}
 .el-menu-item.is-active i {
-  color: #2196f3 !important;
+  color: var(--nav-menu-accent, var(--accent, #217c9e));
 }
-.navbar-icon{
+.navbar-icon {
   margin-right: 5px !important;
   width: 24px !important;
   text-align: center !important;
