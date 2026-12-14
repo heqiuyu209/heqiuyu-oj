@@ -123,4 +123,9 @@ export default {
   adminTestSharedAiModel: () => axios.post('/api/admin/ai/shared-model/test', undefined, { ...inline, timeout: 25000 }),
   adminListSharedAiModels: data => axios.post('/api/admin/ai/shared-model/models', data, { ...inline, timeout: 20000 }),
   adminDeleteSharedAiModel: () => axios.delete('/api/admin/ai/shared-model', inline),
+  adminAiAuthorSimilar: data => axios.post('/api/admin/ai/author/similar', data, inline),
+  adminAiAuthorDraft: data => axios.post('/api/admin/ai/author/draft', data, { ...inline, timeout: 90000 }),
+  adminAiAuthorRepair: data => axios.post('/api/admin/ai/author/repair', data, { ...inline, timeout: 90000 }),
+  adminAiAuthorStress: data => axios.post('/api/admin/ai/author/stress', data, { ...inline, timeout: 65000 }),
+  adminAiAuthorGenerateCases: data => axios.post('/api/admin/ai/author/generate-cases', data, { ...inline, timeout: 65000 }),
 };

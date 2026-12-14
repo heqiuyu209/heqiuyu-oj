@@ -1,8 +1,17 @@
 <template>
   <div class="problem">
     <el-card>
-      <div slot="header">
+      <div slot="header" class="problem-card-head">
         <span class="panel-title home-title">{{ title }}</span>
+        <el-button
+          type="primary"
+          plain
+          size="small"
+          icon="el-icon-magic-stick"
+          @click="aiAuthorDrawerVisible = true"
+        >
+          AI 出题助手
+        </el-button>
       </div>
       <el-form
         ref="form"
@@ -852,6 +861,11 @@
         }}</el-button>
       </el-form>
     </el-card>
+    <AiProblemAuthorDrawer
+      :visible.sync="aiAuthorDrawerVisible"
+      :problem-type="problem.type"
+      @apply="applyAiDraft"
+    />
   </div>
 </template>
 
@@ -866,6 +880,7 @@ const Editor = () => import("@/components/admin/Editor.vue");
 const Accordion = () => import("@/components/admin/Accordion.vue");
 const AddExtraFile = () => import("@/components/admin/AddExtraFile.vue");
 const CodeMirror = () => import("@/components/admin/CodeMirror.vue");
+const AiProblemAuthorDrawer = () => import("@/components/admin/AiProblemAuthorDrawer.vue");
 export default {
   name: "Problem",
   mixins: [authoringGuard],
@@ -873,11 +888,13 @@ export default {
   components: {
     Accordion,
     AddExtraFile,
+    AiProblemAuthorDrawer,
     CodeMirror,
     Editor,
   },
   data() {
     return {
+      aiAuthorDrawerVisible: false,
       saving: false,
       editLanguagesReady: false,
       authoringReady: false,
@@ -1442,6 +1459,51 @@ export default {
     uploadFailed() {
       myMessage.error(this.$i18n.t("m.Upload_Testcase_Failed"));
     },
+    applyAiDraft({ draft, generatedCases }) {
+      if (!draft) return;
+      this.problem.title = draft.title || this.problem.title;
+      this.problem.description = draft.description || "";
+      this.problem.input = draft.input || "";
+      this.problem.output = draft.output || "";
+      this.problem.hint = draft.hint || "";
+      if (draft.timeLimit) this.problem.timeLimit = Number(draft.timeLimit);
+      if (draft.memoryLimit) this.problem.memoryLimit = Number(draft.memoryLimit);
+      if (draft.stackLimit) this.problem.stackLimit = Number(draft.stackLimit);
+      if (draft.rating != null) this.problem.rating = Number(draft.rating);
+      if (draft.type === 0 || draft.type === 1) this.problem.type = draft.type;
+      if (this.mode === "add") {
+        this.problem.auth = 2;
+      }
+      if (Array.isArray(draft.examples) && draft.examples.length) {
+        this.problem.examples = draft.examples.map((ex, idx) => ({
+          input: ex.input || "",
+          output: ex.output || "",
+          isOpen: idx === 0,
+        }));
+      }
+      if (Array.isArray(draft.tags) && draft.tags.length) {
+        const seen = new Set();
+        this.problemTags = draft.tags
+          .map(name => String(name || "").trim())
+          .filter(name => name && !seen.has(name) && seen.add(name))
+          .map(name => ({ name }));
+      }
+      if (generatedCases && Array.isArray(generatedCases.fileList) && generatedCases.fileListDir) {
+        this.problem.isUploadCase = true;
+        this.uploadSucceeded({
+          status: 200,
+          data: {
+            fileList: generatedCases.fileList,
+            fileListDir: generatedCases.fileListDir,
+          },
+        });
+      }
+      myMessage.success(
+        generatedCases
+          ? "已回填题面与生成的测试点包，默认设为私有草稿，核对后点击保存即可"
+          : "已回填 AI 生成的题面草稿（默认私有），请补充测试点并核对后保存"
+      );
+    },
 
     compileSPJ() {
       let data = {
@@ -1929,6 +1991,12 @@ export default {
   margin-bottom: 10px;
 }
 
+.problem-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .dialog-compile-error {
   width: auto;
   max-width: 80%;
