@@ -145,11 +145,12 @@
                     <div v-for="(run, rIdx) in message.sampleRuns" :key="rIdx" class="ai-sample-run-item">
                       <div class="ai-sample-run-head">
                         <strong>{{ run.label || ('样例 ' + (rIdx + 1)) }}</strong>
-                        <span class="ai-sample-verdict" :class="run.matched ? 'is-ok' : 'is-fail'">{{ run.verdict }}</span>
+                        <span class="ai-sample-verdict" :class="{ 'is-ok': run.matched === true, 'is-fail': run.matched === false }">{{ run.verdict }}</span>
                         <small v-if="run.timeMs !== null && run.timeMs !== undefined">{{ run.timeMs }} ms / {{ run.memoryKb || 0 }} KB</small>
                       </div>
                       <pre v-if="run.input">{{ '输入:\n' + run.input }}</pre>
-                      <pre v-if="run.expectedOutput">{{ '预期:\n' + run.expectedOutput }}</pre>
+                      <pre v-if="run.expectedSource === 'statement'">{{ '题面预期输出\n' + run.expectedOutput }}</pre>
+                      <pre v-else-if="run.modelPrediction">{{ '模型推测（未核验）\n' + run.modelPrediction }}</pre>
                       <pre v-if="run.actualOutput">{{ '实际:\n' + run.actualOutput }}</pre>
                       <pre v-if="run.stderr" class="ai-sample-stderr">{{ '诊断:\n' + run.stderr }}</pre>
                     </div>

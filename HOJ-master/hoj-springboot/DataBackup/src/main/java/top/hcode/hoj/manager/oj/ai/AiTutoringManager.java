@@ -255,7 +255,10 @@ public class AiTutoringManager {
             if (fromKnowledge) turn.localReply = "可以告诉我你想找哪个知识点的讲义吗？";
             return;
         }
-        retrieveSources(uid, turn, limited(topic, 120));
+        String question = request.getMessages().get(request.getMessages().size() - 1).getContent();
+        KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(question);
+        String query = fromKnowledge && plan.structured() && question.length() <= 2000 ? question : limited(topic, 120);
+        retrieveSources(uid, turn, query);
         if (turn.sources != null)
             turn.sourceItems = (List<Map<String, Object>>) knowledge.view(turn.sources).get("items");
         if (turn.sourceItems.isEmpty()) {
@@ -274,7 +277,7 @@ public class AiTutoringManager {
         }
         turn.material.put("excerpts", excerpts);
         if (fromKnowledge) {
-            turn.groundedQuestions = KnowledgeQuestionPlan.from(request.getMessages().get(request.getMessages().size() - 1).getContent());
+            turn.groundedQuestions = plan;
             if (turn.groundedQuestions.structured()) turn.material.put("questions", turn.groundedQuestions.material());
         }
     }
@@ -298,7 +301,7 @@ public class AiTutoringManager {
     private void retrieveSources(String uid, Turn turn, String topic) {
         KnowledgeDTO.Search search = new KnowledgeDTO.Search();
         search.setQuery(turn.intent == AiTutoringIntent.LEARNING ? topic + " 入门" : topic);
-        search.setTopK(2);
+        search.setTopK(turn.intent == AiTutoringIntent.KNOWLEDGE ? 5 : 2);
         try {
             access.allowKnowledgeRead(uid);
             turn.sources = knowledge.retrieve(uid, search);

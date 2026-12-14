@@ -194,13 +194,25 @@ class AiAgentToolsTest {
 
         AiDTO.Chat request = req("查一下我的画像和背包讲义");
         request.setIncludeProfile(false);
-        request.setAllowModelExcerpts(false);
+        request.setAllowModelExcerpts(true);
         Map<String, Object> reply = assistant.chat(request);
         assertEquals(2, toolPayloads.size());
         assertTrue(toolPayloads.get(0).contains("\"permitted\":false"));
-        assertFalse(toolPayloads.get(1).contains("SECRET_EXCERPT"));
+        assertTrue(toolPayloads.get(1).contains("SECRET_EXCERPT"));
+        assertEquals(true, reply.get("generationFailed"));
+        assertFalse(reply.get("content").toString().contains("已帮你查到讲义目录"));
         verifyNoInteractions(profiles);
         assertEquals(1, ((List<?>) reply.get("sourceItems")).size());
+
+        reset(provider);
+        when(provider.agentStep(anyString(), anyString(), anyString(), anyList(), anyList(), eq(2048), anyLong()))
+                .thenReturn(new AiProviderClient.AgentTurn(null, Collections.singletonList(
+                        new AiProviderClient.ToolCall("c3", "lookup_knowledge", "{\"query\":\"背包\"}")
+                ), Collections.emptyMap(), false));
+        AiDTO.Chat directory = req("只看背包讲义目录");
+        directory.setAllowModelExcerpts(false);
+        assertTrue(assistant.chat(directory).get("content").toString().contains("查看原文"));
+        verify(provider, times(1)).agentStep(anyString(), anyString(), anyString(), anyList(), anyList(), eq(2048), anyLong());
     }
 
     @Test
@@ -227,6 +239,30 @@ class AiAgentToolsTest {
         Map<String, Object> blocked = history.chat(req("先不要开启，告诉我番茄钟怎么设置"));
         assertFalse(blocked.containsKey("learningRun"));
         verifyNoInteractions(runs);
+    }
+
+    @Test
+    void streamingChecksTheContestBeforeReleasingAnyNewText() {
+        AiDTO.Chat request = req("解释前缀和");
+        request.setTodoRequestId(null);
+        List<String> delivered = new ArrayList<>();
+        AiStreamSink sink = new AiStreamSink() {
+            public void onStatus(String text) { }
+            public void onDelta(String text) { delivered.add(text); }
+        };
+        when(provider.streamChat(anyString(), anyString(), anyString(), anyList(), eq(2048), anyLong(), any()))
+                .thenAnswer(call -> {
+                    java.util.function.Consumer<String> send = call.getArgument(6);
+                    send.accept("开赛前");
+                    jdbc.update("INSERT INTO contest(id,start_time,end_time) VALUES(1,?,?)",
+                            new Timestamp(time - 1000), new Timestamp(time + 60_000));
+                    jdbc.update("INSERT INTO contest_register VALUES(1,'alice',0)");
+                    send.accept("开赛后");
+                    return new AiProviderClient.Completion("开赛前开赛后", Collections.emptyMap());
+                });
+        assertEquals(403, assertThrows(ObjectiveException.class, () -> assistant.chat(request, sink)).getStatus());
+        assertEquals(Collections.singletonList("开赛前"), delivered);
+        assertEquals(acquired, released);
     }
 
     @Test

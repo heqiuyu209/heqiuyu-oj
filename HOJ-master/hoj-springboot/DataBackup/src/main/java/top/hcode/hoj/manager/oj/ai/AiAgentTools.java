@@ -34,6 +34,8 @@ public class AiAgentTools {
         final String latestQuestion;
         final List<Map<String, String>> trace = new ArrayList<>();
         final List<Map<String, Object>> sourceItems = new ArrayList<>();
+        final List<KnowledgeManager.Context> sources = new ArrayList<>();
+        boolean knowledgeRequested;
         AiLearningIntent handoff;
 
         Session(String uid, AiDTO.Chat request, String latestQuestion) {
@@ -168,22 +170,27 @@ public class AiAgentTools {
 
     @SuppressWarnings("unchecked")
     private Execution lookupKnowledge(Session session, JsonNode args) {
+        session.knowledgeRequested = true;
+        if (session.sources.size() >= 2) throw new ObjectiveException(429, "本轮已检索两次，请使用已有资料");
         if (knowledge == null) return new Execution(encode(PlanningData.fields("items", Collections.emptyList())), false);
         String query = args.path("query").asText("").trim();
         if (query.isEmpty()) query = session.latestQuestion;
         if (query.length() > 120) query = query.substring(0, 120);
         KnowledgeDTO.Search search = new KnowledgeDTO.Search();
         search.setQuery(query);
-        search.setTopK(3);
+        search.setTopK(5);
         KnowledgeManager.Context ctx = knowledge.retrieve(session.uid, search);
         List<Map<String, Object>> items = (List<Map<String, Object>>) knowledge.view(ctx).get("items");
+        session.sources.add(ctx);
         List<Map<String, Object>> returned = new ArrayList<>();
         boolean includeExcerpts = session.request.isAllowModelExcerpts();
         if (items != null) {
             for (Map<String, Object> item : items) {
-                session.sourceItems.add(item);
+                Map<String, Object> source = new LinkedHashMap<>(item);
+                source.put("citationId", "K" + (session.sourceItems.size() + 1));
+                session.sourceItems.add(source);
                 Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("citationId", item.get("citationId"));
+                entry.put("citationId", source.get("citationId"));
                 entry.put("title", item.get("title"));
                 entry.put("headingPath", item.get("headingPath"));
                 if (includeExcerpts) entry.put("excerpt", item.get("excerpt"));

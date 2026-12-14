@@ -112,6 +112,20 @@ class KnowledgeManagerTest {
         assertEquals(1,refs.getValue().size());assertEquals(publicId,refs.getValue().get(0).getDocumentId());
         Map<?,?> item=(Map<?,?>)((List<?>)result.get("items")).get(0);assertEquals("K1",item.get("citationId"));assertTrue(((String)item.get("url")).startsWith("/knowledge/"+publicId));assertFalse(item.containsKey("contentHash"));
     }
+    @Test void multiQuestionSearchSupplementsThePrimaryResultsWithoutRepeatingChunks() {
+        String first = create();
+        publish(first);
+        String second = create();
+        publish(second);
+        KnowledgeDTO.Search query = search();
+        query.setQuery("怎么求区间和？前缀和如何初始化？");
+        when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Collections.singletonList(hit(first, 1)));
+        when(index.retrieve(eq("前缀和如何初始化？"), anyList(), eq(3))).thenReturn(Collections.singletonList(hit(second, 1)));
+        List<?> items = (List<?>) manager.search(query).get("items");
+        assertEquals(2, items.size());
+        assertEquals(second, ((Map<?, ?>) items.get(1)).get("documentId"));
+    }
+
     @Test void uniqueTextAndMarkdownCitationsCarryUtf16OffsetsForThePublishedOriginal() {
         String excerpt = "使用前缀和回答静态区间查询。";
         String content = "# 开场 🚀\n\n## 区间查询\n\n" + excerpt + "\n\n结束。";

@@ -258,10 +258,12 @@ public class JudgeManager {
         if (!StringUtils.isEmpty(userExtraFile)) {
             testJudgeReq.setExtraFile((HashMap<String, String>) JSONUtil.toBean(userExtraFile, Map.class));
         }
+        // Publish pending before enqueueing so a fast completion cannot be overwritten.
+        if (!redisUtils.set(uniqueKey, TestJudgeRes.builder()
+                .status(Constants.Judge.STATUS_PENDING.getStatus()).build(), 13)) {
+            throw new StatusSystemErrorException("试跑状态暂不可用");
+        }
         judgeDispatcher.sendTestJudgeTask(testJudgeReq);
-        redisUtils.set(uniqueKey, TestJudgeRes.builder()
-                .status(Constants.Judge.STATUS_PENDING.getStatus())
-                .build(), 120);
         return uniqueKey;
     }
 

@@ -156,6 +156,17 @@ class AiTutoringManagerTest {
         verifyNoInteractions(provider, secrets);
     }
 
+    @Test void busyIntentModelStillAllowsPublishedHints() throws Exception {
+        publish("读入两个整数，输出它们的和。", "addition");
+        doThrow(new ObjectiveException(429, "busy")).when(turns).enter(eq("intent"), anyString(), anyLong());
+        when(intentRouter.classifyByRule(any())).thenReturn(new AiIntentRouter.Decision(AiTutoringIntent.HINT, ""));
+        AiDTO.Chat hint = ask("再给一个提示");
+        hint.setHintLevel(2);
+        assertEquals("想一想两个变量怎么参与计算。", assistant.chat(hint).get("content"));
+        verify(intentRouter, never()).classify(any());
+        verifyNoInteractions(provider);
+    }
+
     @Test void theSameDijkstraProblemStartsAtDifferentPrerequisites() throws Exception {
         configureModel();
         problem.setTitle("非负权最短路");

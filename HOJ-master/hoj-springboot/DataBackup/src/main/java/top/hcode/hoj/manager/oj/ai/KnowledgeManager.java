@@ -390,10 +390,48 @@ public class KnowledgeManager {
             if(rows.size()>500) throw new ObjectiveException(400,"资料数量较多，请先选择要检索的资料");
             List<KnowledgeDTO.VersionRef> refs=new ArrayList<>();Map<String,Map<String,Object>> versions=new LinkedHashMap<>();
             for(Map<String,Object> row:rows){KnowledgeDTO.VersionRef ref=new KnowledgeDTO.VersionRef();ref.setDocumentId((String)row.get("id"));ref.setVersion(((Number)row.get("version")).intValue());ref.setContentHash((String)row.get("content_hash"));refs.add(ref);versions.put(ref.getDocumentId(),row);}
-            access.requireChat(uid); List<KnowledgeDTO.Hit> hits=refs.isEmpty()?Collections.emptyList():index.retrieve(dto.getQuery(),refs,dto.getTopK());
+            access.requireChat(uid);
+            List<KnowledgeDTO.Hit> hits = refs.isEmpty() ? Collections.emptyList() : retrieveEvidence(uid, dto, refs);
             Context result=new Context(uid,dto.getQuery(),hits,versions);verify(result);return result;
         } finally {capacity.release();}
     }
+    // Keep the first three full-query hits. Use the remaining budget to cover distinct subquestions.
+    private List<KnowledgeDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeDTO.VersionRef> refs) {
+        int limit = dto.getTopK();
+        List<KnowledgeDTO.Hit> primary = index.retrieve(dto.getQuery(), refs, limit);
+        KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
+        if (!plan.structured() || limit <= 3) return primary;
+
+        List<KnowledgeDTO.Hit> selected = new ArrayList<>(primary.subList(0, Math.min(3, primary.size())));
+        int lookups = 0;
+        for (String id : plan.ids()) {
+            if (lookups >= 2 || selected.size() >= limit || capacity.availablePermits() == 0) break;
+            access.requireChat(uid);
+            lookups++;
+            try {
+                for (KnowledgeDTO.Hit hit : index.retrieve(plan.text(id), refs, 3)) {
+                    if (addDistinct(selected, hit)) break;
+                }
+            } catch (ObjectiveException e) {
+                if (e.getStatus() != 429 && e.getStatus() != 503 && e.getStatus() != 504) throw e;
+                break;
+            }
+        }
+        for (KnowledgeDTO.Hit hit : primary) {
+            if (selected.size() >= limit) break;
+            addDistinct(selected, hit);
+        }
+        return selected;
+    }
+
+    private boolean addDistinct(List<KnowledgeDTO.Hit> selected, KnowledgeDTO.Hit hit) {
+        for (KnowledgeDTO.Hit other : selected) {
+            if (Objects.equals(other.getDocumentId(), hit.getDocumentId())
+                    && Objects.equals(other.getChunkId(), hit.getChunkId())) return false;
+        }
+        return selected.add(hit);
+    }
+
     public void verify(Context context) {
         access.requireChat(context.uid);
         if (!Objects.equals(context.uid, uid())) {

@@ -64,7 +64,8 @@ class AiSampleRunnerTest {
         judge = mock(JudgeManager.class);
         access = mock(AiAccessGuard.class);
         redis = mock(StringRedisTemplate.class);
-        when(redis.execute(any(RedisScript.class), anyList(), any())).thenReturn(1L);
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any())).thenReturn(1L);
+        when(redis.opsForZSet()).thenReturn(mock(org.springframework.data.redis.core.ZSetOperations.class));
 
         runner = new AiSampleRunner() {
             @Override protected long pollIntervalMs() { return 0L; }
@@ -150,8 +151,10 @@ class AiSampleRunnerTest {
         when(judge.submitAiTestJudge(7L, "C++", "int main(){}", "1 2", "3")).thenReturn("AI_TEST_1");
         when(judge.getTestJudgeResult("AI_TEST_1")).thenReturn(pending).thenReturn(wrongAnswer);
 
-        Map<String, Object> result = runner.run("alice", 7L, "C++", "int main(){}", "1 2", "3", "样例 1",
+        Map<String, Object> result = runner.run("alice", 7L, "C++", "int main(){}", "1 2", "999", "<input>1 2</input><output>3</output>",
                 System.currentTimeMillis() + 30_000L);
+        assertEquals("statement", result.get("expectedSource"));
+        assertEquals("3", result.get("expectedOutput"));
         assertEquals("Wrong Answer", result.get("verdict"));
         assertEquals(false, result.get("matched"));
         assertTrue(((String) result.get("actualOutput")).endsWith("...(truncated)"));
@@ -159,13 +162,66 @@ class AiSampleRunnerTest {
     }
 
     @Test
+    void predictionCannotTurnExecutionIntoACorrectnessVerdict() throws Exception {
+        TestJudgeVO done = new TestJudgeVO();
+        done.setStatus(Constants.Judge.STATUS_ACCEPTED.getStatus());
+        done.setUserOutput("5");
+        when(judge.submitAiTestJudge(7L, "C++", "code", "2 3", null)).thenReturn("run");
+        when(judge.getTestJudgeResult("run")).thenReturn(done);
+        Map<String, Object> result = runner.run("alice", 7L, "C++", "code", "2 3", "7",
+                "<input>1 2</input><output>3</output>", System.currentTimeMillis() + 20000);
+        assertEquals("model", result.get("expectedSource"));
+        assertEquals("7", result.get("modelPrediction"));
+        assertFalse(result.containsKey("matched"));
+        assertFalse(result.containsKey("expectedOutput"));
+        assertTrue(result.get("verdict").toString().contains("待核验"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HOJ_TEST_REDIS_PORT", matches = "[0-9]+")
+    void redisRejectsQueuedCompetitionAndConcurrentSamplesAcrossStudents() throws Exception {
+        org.springframework.data.redis.connection.RedisStandaloneConfiguration config =
+                new org.springframework.data.redis.connection.RedisStandaloneConfiguration("127.0.0.1",
+                        Integer.parseInt(System.getenv("HOJ_TEST_REDIS_PORT")));
+        org.springframework.data.redis.connection.jedis.JedisConnectionFactory factory =
+                new org.springframework.data.redis.connection.jedis.JedisConnectionFactory(config);
+        factory.afterPropertiesSet();
+        StringRedisTemplate shared = new StringRedisTemplate(factory);
+        String queue = Constants.Queue.CONTEST_JUDGE_WAITING.getName();
+        String marker = UUID.randomUUID().toString();
+        ReflectionTestUtils.setField(runner, "redis", shared);
+        long deadline = System.currentTimeMillis() + 20000;
+        try {
+            shared.opsForList().leftPush(queue, marker);
+            assertEquals(429, assertThrows(ObjectiveException.class, () ->
+                    runner.run("alice", 7L, "C++", "code", "", null, null, deadline)).getStatus());
+            shared.opsForList().remove(queue, 1, marker);
+            TestJudgeVO done = new TestJudgeVO();
+            done.setStatus(Constants.Judge.STATUS_ACCEPTED.getStatus());
+            when(judge.submitAiTestJudge(7L, "C++", "code", "", null)).thenReturn("run");
+            when(judge.getTestJudgeResult("run")).thenAnswer(call -> {
+                assertEquals(429, assertThrows(ObjectiveException.class, () ->
+                        runner.run("bob", 7L, "C++", "code", "", null, null, deadline)).getStatus());
+                return done;
+            });
+            runner.run("alice", 7L, "C++", "code", "", null, null, deadline);
+            assertEquals(Long.valueOf(0), shared.opsForZSet().size("ai:sample-slots"));
+        } finally {
+            shared.opsForList().remove(queue, 1, marker);
+            factory.destroy();
+        }
+    }
+
+    @Test
     void enforcesRateLimitAndContestFencingDuringPoll() throws Exception {
-        when(redis.execute(any(RedisScript.class), anyList(), any())).thenReturn(-1L);
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any())).thenReturn(-1L, -2L, 1L);
         assertEquals(429, assertThrows(ObjectiveException.class, () ->
                 runner.run("alice", 7L, "C++", "int main(){}", "1 2", "3", null, System.currentTimeMillis() + 20_000L)).getStatus());
 
-        when(redis.execute(any(RedisScript.class), anyList(), any())).thenReturn(1L);
-        when(judge.submitAiTestJudge(7L, "C++", "int main(){}", "1 2", "3")).thenReturn("AI_TEST_2");
+        assertEquals(429, assertThrows(ObjectiveException.class, () ->
+                runner.run("alice", 7L, "C++", "int main(){}", "1 2", "3", null, System.currentTimeMillis() + 20_000L)).getStatus());
+        verifyNoInteractions(judge);
+        when(judge.submitAiTestJudge(7L, "C++", "int main(){}", "1 2", null)).thenReturn("AI_TEST_2");
         TestJudgeVO done = new TestJudgeVO();
         done.setStatus(Constants.Judge.STATUS_ACCEPTED.getStatus());
         done.setUserOutput("3");

@@ -187,6 +187,16 @@ public class Dispatcher {
         AtomicInteger count = new AtomicInteger(0);
         String taskKey = testJudgeReq.getUniqueKey();
         Runnable getResultTask = () -> {
+            if (taskKey.startsWith("AI_TEST_JUDGE_")) {
+                if (!redisUtils.hasKey(taskKey)) {
+                    releaseTaskThread(taskKey);
+                    return;
+                }
+                if (redisUtils.lGetListSize(Constants.Queue.CONTEST_JUDGE_WAITING.getName()) > 0
+                        || redisUtils.lGetListSize(Constants.Queue.GENERAL_JUDGE_WAITING.getName()) > 0) {
+                    return;
+                }
+            }
             if (count.get() > maxTryNum) { // 300次失败则判为提交失败
                 releaseTaskThread(taskKey);
                 return;
