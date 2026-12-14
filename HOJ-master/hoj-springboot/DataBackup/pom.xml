@@ -59,7 +59,7 @@
             </testResource>
             <testResource>
                 <directory>../../sqlAndsetting</directory>
-                <includes><include>learning-training-plan.sql</include></includes>
+                <includes><include>learning-training-plan.sql</include><include>ai-shared-quota.sql</include></includes>
             </testResource>
         </testResources>
     </build>

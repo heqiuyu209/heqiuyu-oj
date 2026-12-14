@@ -117,4 +117,8 @@ export default {
   aiRecommendations: params => axios.get('/api/ai/recommendations', { params }),
   aiExplainRecommendations: data => axios.post('/api/ai/recommendations/explain', data, { timeout: 70000 }),
   aiCompareAnalyze: data => axios.post('/api/ai/compare/analyze', data, { ...inline, timeout: 70000 }),
+  adminGetSharedAiModel: () => axios.get('/api/admin/ai/shared-model', inline),
+  adminSaveSharedAiModel: data => axios.put('/api/admin/ai/shared-model', data, inline),
+  adminTestSharedAiModel: () => axios.post('/api/admin/ai/shared-model/test', undefined, { ...inline, timeout: 25000 }),
+  adminDeleteSharedAiModel: () => axios.delete('/api/admin/ai/shared-model', inline),
 };

@@ -30,7 +30,18 @@
         <el-alert v-if="settings.contestBlocked" class="ai-contest-alert" title="比赛结束后恢复 AI 助教"
           type="info" :closable="false" show-icon />
         <form v-if="tab === 'settings'" class="ai-settings" @submit.prevent="saveSettings">
-          <p class="ai-settings-intro">配置一个 OpenAI 兼容的服务，用于生成回答。</p>
+          <div v-if="settings.sharedAvailable" class="ai-shared-banner">
+            <strong>团队公共模型已就绪：{{ settings.sharedModel }}</strong>
+            <small>
+              <template v-if="settings.hasPersonalKey">当前优先使用你的个人 API Key（不消耗公共额度）。</template>
+              <template v-else-if="settings.sharedRemainingToday < 0">今日公共额度不限，无需填写 Key 即可直接使用。</template>
+              <template v-else>今日剩余公共额度：{{ settings.sharedRemainingToday }} / {{ settings.sharedDailyLimit }} 次；也可在下方配置个人 Key 优先使用。</template>
+            </small>
+          </div>
+          <p class="ai-settings-intro">
+            配置个人 OpenAI 兼容服务（可选，保存后优先于团队公共模型）。
+            <router-link v-if="isAdminRole" to="/admin/knowledge" class="ai-admin-pool-link" @click.native="close">管理员配置公共模型池</router-link>
+          </p>
           <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
           <label for="ai-base-url">API 基础地址</label>
           <el-input id="ai-base-url" v-model="form.baseUrl" :disabled="saving || pending"
@@ -41,15 +52,15 @@
             placeholder="填写服务商提供的完整模型名" autocomplete="off" :maxlength="120" />
           <label for="ai-key">API Key</label>
           <el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending"
-            :placeholder="settings.hasKey ? '已保存，留空保留' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
+            :placeholder="settings.hasPersonalKey ? '已保存个人密钥，留空保留' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
           <small>密钥由后端加密保存。更换地址时请填写对应的密钥。</small>
           <div class="ai-settings-actions">
-            <el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存设置</el-button>
-            <el-button v-if="settings.configured" size="small" :loading="testing"
+            <el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存个人设置</el-button>
+            <el-button v-if="settings.hasPersonalKey" size="small" :loading="testing"
               :disabled="blocked || saving || pending || settingsDirty" @click="testSettings">测试连接</el-button>
-            <el-button v-if="settings.configured" type="text" size="small" :disabled="saving || pending" @click="removeSettings">删除配置</el-button>
+            <el-button v-if="settings.hasPersonalKey" type="text" size="small" :disabled="saving || pending" @click="removeSettings">删除个人配置</el-button>
           </div>
-          <small v-if="settings.configured">测试会发送一条短消息，可能产生少量费用。</small>
+          <small v-if="settings.hasPersonalKey">测试会发送一条短消息，可能产生少量费用。</small>
           <el-alert v-if="diagnostic && !settingsDirty" :title="diagnostic.text" :type="diagnostic.ok ? 'success' : 'error'" :closable="false" show-icon />
         </form>
         <div v-else class="ai-chat">
@@ -62,7 +73,15 @@
               清空对话
             </button>
           </div>
-          <template>
+            <div v-if="onKnowledgeRoute && !settings.configured && !tutoringProblem" class="ai-panel-state ai-knowledge-guide">
+              <p>当前页面已内置站内知识检索；配置模型后可在此进行对话辅导、规划待办与讲义解释。</p>
+              <div class="ai-settings-actions">
+                <el-button type="primary" size="small" @click="selectTab('settings')">打开模型设置</el-button>
+                <router-link v-if="$route.query.view !== 'search'" :to="{ name: 'Knowledge', query: { view: 'search' } }"
+                  class="el-button el-button--default el-button--small" @click.native="close">前往查知识</router-link>
+              </div>
+            </div>
+            <template v-else>
             <div ref="history" class="ai-history" role="log" aria-live="polite" aria-label="学习对话" tabindex="0">
               <div v-if="!messages.length && !blocked" class="ai-empty">
                 <h3>{{ knowledgeOnly ? '想查什么？' : '你卡在哪一步？' }}</h3>
@@ -221,11 +240,11 @@
                     <small v-if="includeProfile && settings.configured">创建训练清单时，会向模型发送按所选画像范围筛出的题目标题、分类和难度。</small>
                   </div>
                 </details>
-                <KnowledgeDocumentPicker v-if="knowledgeOnly" :key="identity" v-model="knowledgeDocumentIds"
+                <KnowledgeDocumentPicker v-if="knowledgeOnly && !onKnowledgeRoute" :key="identity" v-model="knowledgeDocumentIds"
                   :disabled="blocked || pending" />
-                <button v-if="settings.configured || tutoringProblem" class="ai-text-button ai-knowledge-toggle" type="button"
+                <button v-if="!onKnowledgeRoute && (settings.configured || tutoringProblem)" class="ai-text-button ai-knowledge-toggle" type="button"
                   :disabled="blocked || pending" @click="toggleKnowledgeLookup">{{ knowledgeOnly ? '返回对话' : '查站内知识' }}</button>
-                <small class="ai-current-model" :title="knowledgeOnly ? '' : settings.model">{{ knowledgeOnly ? '站内知识' : settings.model || '本站题目提示' }}</small>
+                <small class="ai-current-model" :title="knowledgeOnly ? '' : settings.model">{{ currentModelBadge }}</small>
               </div>
             </form>
           </template>
@@ -249,7 +268,7 @@ import { currentAiProblem, subscribeAiProblem } from '@/common/aiProblemContext'
 import { problemWorkspaceKey } from '@/common/learning';
 import { diagramDestination, publishNoteDiagramPreview } from '@/common/diagramBoard';
 import { diagramSnapshot } from '@/common/knowledgeDiagram';
-const emptySettings = () => ({ configured: false, hasKey: false, baseUrl: '', model: '', contestBlocked: false });
+const emptySettings = () => ({ configured: false, hasKey: false, hasPersonalKey: false, source: 'NONE', baseUrl: '', model: '', personalBaseUrl: '', personalModel: '', sharedAvailable: false, sharedModel: '', sharedDailyLimit: 0, sharedUsedToday: 0, sharedRemainingToday: 0, contestBlocked: false });
 const inlineErrors = { hojInlineError: true };
 export default {
   name: 'AiAssistant',
@@ -265,7 +284,18 @@ export default {
     saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
   }),
   computed: {
-    settingsDirty() { return !!this.form.apiKey || this.form.baseUrl !== this.settings.baseUrl || this.form.model !== this.settings.model; },
+    settingsDirty() { return !!this.form.apiKey || this.form.baseUrl !== (this.settings.personalBaseUrl || '') || this.form.model !== (this.settings.personalModel || ''); },
+    isAdminRole() { return !!this.$store.getters.isAdminRole; },
+    currentModelBadge() {
+      if (this.knowledgeOnly) return '站内知识';
+      if (!this.settings.model) return '本站题目提示';
+      if (this.settings.source === 'SHARED') {
+        return this.settings.sharedRemainingToday < 0
+          ? '公共 · ' + this.settings.model
+          : '公共 · ' + this.settings.model + ' (余' + this.settings.sharedRemainingToday + ')';
+      }
+      return this.settings.model;
+    },
     authenticated() { return this.$store.getters.isAuthenticated; },
     timerKey() { return pomodoroKey(this.$store.getters.userInfo.uid); },
     latestPomodoro() { return this.messages.slice().reverse().find(message => message.pomodoro); },
@@ -284,7 +314,8 @@ export default {
     availableProblem() { const value=this.problemDescriptor; return value && value.route===this.$route.fullPath && value.uid===(this.$store.getters.userInfo.uid || '') && value.authEpoch===this.$store.getters.authEpoch ? value : null; },
     programmingProblem() { return this.availableProblem && this.availableProblem.reference.kind === 'PROGRAMMING' ? this.availableProblem : null; },
     tutoringProblem() { return this.settings.problemTutoring && this.programmingProblem && this.programmingProblem.hasEditor ? this.programmingProblem : null; },
-    knowledgeOnly() { return this.knowledgeLookup || !this.settings.configured && !this.tutoringProblem; },
+    onKnowledgeRoute() { return this.$route.path === '/knowledge' || this.$route.path.startsWith('/knowledge/'); },
+    knowledgeOnly() { return !this.onKnowledgeRoute && (this.knowledgeLookup || !this.settings.configured && !this.tutoringProblem); },
     dockRequested() { return this.open && !!this.programmingProblem; },
     problemTitle() {
       const { reference, title } = this.availableProblem;
@@ -537,7 +568,7 @@ export default {
         const modelChanged=hadSettings && (previous.configured !== settings.configured || previous.fingerprint !== settings.fingerprint || previous.problemTutoring !== settings.problemTutoring);
         if (modelChanged) { this.clearChat(); this.error='模型配置已更新，旧对话已清空，请核对设置后重新提问'; }
         this.settings=settings; this.ready=true;
-        if (!quiet || modelChanged) this.form={baseUrl:settings.baseUrl,model:settings.model,apiKey:''};
+        if (!quiet || modelChanged) this.form={baseUrl:settings.personalBaseUrl||'',model:settings.personalModel||'',apiKey:''};
       } catch (error) { if (epoch===this.epoch && request===this.settingsRequest) { this.ready=false; this.clearChat(); this.error=aiRequestError(error, '读取模型设置'); } }
     },
     async saveSettings() {
@@ -548,7 +579,7 @@ export default {
         const settings=responseData(await api.saveAiSettings({...this.form}, inlineErrors));
         if (epoch!==this.epoch) return;
         this.settings = settings;
-        this.form = { baseUrl: settings.baseUrl, model: settings.model, apiKey: '' };
+        this.form = { baseUrl: settings.personalBaseUrl || '', model: settings.personalModel || '', apiKey: '' };
         if (!keepKnowledge) this.clearChat(true);
         this.selectTab('chat');
         this.$emit('settings-changed');
@@ -838,6 +869,7 @@ export default {
           answer.sampleRuns = reply.sampleRuns;
         }
         this.messages=[...sent,answer].slice(-14); this.question='';
+        if (this.settings.source === 'SHARED') this.loadSettings(true);
       } catch (error) {
         if (epoch!==this.epoch || request!==this.chatRequest) return;
         if (error && error.name === 'AbortError') {
@@ -1081,4 +1113,10 @@ export default {
   .ai-history { padding: 16px 16px 10px; }
   .ai-compose { padding-bottom: max(9px, env(safe-area-inset-bottom)); }
 }
+.ai-shared-banner { padding: 10px 12px; border-radius: 8px; background: var(--primary-soft, #ecf5ff); border: 1px solid var(--line, #d9ecff); margin-bottom: 10px; }
+.ai-shared-banner strong { display: block; font-size: 13px; color: var(--text, #303133); }
+.ai-shared-banner small { display: block; margin-top: 4px; color: var(--muted, #606266); line-height: 1.5; }
+.ai-admin-pool-link { margin-left: 6px; color: var(--accent, #409eff); text-decoration: none; }
+.ai-admin-pool-link:hover { text-decoration: underline; }
+.ai-knowledge-guide { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 24px 16px; }
 </style>

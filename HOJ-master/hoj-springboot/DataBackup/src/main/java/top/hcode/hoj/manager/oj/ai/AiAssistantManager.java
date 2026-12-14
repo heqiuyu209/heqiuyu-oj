@@ -37,6 +37,7 @@ public class AiAssistantManager {
     @Autowired private AiTutoringTurns tutoringTurns;
     @Autowired(required = false) private AiAgentTools agentTools;
     @Autowired(required = false) private AiSampleRunner sampleRunner;
+    @Autowired(required = false) private AiSharedModelService sharedModels;
     @Autowired private ObjectMapper json;
     private Semaphore capacity = new Semaphore(12);
 
@@ -52,12 +53,35 @@ public class AiAssistantManager {
         if (ShiroUtils.getProfile() == null) throw new ObjectiveException(401, "请先登录");
         return ShiroUtils.getProfile().getUid();
     }
-    private Map<String, Object> setting(String uid) {
+    private Map<String, Object> personalSetting(String uid) {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT base_url,model,key_ciphertext FROM ai_user_setting WHERE uid=?", uid);
         return rows.isEmpty() ? null : rows.get(0);
     }
+    private Map<String, Object> setting(String uid) {
+        Map<String, Object> personal = personalSetting(uid);
+        if (personal != null) return personal;
+        if (sharedModels == null) return null;
+        AiSharedModelService.ResolvedModel shared = sharedModels.resolveShared();
+        return shared == null ? null : shared.asRow();
+    }
+    private static String secretOwner(Map<String, Object> row, String uid) {
+        Object owner = row == null ? null : row.get("secret_owner");
+        return owner instanceof String && !((String) owner).isEmpty() ? (String) owner : uid;
+    }
+    private boolean consumeSharedQuota(String uid, Map<String, Object> row) {
+        return sharedModels != null && sharedModels.consumeQuotaIfShared(uid, row);
+    }
+    private void refundSharedQuota(String uid, boolean consumed) {
+        if (consumed && sharedModels != null) sharedModels.refundQuota(uid, true);
+    }
     static String settingsFingerprint(Map<String,Object> row){
         if(row==null)return null;
+        if("SHARED".equals(row.get("source"))) {
+            return AiSharedModelService.sharedFingerprint(
+                    String.valueOf(row.get("base_url")),
+                    String.valueOf(row.get("model")),
+                    String.valueOf(row.get("key_ciphertext")));
+        }
         try{
             String material=row.get("base_url")+"\n"+row.get("model")+"\n"+row.get("key_ciphertext");
             byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(material.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -73,12 +97,33 @@ public class AiAssistantManager {
         if (!fingerprint.equals(settingsFingerprint(setting(uid)))) throw new ObjectiveException(409, "模型配置已变化，请刷新设置后重新发送");
     }
     public Map<String, Object> settings() {
-        String uid = uid(); access.requireActiveUser(uid); Map<String, Object> row = setting(uid);
-        Map<String, Object> result = new LinkedHashMap<>(); result.put("configured", row != null); result.put("hasKey", row != null);
-        result.put("baseUrl", row == null ? "" : row.get("base_url")); result.put("model", row == null ? "" : row.get("model"));
-        result.put("contestBlocked", access.contestBlocked(uid)); result.put("protocol", "OPENAI_COMPATIBLE_CHAT");
+        String uid = uid(); access.requireActiveUser(uid);
+        Map<String, Object> personal = personalSetting(uid);
+        AiSharedModelService.ResolvedModel shared = sharedModels == null ? null : sharedModels.resolveShared();
+        Map<String, Object> effective = personal != null ? personal : (shared == null ? null : shared.asRow());
+        boolean usingShared = personal == null && shared != null;
+        int usedToday = shared != null && sharedModels != null ? sharedModels.usedToday(uid) : 0;
+        int dailyLimit = shared != null ? shared.dailyLimit : 0;
+        int remainingToday = shared == null ? 0 : (dailyLimit <= 0 ? -1 : Math.max(0, dailyLimit - usedToday));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("configured", effective != null);
+        result.put("hasKey", effective != null);
+        result.put("baseUrl", personal == null ? "" : personal.get("base_url"));
+        result.put("model", effective == null ? "" : effective.get("model"));
+        result.put("source", personal != null ? "PERSONAL" : (usingShared ? "SHARED" : "NONE"));
+        result.put("hasPersonalKey", personal != null);
+        result.put("personalBaseUrl", personal == null ? "" : personal.get("base_url"));
+        result.put("personalModel", personal == null ? "" : personal.get("model"));
+        result.put("sharedAvailable", shared != null);
+        result.put("sharedModel", shared == null ? "" : shared.model);
+        result.put("sharedDailyLimit", dailyLimit);
+        result.put("sharedUsedToday", usedToday);
+        result.put("sharedRemainingToday", remainingToday);
+        result.put("contestBlocked", access.contestBlocked(uid));
+        result.put("protocol", "OPENAI_COMPATIBLE_CHAT");
         result.put("problemTutoring", true);
-        result.put("fingerprint",settingsFingerprint(row));
+        result.put("fingerprint", settingsFingerprint(effective));
         return result;
     }
     public Map<String, Object> save(AiDTO.Settings dto) {
@@ -88,7 +133,7 @@ public class AiAssistantManager {
         String base = endpoint.substring(0, endpoint.length() - "/chat/completions".length());
         String model = dto.getModel() == null ? "" : dto.getModel().trim();
         if (!model.matches("[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}")) throw new ObjectiveException(400, "请填写服务商提供的模型名称，最长 120 字符");
-        Map<String, Object> old = setting(uid);
+        Map<String, Object> old = personalSetting(uid);
         String key = dto.getApiKey();
         if (key == null || key.isEmpty()) {
             if (old == null || !base.equals(old.get("base_url"))) throw new ObjectiveException(400, "首次配置或更换 API 地址时必须重新填写 API Key");
@@ -180,22 +225,24 @@ public class AiAssistantManager {
             catch (JsonProcessingException e) { throw new ObjectiveException(503, "学习画像暂不可用，请关闭附带画像后重试"); }
         }
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "AI 助教当前繁忙，请稍后再试");
-        String requestId = UUID.randomUUID().toString(); boolean acquired = false;
+        String requestId = UUID.randomUUID().toString(); boolean acquired = false; boolean quotaConsumed = false; boolean upstreamDone = false;
         try {
             access.acquire(uid, requestId); acquired = true;
             verifyModel(uid, modelFingerprint);
             String baseUrl = (String) row.get("base_url"), model = (String) row.get("model");
-            String key = secrets.decrypt(uid, baseUrl, model, (String) row.get("key_ciphertext"));
+            String key = secrets.decrypt(secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
+            quotaConsumed = consumeSharedQuota(uid, row);
             Map<String, Object> result = runGeneralOrAgentChat(uid, dto, messages, context, baseUrl, model, modelFingerprint, key, stream);
+            upstreamDone = true;
             access.requireChat(uid); // A competition may start while an upstream response is pending.
             verifyModel(uid, modelFingerprint);
             if(context!=null)problemContexts.verify(uid,context);
             if (result.containsKey("agentActionHandoff")) return result;
             result.put("model", model); result.put("modelFingerprint", modelFingerprint); result.put("problemContextIncluded",context!=null);if(context!=null)result.put("problemFingerprint",context.fingerprint); result.put("profileIncluded", dto.isIncludeProfile()); result.put("externalProfileIncluded", dto.isIncludeExternalProfile()); return result;
-        } finally { if (acquired) access.release(uid, requestId); capacity.release(); }
+        } finally { if (quotaConsumed && !upstreamDone) refundSharedQuota(uid, true); if (acquired) access.release(uid, requestId); capacity.release(); }
     }
 
     private static Map<String, Object> assistantToolCallMessage(String content, List<AiProviderClient.ToolCall> toolCalls) {
@@ -380,7 +427,7 @@ public class AiAssistantManager {
     private Map<String, Object> generateTutoring(String uid, String token, long deadline, boolean allowSampleRun, List<Map<String, String>> messages,
                                                  AiTutoringManager.Turn lesson, Map<String, Object> row, String fingerprint, AiStreamSink stream) {
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "AI 助教当前繁忙，请稍后再试");
-        boolean admitted = false;
+        boolean admitted = false; boolean quotaConsumed = false; boolean upstreamDone = false;
         try {
             tutoringTurns.enter("generation", token, deadline);
             admitted = true;
@@ -389,8 +436,9 @@ public class AiAssistantManager {
             verifyModel(uid, fingerprint);
             access.requireChat(uid);
             String baseUrl = (String) row.get("base_url"), model = (String) row.get("model");
-            String key = secrets.decrypt(uid, baseUrl, model, (String) row.get("key_ciphertext"));
+            String key = secrets.decrypt(secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             AiTutoringTurns.checkDeadline(deadline);
+            quotaConsumed = consumeSharedQuota(uid, row);
             Map<String, Object> result = tutoring.response(lesson);
             boolean canSample = lesson.groundedQuestions == null && allowSampleRun && sampleRunner != null
                     && (lesson.intent == AiTutoringIntent.EDITOR || lesson.intent == AiTutoringIntent.SUBMISSION)
@@ -407,6 +455,7 @@ public class AiAssistantManager {
                     else result.putAll(KnowledgeAnswer.parse(completion.content, lesson.sourceItems, json, lesson.groundedQuestions));
                     if (!completion.usage.isEmpty()) result.put("usage", completion.usage);
                 }
+                upstreamDone = true;
             } catch (ObjectiveException e) {
                 if (lesson.groundedQuestions == null) throw e;
                 result.put("generationFailed", true);
@@ -420,6 +469,7 @@ public class AiAssistantManager {
             result.put("modelFingerprint", fingerprint);
             return result;
         } finally {
+            if (quotaConsumed && !upstreamDone) refundSharedQuota(uid, true);
             if (admitted) tutoringTurns.leave("generation", token);
             capacity.release();
         }
@@ -627,15 +677,17 @@ public class AiAssistantManager {
         Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先在 AI 助教中配置本人的 API 地址、模型和 API Key");
         confirmedModel(row,modelFingerprint);
         if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
-        String requestId=UUID.randomUUID().toString();boolean acquired=false;
+        String requestId=UUID.randomUUID().toString();boolean acquired=false;boolean quotaConsumed=false;boolean upstreamDone=false;
         try{
             access.acquire(uid,requestId);acquired=true;
-            String key=secrets.decrypt(uid,(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
+            String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
             access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
+            quotaConsumed=consumeSharedQuota(uid,row);
             String content=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,8192);
+            upstreamDone=true;
             access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
             Map<String,Object> result=new LinkedHashMap<>();result.put("content",content);result.put("model",row.get("model"));return result;
-        }finally{if(acquired)access.release(uid,requestId);capacity.release();}
+        }finally{if(quotaConsumed&&!upstreamDone)refundSharedQuota(uid,true);if(acquired)access.release(uid,requestId);capacity.release();}
     }
     @SuppressWarnings("unchecked")
     public Map<String, Object> answerKnowledge(KnowledgeDTO.Question dto) {
@@ -665,15 +717,16 @@ public class AiAssistantManager {
             material.put("excerpts",excerpts);
             try{messages.add(message("user",json.writeValueAsString(material)));}catch(Exception e){throw new ObjectiveException(503,"知识库上下文暂不可用");}
             verifyModel(uid,modelFingerprint);
-            String key=secrets.decrypt(uid,(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
+            String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
             knowledge.verify(context);access.requireChat(uid);
             verifyModel(uid,modelFingerprint);
+            boolean quotaConsumed=consumeSharedQuota(uid,row);
             Map<String,Object> answer=null;ObjectiveException generationFailure=null;
             try{
                 // A syntactically valid JSON prefix is not proof that generation finished.
                 String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,2048);
                 answer=KnowledgeAnswer.parse(reply,citations,json,questionPlan);
-            }catch(ObjectiveException error){generationFailure=error;}
+            }catch(ObjectiveException error){generationFailure=error;refundSharedQuota(uid,quotaConsumed);}
             // A generation error must not bypass current source, contest or model checks.
             knowledge.verify(context);access.requireChat(uid);verifyModel(uid,modelFingerprint);
             result.put("model",row.get("model"));result.put("modelFingerprint",modelFingerprint);result.put("excerptsSent",true);
@@ -708,10 +761,17 @@ public class AiAssistantManager {
             try { messages.add(message("user", json.writeValueAsString(material))); }
             catch (Exception e) { throw new ObjectiveException(503, "推荐上下文暂不可用，请刷新后重试"); }
             verifyModel(uid, modelFingerprint);
-            String key = secrets.decrypt(uid, (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
+            String key = secrets.decrypt(secretOwner(row, uid), (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
-            String reply = provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages);
+            boolean quotaConsumed = consumeSharedQuota(uid, row);
+            String reply;
+            try {
+                reply = provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages);
+            } catch (RuntimeException e) {
+                refundSharedQuota(uid, quotaConsumed);
+                throw e;
+            }
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
             Map<String, Object> result = explanation(reply, (List<Map<String, Object>>) plan.get("items"));
@@ -775,10 +835,17 @@ public class AiAssistantManager {
             access.acquire(uid, requestId);
             acquired = true;
             verifyModel(uid, modelFingerprint);
-            String key = secrets.decrypt(uid, (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
+            String key = secrets.decrypt(secretOwner(row, uid), (String) row.get("base_url"), (String) row.get("model"), (String) row.get("key_ciphertext"));
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
-            String reply = provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages);
+            boolean quotaConsumed = consumeSharedQuota(uid, row);
+            String reply;
+            try {
+                reply = provider.chat((String) row.get("base_url"), (String) row.get("model"), key, messages);
+            } catch (RuntimeException e) {
+                refundSharedQuota(uid, quotaConsumed);
+                throw e;
+            }
             access.requireChat(uid);
             verifyModel(uid, modelFingerprint);
             Map<String, Object> result = new LinkedHashMap<>();

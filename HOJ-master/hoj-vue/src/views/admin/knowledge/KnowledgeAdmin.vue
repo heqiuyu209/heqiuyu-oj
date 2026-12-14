@@ -3,6 +3,7 @@
     <header class="knowledge-heading"><div><h2>知识库资料</h2><p>维护算法讲义和课程资料，完成入库后选择版本发布。</p></div><div v-if="canMaintain" class="knowledge-actions"><el-button v-if="videoConfigured" icon="el-icon-video-camera" :disabled="saving || busy" @click="showVideoImports=true">视频资料</el-button><el-button type="primary" icon="el-icon-plus" :disabled="saving || busy" @click="newDocument">新增资料</el-button></div></header>
     <el-alert v-if="!canMaintain" title="仅站点管理员可以维护知识库资料。" type="info" :closable="false" />
     <template v-else>
+      <AiSharedModelAdminPanel />
       <el-alert v-if="indexConfigured === false" title="资料检索暂未就绪。可以先保存资料，入库完成后再发布。" type="info" :closable="false" show-icon />
       <KnowledgeVideoImports v-if="videoConfigured && showVideoImports" :key="identity+':'+(selectedId || 'new')" :target-id="selectedId" :expected-revision="loadedRevision" :title="form.title" :scope="detail ? detail.visibility : 'ADMIN'" @close="showVideoImports=false" @saved="loadList" @open="openDocument($event.id,$event.version)" />
       <div class="knowledge-admin-layout">
@@ -113,10 +114,11 @@ import KnowledgeVideoLink from '@/components/admin/KnowledgeVideoLink';
 import KnowledgeVideo from '@/components/oj/learning/KnowledgeVideo';
 import KnowledgePdfPreview from '@/components/oj/learning/KnowledgePdfPreview';
 import KnowledgeVideoImports from '@/components/admin/KnowledgeVideoImports';
+import AiSharedModelAdminPanel from '@/components/oj/ai/AiSharedModelAdminPanel';
 import '@/styles/knowledge.css';
 const empty = () => ({ title: '', content: '', format: 'markdown', visibility: 'ADMIN', ocr: false, reviewedOcr: false, reviewedPdf: false });
 export default {
-  name: 'KnowledgeAdmin', mixins: [authoringGuard], components: { KnowledgeLectureDraft, KnowledgeVideoLink, KnowledgeVideo, KnowledgeVideoImports, KnowledgePdfPreview },
+  name: 'KnowledgeAdmin', mixins: [authoringGuard], components: { KnowledgeLectureDraft, KnowledgeVideoLink, KnowledgeVideo, KnowledgeVideoImports, KnowledgePdfPreview, AiSharedModelAdminPanel },
   data: () => ({ reextracting: false, indexProgress: null, indexProgressLoading: false, showLectureDraft: false, lectureOrigin: null, pdfReviewPage: 1, pdfPreviewOpen: false, videoConfigured: false, showVideoImports: false, items: [], total: 0, page: 1, keyword: '', listLoading: false, listError: '', indexConfigured: null, listRequest: 0, detailRequest: 0, selectedId: null, selectedVersion: null, detail: null, loadedRevision: null, detailLoading: false, formOpen: false, form: empty(), nonce: '', saving: false, busy: false, fileLoading: false, error: '', editorEpoch: 0, pdfFile: null, pdfTransfer: null, savedReadError: false, pendingLink: false, attachmentId: '', sourceInfo: null, downloading: false }),
   computed: {
     identity() { return [this.$store.getters.userInfo.uid, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },

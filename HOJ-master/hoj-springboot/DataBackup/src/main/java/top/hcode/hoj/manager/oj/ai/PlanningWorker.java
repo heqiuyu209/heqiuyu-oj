@@ -51,7 +51,9 @@ public class PlanningWorker {
             store.authorize(run);
             Map<String,Object> settings=store.model(uid,(String)run.get("model_fingerprint"));
             String base=(String)settings.get("base_url"), model=(String)settings.get("model");
-            String key=keys.decrypt(uid,base,model,(String)settings.get("key_ciphertext"));
+            String owner = settings.get("secret_owner") instanceof String && !((String)settings.get("secret_owner")).isEmpty()
+                    ? (String)settings.get("secret_owner") : uid;
+            String key=keys.decrypt(owner,base,model,(String)settings.get("key_ciphertext"));
             java.util.function.Consumer<Runnable> beforeSend=cancel->{
                 abort.set(cancel);
                 store.sending(id,token);

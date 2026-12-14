@@ -1,5 +1,7 @@
 > 这是 HOJ 数据库初始化文件、增量结构与服务配置文件。
 
+训练题单内浏览器远程提交扩展与团队公共 AI 模型池需要依次执行可重复迁移 [codeforces-browser-submit-scope.sql](codeforces-browser-submit-scope.sql)（为 `codeforces_browser_submit` 增加可空 `tid`、`gid`）和 [ai-shared-quota.sql](ai-shared-quota.sql)（新增 `ai_shared_model` 与 `ai_shared_quota_usage`）。基础 Compose 空库启动自动加载编号 18、19 两份脚本。
+
 人工改判与取消功能要求先执行 [memory-semantic.sql](memory-semantic.sql)，再执行 [judge-manual-receipt.sql](judge-manual-receipt.sql)。两份脚本均指定 `hoj` 库，适用于已备份的旧库，可重复运行。基础 Compose 空库启动按顺序自动加载 16、17 两份脚本。升级后核对 `judge_verdict_state`、`verdict_change_outbox`、`judge_manual_receipt` 和改判弹窗，复核改判后榜单。已有卷仅执行对应增量。
 
 2026-12-12 在隔离 MySQL 8.0 验证了空库 139 张表、94 个关联知识点及 25 份可重复迁移的两轮重放。复验入口为 `python sqlAndsetting/verify-fresh-init.py --output <新报告目录>`。云端引导和恢复流程见[部署说明](../hoj-deploy/README.md#云服务器部署方案)。
@@ -14,7 +16,7 @@
 
 2026-11-26 Codeforces 成绩同步：已有库在 `external-learning.sql` 之后执行可重复的 `codeforces-sync.sql`，再更新业务后端和前端。新库由 Compose 自动加载 `07-codeforces-sync.sql`。同步从已完成的公开记录扫描补入关联题目、训练、比赛和答卷，通过源站提交编号去重。
 
-CF 整场训练导入也使用 `codeforces-sync.sql`。旧库执行该脚本新增比赛编号与训练草稿的关联表，以防重复导入。需要采集缺题时，更新 HOJCom 浏览器扩展并刷新训练管理页。
+CF 整场训练导入也使用 `codeforces-sync.sql`。旧库执行该脚本新增比赛编号与训练草稿的关联表，以防重复导入。需要采集缺题时，更新 HOJKit 浏览器扩展并刷新训练管理页。
 
 训练分类与来源升级。已有库在 `algorithm-topics.sql` 和 `codeforces-sync.sql` 之后执行可重复运行的 `training-catalogue.sql`，再更新前后端。脚本增加训练来源，补齐基础语法与综合训练分类，并归类可识别的 CF 整场训练。原有分类关联保留。新库由 Compose 自动加载 `08-training-catalogue.sql`。
 

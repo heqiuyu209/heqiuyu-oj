@@ -29,6 +29,7 @@ public class PlanningRunStore {
     @Autowired AiDiagramResults diagrams;
     @Autowired LearningCandidateVisibility candidateVisibility;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired(required = false) AiSharedModelService sharedModels;
     public static class Request {
         public String requestId,purpose,utterance,modelFingerprint,draftRef,preferenceVersion;
         public Integer baseRevision;
@@ -44,9 +45,14 @@ public class PlanningRunStore {
     }
     Map<String,Object> model(String uid,String fingerprint) {
         List<Map<String,Object>> models=jdbc.queryForList("SELECT base_url,model,key_ciphertext FROM ai_user_setting WHERE uid=?",uid);
-        if(models.isEmpty() || fingerprint==null || !fingerprint.equals(AiAssistantManager.settingsFingerprint(models.get(0))))
+        Map<String,Object> effective = models.isEmpty() ? null : models.get(0);
+        if (effective == null && sharedModels != null) {
+            AiSharedModelService.ResolvedModel shared = sharedModels.resolveShared();
+            if (shared != null) effective = shared.asRow();
+        }
+        if(effective==null || fingerprint==null || !fingerprint.equals(AiAssistantManager.settingsFingerprint(effective)))
             throw conflict("模型配置已变化，请刷新模型设置后再试。");
-        return models.get(0);
+        return effective;
     }
     public Map<String,Object> submit(String uid,Request req) {
         if(req==null || !"TRAINING_PLAN".equals(req.purpose) || !requestId(req.requestId)
@@ -300,6 +306,10 @@ public class PlanningRunStore {
             if(!owned(r,token) || !"NEW".equals(r.get("phase"))) throw conflict("任务已失效");
             authorize(r);
             String uid=(String)r.get("uid");
+            Map<String,Object> resolved = model(uid, (String)r.get("model_fingerprint"));
+            if (sharedModels != null) {
+                sharedModels.consumeQuotaIfShared(uid, resolved);
+            }
             if (isTrainingList(r)) {
                 Map<String,Object> offer=offer(data.decode(r.get("utterance")));
                 candidateVisibility.verify(uid,rows(offer,"choices"),Boolean.TRUE.equals(offer.get("external")));

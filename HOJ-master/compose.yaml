@@ -125,6 +125,8 @@ services:
       - ./sqlAndsetting/learning-resume.sql:/docker-entrypoint-initdb.d/15-learning-resume.sql:ro
       - ./sqlAndsetting/memory-semantic.sql:/docker-entrypoint-initdb.d/16-memory-semantic.sql:ro
       - ./sqlAndsetting/judge-manual-receipt.sql:/docker-entrypoint-initdb.d/17-judge-manual-receipt.sql:ro
+      - ./sqlAndsetting/codeforces-browser-submit-scope.sql:/docker-entrypoint-initdb.d/18-codeforces-browser-submit-scope.sql:ro
+      - ./sqlAndsetting/ai-shared-quota.sql:/docker-entrypoint-initdb.d/19-ai-shared-quota.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
