@@ -21,15 +21,12 @@
           @change="setFilter('tagId', $event)">
           <el-option v-for="tag in visibleTagOptions" :key="tag.id" :label="tag.label" :value="String(tag.id)" />
         </el-select>
-      </div>
-      <section class="collection-filter-row">
-        <b>{{ $t('m.Training_Auth') }}</b>
-        <div class="filter-chips">
+        <div class="filter-chips" :aria-label="$t('m.Training_Auth')">
           <button class="filter-chip" :aria-pressed="String(!query.auth)" @click="setFilter('auth', null)">{{ $t('m.All') }}</button>
           <button v-for="item in TRAINING_TYPE" :key="item.name" class="filter-chip" :aria-pressed="String(query.auth === item.name)"
             @click="setFilter('auth', item.name)">{{ $t('m.Training_' + item.name) }}</button>
         </div>
-      </section>
+      </div>
       <section class="collection-filter-row">
         <b>{{ $t('m.Training_Category') }}</b>
         <div class="filter-chips">
@@ -46,7 +43,7 @@
       <div v-if="!loadError" class="collection-grid">
         <article v-spotlight v-for="training in trainingList" :key="training.id" class="collection-card training-card">
           <div class="collection-card-top">
-            <span class="collection-symbol"><i class="el-icon-reading" aria-hidden="true" /></span>
+            <span class="collection-hint" v-if="training.rank != null">#{{ training.rank }}</span>
             <el-tag size="small" :type="(TRAINING_TYPE[training.auth] || {}).color" effect="plain">{{ $t('m.Training_' + training.auth) }}</el-tag>
           </div>
           <h2><button class="collection-title" :title="training.title" @click="toTraining(training.id)">{{ training.title }}</button></h2>
@@ -54,12 +51,12 @@
             <span v-if="training.sourcePlatform !== 'HOJ' && sourceNames[training.sourcePlatform]">{{ sourceNames[training.sourcePlatform] }}</span>
             <span v-if="courseLabel(training)">{{ courseLabel(training) }}</span>
             <span>{{ training.problemCount }} 道题</span>
-            <span v-if="training.rank != null">{{ $t('m.Number') }} {{ training.rank }}</span>
           </div>
           <div v-if="training.algorithmTags && training.algorithmTags.length" class="training-algorithm-tags" :aria-label="$t('m.Algorithm_Tags')">
-            <button v-for="tag in training.algorithmTags" :key="tag.id" type="button" class="collection-tag"
+            <button v-for="tag in training.algorithmTags.slice(0, 3)" :key="tag.id" type="button" class="collection-tag"
               :aria-pressed="String(selectedTagId === String(tag.id))"
               @click="setFilter('tagId', selectedTagId === String(tag.id) ? null : String(tag.id))">{{ algorithmTagLabel(tag.name, $i18n.locale) }}</button>
+            <span v-if="training.algorithmTags.length > 3" class="collection-hint">+{{ training.algorithmTags.length - 3 }}</span>
           </div>
           <div v-if="isAuthenticated" class="training-progress">
             <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>

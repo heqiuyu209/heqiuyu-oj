@@ -9,18 +9,14 @@
       <svg class="home-glass-defs" aria-hidden="true" width="0" height="0"><defs><filter id="cdutetc-home-refraction" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="1" seed="3" result="texture" /><feDisplacementMap in="SourceGraphic" in2="texture" scale="9" xChannelSelector="R" yChannelSelector="G" /></filter></defs></svg>
     </header>
     <div class="home-grid">
-        <el-card v-spotlight class="home-photo">
+        <el-card v-if="carouselImgList.length" v-spotlight class="home-photo">
           <div
             slot="header"
             class="home-photo-heading"
           >
             <span class="panel-title home-title"><i class="el-icon-picture-outline" /> XCPC 参赛相册</span>
           </div>
-          <div v-if="!carouselImgList.length" class="xcpc-placeholder">
-            <span class="xcpc-photo-frame"><i class="el-icon-picture-outline" /></span>
-            <div><h2>一起走向 XCPC 赛场</h2><p>训练、协作，以及每一次全力以赴。</p><small>队伍参赛照片展示位</small></div>
-          </div>
-          <el-carousel v-else
+          <el-carousel
             :interval="interval"
             height="288px"
             class="img-carousel"
@@ -90,7 +86,7 @@
                 ></avatar>
                 <a
                   @click="goUserHome(row.username, row.uid)"
-                  style="color:#2d8cf0;"
+                  class="home-user-link"
                 >{{ row.username }}</a>
                 <span
                   style="margin-left:2px"
@@ -427,16 +423,20 @@ export default {
   font-weight: 500;
   line-height: 30px;
 }
+.home-user-link {
+  color: var(--accent, #217c9e);
+  cursor: pointer;
+}
 .oj-logo {
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 6px;
   margin-bottom: 1rem;
   padding: 0.5rem 1rem;
-  background: rgb(255, 255, 255);
+  background: var(--surface, #ffffff);
   min-height: 47px;
 }
 .oj-normal {
-  border-color: #409eff;
+  border-color: var(--accent, #217c9e);
 }
 .oj-error {
   border-color: #e65c47;

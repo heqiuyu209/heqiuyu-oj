@@ -1,4 +1,5 @@
 <template>
+  <div class="collection-page problem-list-page">
   <el-row :gutter="18">
     <el-col :span="24"><ProblemNavigation /></el-col>
     <el-col :sm="24" :md="18" :lg="18">
@@ -79,7 +80,7 @@
             </div>
           </section>
 
-          <section class="rating-filter"><b class="problem-filter">Rating</b><div><el-input-number v-model="query.ratingMin" :min="0" :max="5000" :step="100" :precision="0" placeholder="最低" aria-label="最低 Rating" /> <span>至</span> <el-input-number v-model="query.ratingMax" :min="0" :max="5000" :step="100" :precision="0" placeholder="最高" aria-label="最高 Rating" /> <el-button size="small" @click="applyRating">筛选</el-button></div></section>
+          <section class="rating-filter"><b class="problem-filter">Rating</b><div class="rating-inputs"><el-input-number v-model="query.ratingMin" size="small" controls-position="right" :min="0" :max="5000" :step="100" :precision="0" placeholder="最低" aria-label="最低 Rating" /> <span>至</span> <el-input-number v-model="query.ratingMax" size="small" controls-position="right" :min="0" :max="5000" :step="100" :precision="0" placeholder="最高" aria-label="最高 Rating" /> <el-button size="small" plain @click="applyRating">筛选</el-button></div></section>
           <template v-if="filterTagList.length > 0 && buildFilterTagList">
             <el-row>
               <b class="problem-filter">{{ $t('m.Tags') }}</b>
@@ -87,7 +88,7 @@
                 :key="index"
                 v-for="(tag, index) in filterTagList"
                 closable
-                :color="tag.color ? tag.color : '#409eff'"
+                :color="tag.color ? tag.color : 'var(--primary, #217c9e)'"
                 effect="dark"
                 :disable-transitions="false"
                 @close="removeTag(tag)"
@@ -218,33 +219,12 @@
     </el-col>
 
     <el-col :sm="24" :md="6" :lg="6">
-      <el-card style="text-align:center">
-        <span class="panel-title">{{ currentProblemTitle }}</span>
-        <el-row v-for="(record, index) in problemRecord" :key="index">
-          <el-col :xs="5" :sm="4" :md="6" :lg="4" style="margin-top: 10px;">
-            <el-tag
-              effect="dark"
-              size="small"
-              :color="JUDGE_STATUS[record.status].rgb"
-              >{{ JUDGE_STATUS[record.status].short }}</el-tag
-            >
-          </el-col>
-          <el-col :xs="19" :sm="20" :md="18" :lg="20">
-            <el-progress
-              :text-inside="true"
-              :stroke-width="20"
-              :percentage="record.count"
-              :color="JUDGE_STATUS[record.status].rgb"
-            ></el-progress>
-          </el-col>
-        </el-row>
-      </el-card>
-      <el-card :padding="10" style="margin-top:20px">
+      <el-card :padding="10">
         <div slot="header" style="text-align: center;">
           <span class="taglist-title">{{ $t('m.Tags') }}</span>
           <div style="margin: 10px 0;">
             <el-input
-              size="medium"
+              size="small"
               prefix-icon="el-icon-search"
               :placeholder="$t('m.Search_Filter_Tag')"
               v-model="searchTag"
@@ -268,12 +248,11 @@
                       v-for="tag in tagsAndClassification.tagList"
                       :key="tag.id"
                       @click="addTag(tag)"
-                      type="ghost"
                       size="mini"
                       class="tag-btn"
                       :style="
                         'color:#FFF;background-color:' +
-                          (tag.color ? tag.color : '#409eff')
+                          (tag.color ? tag.color : 'var(--primary, #217c9e)')
                       "
                       >{{ algorithmTagLabel(tag.name, $i18n.locale) }}
                     </el-button>
@@ -281,7 +260,7 @@
               </el-collapse>
             </el-col>
           </el-row>
-          <el-button long id="pick-one" @click="pickone">
+          <el-button id="pick-one" size="small" plain @click="pickone">
             <i class="fa fa-random"></i>
             {{ $t('m.Pick_a_random_question') }}
           </el-button>
@@ -292,6 +271,7 @@
       </el-card>
     </el-col>
   </el-row>
+  </div>
 </template>
 
 <script>
@@ -728,11 +708,12 @@ section {
 }
 
 /deep/.el-tag--dark {
-  border-color: #d9ecff;
+  border-color: var(--line, #d8e5eb);
 }
 /deep/.tag-btn {
   margin-left: 4px !important;
   margin-top: 4px;
+  border-color: transparent !important;
 }
 /deep/.vxe-checkbox .vxe-checkbox--label {
   overflow: unset !important;
@@ -741,7 +722,17 @@ section {
   width: 100%;
 }
 #pick-one {
-  margin-top: 10px;
+  margin-top: 12px;
+  width: 100%;
+}
+.rating-inputs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rating-inputs /deep/ .el-input-number {
+  width: 112px;
 }
 /deep/ .el-card__header {
   border-bottom: 0px;
@@ -757,10 +748,13 @@ ul {
   float: right;
 }
 .title-a {
-  color: #495060;
+  color: var(--text, #233e4c);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
+}
+.title-a:hover {
+  color: var(--accent, #217c9e);
 }
 .el-progress {
   margin-top: 15px;

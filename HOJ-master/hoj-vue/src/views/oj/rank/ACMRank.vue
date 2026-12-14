@@ -326,7 +326,7 @@ export default {
   }
 }
 </style>
-<style>
+<style scoped>
 .rank-signature-body img {
   height: 50px !important;
   width: 50px !important;
@@ -340,8 +340,8 @@ export default {
   vertical-align: middle;
 }
 .search-btn {
-  color: #fff !important;
-  background-color: #409eff !important;
-  border-color: #409eff !important;
+  color: var(--on-primary, #fff);
+  background-color: var(--primary, #217c9e);
+  border-color: var(--primary, #217c9e);
 }
 </style>

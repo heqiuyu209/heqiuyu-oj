@@ -1,11 +1,14 @@
 <template>
   <section class="workspace" :class="{ 'with-question-navigation': !!($slots.navigation || $scopedSlots.navigation) }">
     <div class="workspace-toolbar">
-      <div>
+      <div class="workspace-title-group">
         <strong>解题工作台</strong>
-        <span v-if="tileGrid" class="muted">拖动标题移动卡片，拖动右下角调整宽高</span>
-        <span v-else-if="custom" class="muted">当前宽度下，卡片按顺序排列</span>
-        <span v-else class="muted">拖动卡片标题调整顺序，拖动分隔线调整宽度</span>
+        <el-tooltip
+          placement="bottom-start"
+          :content="tileGrid ? '拖动标题移动卡片，拖动右下角调整宽高' : custom ? '当前宽度下，卡片按顺序排列' : '拖动卡片标题调整顺序，拖动分隔线调整宽度'"
+        >
+          <i class="el-icon-question workspace-tip-icon" aria-label="布局操作说明" />
+        </el-tooltip>
       </div>
       <div class="workspace-actions">
         <el-button size="mini" :type="!custom && !learning ? 'primary' : 'default'" @click="preset(false)">简洁双栏</el-button>
@@ -340,8 +343,10 @@ export default {
 };
 </script>
 <style scoped>
-.workspace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0 20px; }
-.workspace-toolbar strong { display: block; font-size: 21px; margin-bottom: 6px; }
+.workspace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0 16px; }
+.workspace-title-group { display: flex; align-items: center; gap: 6px; }
+.workspace-toolbar strong { display: block; font-size: 19px; margin-bottom: 0; }
+.workspace-tip-icon { color: var(--muted); font-size: 15px; cursor: help; }
 .workspace-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .workspace-actions .el-button { margin: 0; }
 .workspace-card-picker { display: grid; gap: 8px; }

@@ -9,9 +9,9 @@
         :aria-current="view === tab.id ? 'page' : null">{{ tab.label }}</router-link>
     </nav>
     <KnowledgeLearningRoute v-if="knowledgeAllowed && view === 'learn'" :key="knowledgeIdentity" @denied="handleDenied" />
-    <div v-else-if="knowledgeAllowed" :class="['knowledge-layout', { 'directory-only': view === 'library' }]">
-      <aside class="knowledge-surface knowledge-library" aria-label="已发布资料">
-        <div class="knowledge-library-heading"><h2>已发布资料</h2><el-button type="text" icon="el-icon-refresh" :disabled="directoryLoading" @click="loadDirectory">刷新</el-button></div>
+    <div v-else-if="knowledgeAllowed" :class="['knowledge-layout', { 'directory-only': view === 'library' || (view === 'search' && !restrictDocuments) }]">
+      <aside v-if="view === 'library' || restrictDocuments" class="knowledge-surface knowledge-library" aria-label="已发布资料">
+        <div class="knowledge-library-heading"><h2>{{ view === 'search' ? '勾选限定资料' : '已发布资料' }}</h2><el-button type="text" icon="el-icon-refresh" :disabled="directoryLoading" @click="loadDirectory">刷新</el-button></div>
         <form class="knowledge-toolbar" @submit.prevent="page=1;loadDirectory()"><el-input v-model="keyword" placeholder="查找资料标题" aria-label="资料标题" maxlength="200" clearable /><el-button native-type="submit" icon="el-icon-search" aria-label="筛选资料" /></form>
         <el-button v-if="view === 'search' && (documents.length || restrictDocuments)" class="knowledge-filter" type="text" :disabled="pending"
           :aria-expanded="String(restrictDocuments)" @click="toggleFilter">{{ restrictDocuments ? '取消限定资料' : '限定检索资料' }}</el-button>
@@ -34,9 +34,13 @@
         <form class="knowledge-surface knowledge-query" @submit.prevent="submit">
           <h2>想查什么？</h2><el-input ref="question" v-model="question" type="textarea" :rows="3" :maxlength="2000" :disabled="pending" placeholder="比如，二分是什么？" aria-label="知识库问题" @keydown.ctrl.enter.native.prevent="submit" />
           <div class="knowledge-query-action">
-            <small v-if="pending && !explaining" role="status">正在查询站内资料</small>
-            <small v-else-if="restrictDocuments">{{ selectedIds.length ? '已限定 ' + selectedIds.length + ' 份资料' : '请选择要查的资料' }}</small>
-            <small v-else>查询站内可见资料，无需配置模型</small>
+            <div class="knowledge-query-meta">
+              <small v-if="pending && !explaining" role="status">正在查询站内资料</small>
+              <small v-else-if="restrictDocuments">{{ selectedIds.length ? '已限定 ' + selectedIds.length + ' 份资料' : '请在左侧勾选要查的资料' }}</small>
+              <small v-else>查询站内全部可见资料，无需配置模型</small>
+              <el-button v-if="documents.length || restrictDocuments" class="knowledge-filter-inline" type="text" size="mini" :disabled="pending"
+                :aria-expanded="String(restrictDocuments)" @click="toggleFilter">{{ restrictDocuments ? '取消限定资料' : '限定检索资料' }}</el-button>
+            </div>
             <el-button native-type="submit" type="primary" icon="el-icon-search" :loading="pending && !explaining"
               :disabled="pending || !question.trim() || indexConfigured === false || restrictDocuments && !selectedIds.length">查知识</el-button>
           </div>
@@ -208,6 +212,8 @@ h2 { font-size: 19px; margin: 0 0 18px; color: var(--text); }
 .knowledge-filter { padding: 4px 0; }
 .knowledge-query .knowledge-muted { margin: 10px 0 0; }
 .knowledge-query-action, .knowledge-explain { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.knowledge-query-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.knowledge-filter-inline { padding: 0; }
 .knowledge-query-action small, .knowledge-explain small { color: var(--muted); }
 .knowledge-explain { justify-content: flex-start; padding-top: 16px; border-top: 1px solid var(--line); }
 .knowledge-submitted { padding-bottom: 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

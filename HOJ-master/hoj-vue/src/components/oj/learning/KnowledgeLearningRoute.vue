@@ -16,7 +16,7 @@
             <span>已完成 {{ finishedCount }} / {{ lessons.length }} 节</span>
           </div>
         </div>
-        <el-button type="primary" @click="start">{{ resumeLesson ? '继续学习' : '从第一节开始' }} <i class="el-icon-arrow-right" /></el-button>
+        <el-button v-if="resumeLesson && lesson && resumeLesson.id !== lesson.id" type="primary" plain size="small" @click="start">回到当前进度 <i class="el-icon-arrow-right" /></el-button>
       </header>
       <nav class="route-stages" aria-label="学习阶段">
         <router-link v-for="(section, index) in stages" :key="section.id"
