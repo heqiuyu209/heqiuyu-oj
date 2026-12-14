@@ -30,4 +30,7 @@ export default {
   memoryReviewMerge: (proposalId, data) => axios.post('/api/learning/memory/merge-proposals/' + encodeURIComponent(proposalId) + '/review', data),
   searchCompareUsers: keyword => axios.get('/api/learning/compare/users', { params: { keyword } }),
   learningCompare: users => axios.get('/api/learning/compare', { params: { users: users.join(',') } }),
+  contestUpsolveReview: cid => axios.get('/api/learning/upsolve-review/contest/' + encodeURIComponent(cid), { hojInlineError: true }),
+  vpUpsolveReview: runId => axios.get('/api/learning/upsolve-review/vp/' + encodeURIComponent(runId), { hojInlineError: true }),
+  addUpsolveTodos: data => axios.post('/api/learning/upsolve-review/todos', data, { hojInlineError: true }),
 };

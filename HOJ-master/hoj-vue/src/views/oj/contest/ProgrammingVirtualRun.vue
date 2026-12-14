@@ -31,6 +31,11 @@
           </el-table-column>
         </el-table>
       </el-card>
+      <UpsolveReviewCard
+        v-if="run.state === 'ENDED' || remaining <= 0"
+        source-type="VP"
+        :source-id="run.id"
+      />
       <el-tabs>
         <el-tab-pane label="本轮提交">
           <el-table :data="run.submissions.slice().reverse()" size="small" empty-text="本轮暂无提交">
@@ -60,9 +65,11 @@
 import api from '@/common/api';
 import { JUDGE_STATUS } from '@/common/constants';
 import { responseData, errorMessage } from '@/common/objective';
+import UpsolveReviewCard from '@/components/oj/learning/UpsolveReviewCard.vue';
 
 export default {
   name: 'ProgrammingVirtualRun',
+  components: { UpsolveReviewCard },
   data: () => ({ run: null, error: '', loading: false, synchronizing: false, clock: 0, receivedAt: 0, request: 0 }),
   computed: {
     remaining() { return this.run ? Math.max(0, Math.ceil((this.run.endsAt - this.run.serverNow - this.clock + this.receivedAt) / 1000)) : 0; },

@@ -159,17 +159,23 @@
         </template>
       </vxe-table-column>
     </vxe-table>
+    <UpsolveReviewCard
+      v-if="isAuthenticated && contestEnded && contest.id"
+      source-type="CONTEST"
+      :source-id="contest.id"
+    />
   </div>
 </template>
 
 <script>
 import { mapState, mapGetters } from 'vuex';
-import { JUDGE_STATUS, RULE_TYPE } from '@/common/constants';
+import { JUDGE_STATUS, RULE_TYPE, CONTEST_STATUS } from '@/common/constants';
 import api from '@/common/api';
 import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
+import UpsolveReviewCard from '@/components/oj/learning/UpsolveReviewCard.vue';
 export default {
   name: 'ContestProblemList',
-  components: { ContestUpsolveMarks },
+  components: { ContestUpsolveMarks, UpsolveReviewCard },
   data() {
     return {
       JUDGE_STATUS: {},
@@ -258,9 +264,13 @@ export default {
       'contestRuleType',
       'ContestRealTimePermission',
       'isShowContestSetting',
+      'contestStatus',
       'contestUpsolveOpen',
       'contestUpsolveDeadline'
     ]),
+    contestEnded() {
+      return this.contestStatus === CONTEST_STATUS.ENDED || (this.contest && this.contest.status === CONTEST_STATUS.ENDED);
+    },
   },
   watch:{
     isShowContestSetting(){
