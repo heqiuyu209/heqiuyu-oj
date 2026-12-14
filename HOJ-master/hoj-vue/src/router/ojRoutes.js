@@ -45,7 +45,8 @@ import GroupRank from '@/views/oj/group/children/GroupRank.vue'
 import NotFound from "@/views/404.vue"
 
 const ojRoutes = [
-  { path: '/learning/planner', redirect: '/problem' },
+  { path: '/learning', name: 'LearningWorkbench', component: () => import('@/views/oj/learning/LearningWorkbench'), meta: { title: '学习工作台', requireAuth: true } },
+  { path: '/learning/planner', redirect: '/learning' },
   { path: '/knowledge', name: 'Knowledge', component: () => import('@/views/oj/knowledge/Knowledge'), meta: { title: 'Knowledge', requireAuth: true } },
   { path: '/knowledge/:documentID', name: 'KnowledgeDocument', component: () => import('@/views/oj/knowledge/KnowledgeDocument'), meta: { title: 'Knowledge', requireAuth: true } },
   { path: '/compare', name: 'UserCompare', component: () => import('@/views/oj/learning/UserCompare'), meta: { title: '多人对比' } },

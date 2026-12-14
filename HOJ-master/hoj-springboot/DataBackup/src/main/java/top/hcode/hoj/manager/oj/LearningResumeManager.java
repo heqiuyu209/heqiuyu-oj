@@ -69,6 +69,7 @@ public class LearningResumeManager {
         boolean visible = target.visibility == Visibility.OK && !stale;
         Object targetId = target.kind == StudyResumeTargets.PROBLEM ? Long.valueOf(target.id) : target.id;
         Map<String, Object> targetCard = fields("kind", target.kind, "id", targetId,
+                "displayId", visible ? target.displayId : null,
                 "title", visible ? target.title : null, "available", target.visibility.name());
         Map<String, Object> lastAction = visible && !explicit && current.lastActionRef != null
                 ? fields("ref", current.lastActionRef, "eventAt", current.eventAt) : null;

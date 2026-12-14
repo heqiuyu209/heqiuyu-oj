@@ -21,6 +21,7 @@ export const m = {
   NavBar_Home: 'Home',
   NavBar_Problem: 'Problem',
   NavBar_Training: 'Training',
+  NavBar_Learning: 'Learning',
   NavBar_Contest: 'Contest',
   NavBar_Status: 'Status',
   NavBar_Rank: 'Rank',

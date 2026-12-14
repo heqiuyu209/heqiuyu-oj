@@ -27,6 +27,10 @@
               ><i class="el-icon-s-claim"></i
               >{{ $t('m.NavBar_Training') }}</el-menu-item
             >
+            <el-menu-item index="/learning"
+              ><i class="el-icon-notebook-2"></i
+              >{{ $t('m.NavBar_Learning') }}</el-menu-item
+            >
             <el-menu-item index="/knowledge"><i class="el-icon-reading"></i>{{ $t('m.Knowledge') }}</el-menu-item>
             <el-menu-item index="/contest"
               ><i class="el-icon-trophy"></i
@@ -350,6 +354,20 @@
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Training')
+            }}</mu-list-item-title>
+          </mu-list-item>
+
+          <mu-list-item
+            button
+            to="/learning"
+            @click="opendrawer = !opendrawer"
+            active-class="mobile-menu-active"
+          >
+            <mu-list-item-action>
+              <mu-icon value=":el-icon-notebook-2" size="24"></mu-icon>
+            </mu-list-item-action>
+            <mu-list-item-title>{{
+              $t('m.NavBar_Learning')
             }}</mu-list-item-title>
           </mu-list-item>
 
@@ -696,6 +714,7 @@ export default {
     },
     activeMenuName() {
       if (this.$route.path.split('/')[1] === 'rank') return '/rank/contest';
+      if (['learning', 'compare'].includes(this.$route.path.split('/')[1])) return '/learning';
       if (['objective', 'papers'].includes(this.$route.path.split('/')[1])) return '/problem';
       if (this.$route.path.split('/')[1] == 'submission-detail') {
         return '/status';

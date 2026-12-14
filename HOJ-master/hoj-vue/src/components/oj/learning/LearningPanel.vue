@@ -1,6 +1,6 @@
 <template>
   <div class="learning-panel">
-    <StudyResumeCard />
+    <StudyResumeCard :current-problem="exportProblem" />
     <el-tabs v-model="tab">
       <el-tab-pane v-for="card in cards" :key="card.id" :label="card.title" :name="card.id"
         :class="{ 'learning-action-pane': ['notes', 'todo', 'timer'].includes(card.id) }" lazy>

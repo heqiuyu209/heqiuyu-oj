@@ -29,12 +29,12 @@ public class StudyResumeTargets {
     static final String LATEST_PROBLEM_SUBMISSION = "SELECT j.pid,j.submit_id,j.status,j.submit_time FROM judge j "
             + "WHERE j.uid=? AND j.pid=?" + PRACTICE + LATEST_PRACTICE;
     static final String PROBLEM_CARD =
-            "SELECT requested.id AS public_id,p.id AS saved_id,p.title,CASE "
+            "SELECT requested.id AS public_id,p.id AS saved_id,p.problem_id AS display_id,p.title,CASE "
             + PROBLEM_VISIBILITY + " AS visibility, latest.submit_id,latest.status,latest.submit_time "
             + "FROM (SELECT ? AS id) requested LEFT JOIN problem p ON p.id=requested.id "
             + "LEFT JOIN (" + LATEST_PROBLEM_SUBMISSION + ") latest ON latest.pid=p.id";
     private static final String TASK_CARD =
-            "SELECT COALESCE(t.id,a.task_id) AS public_id,a.id AS saved_id,COALESCE(p.title,t.title) AS title,CASE "
+            "SELECT COALESCE(t.id,a.task_id) AS public_id,a.id AS saved_id,p.problem_id AS display_id,COALESCE(p.title,t.title) AS title,CASE "
             + "WHEN t.id IS NULL OR t.deleted_ms IS NOT NULL THEN 'NOT_FOUND' "
             + "WHEN t.uid<>? OR (t.plan_id IS NOT NULL AND COALESCE(lp.state,'')<>'ACTIVE') THEN 'NO_AUTH' "
             + "WHEN t.problem_id IS NULL THEN 'OK' " + PROBLEM_VISIBILITY
@@ -110,7 +110,7 @@ public class StudyResumeTargets {
         }
         Target first = found.get(0);
         if (found.size() > 1 && first.visibility == Visibility.OK) {
-            return new Target(TASK, 0, publicId, first.visibility, first.title, first.submission);
+            return new Target(TASK, 0, publicId, first.displayId, first.visibility, first.title, first.submission);
         }
         return first;
     }
@@ -119,16 +119,16 @@ public class StudyResumeTargets {
         String id = rs.getString("public_id");
         Visibility visibility = Visibility.valueOf(rs.getString("visibility"));
         if (visibility != Visibility.OK) {
-            return new Target(kind, 0, id, visibility, null, null);
+            return new Target(kind, 0, id, null, visibility, null, null);
         }
         long submitId = rs.getLong("submit_id");
         Submission submission = rs.wasNull() ? null : new Submission(submitId,
                 rs.getObject("status", Integer.class), readTime(rs.getString("submit_time")));
-        return new Target(kind, rs.getLong("saved_id"), id, visibility, rs.getString("title"), submission);
+        return new Target(kind, rs.getLong("saved_id"), id, rs.getString("display_id"), visibility, rs.getString("title"), submission);
     }
 
     private static Target missing(int kind, String id) {
-        return new Target(kind, 0, id, Visibility.NOT_FOUND, null, null);
+        return new Target(kind, 0, id, null, Visibility.NOT_FOUND, null, null);
     }
 
     private static long positiveId(String text) {
@@ -159,6 +159,7 @@ public class StudyResumeTargets {
         final int kind;
         final long storageId;
         final String id;
+        final String displayId;
         final Visibility visibility;
         final String title;
         final Submission submission;

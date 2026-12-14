@@ -1,50 +1,108 @@
 <template>
-  <section v-if="visible" class="study-resume">
-    <div class="head">
-      <span class="label">继续上次自习</span>
-      <span class="title">{{ card.target.title }}</span>
-      <span v-if="liveStatus" class="badge" :class="liveStatus.color">{{ liveStatus.text }}</span>
-    </div>
-    <p v-if="lastActionText" class="meta">{{ lastActionText }}</p>
-    <p v-if="claimCount" class="meta">这段自习有 {{ claimCount }} 条已复核卡点可以直接接回去</p>
-    <p v-if="staleNote" class="meta warn">{{ staleNote }}</p>
-    <div class="actions">
-      <el-button size="mini" :disabled="busy" @click="makeCurrent">把本题设为续学目标</el-button>
-      <el-button size="mini" type="text" :disabled="busy" @click="clear">清除续学</el-button>
-    </div>
+  <section v-if="showCard" class="study-resume" :class="{ 'is-standalone': standalone }">
+    <template v-if="savedVisible">
+      <div class="head">
+        <span class="label">{{ isCurrentTarget ? '当前续学目标' : '继续上次自习' }}</span>
+        <router-link v-if="!isCurrentTarget && targetRoute" :to="targetRoute" class="title title-link">
+          {{ card.target.displayId ? '#' + card.target.displayId + ' ' : '' }}{{ card.target.title }}
+        </router-link>
+        <span v-else class="title">
+          {{ card.target.displayId ? '#' + card.target.displayId + ' ' : '' }}{{ card.target.title }}
+        </span>
+        <span v-if="liveStatus" class="badge" :class="liveStatus.color">{{ liveStatus.text }}</span>
+      </div>
+      <p v-if="lastActionText" class="meta">{{ lastActionText }}</p>
+      <p v-if="claimCount" class="meta">这段自习有 {{ claimCount }} 条已复核卡点可以直接接回去</p>
+      <div class="actions">
+        <router-link v-if="!isCurrentTarget && targetRoute" :to="targetRoute" class="el-button el-button--primary el-button--mini resume-jump-btn">
+          继续该题
+        </router-link>
+        <el-button v-if="currentPid && !isCurrentTarget" size="mini" :disabled="busy" @click="makeCurrent">改为续学本题</el-button>
+        <el-button size="mini" type="text" :disabled="busy" @click="clear">清除续学</el-button>
+      </div>
+    </template>
+    <template v-else-if="staleVisible">
+      <div class="head">
+        <span class="label">续学提醒</span>
+      </div>
+      <p class="meta warn">原来的续学目标已经不可见，你可以重新指定一道题继续自习。</p>
+      <div class="actions">
+        <el-button v-if="currentPid" size="mini" type="primary" :disabled="busy" @click="makeCurrent">把本题设为续学目标</el-button>
+        <el-button size="mini" type="text" :disabled="busy" @click="clear">清除续学</el-button>
+      </div>
+    </template>
+    <template v-else-if="currentPid">
+      <div class="head compact-head">
+        <span class="label">还没有设置续学目标</span>
+        <el-button size="mini" :disabled="busy" @click="makeCurrent">把本题设为续学目标</el-button>
+      </div>
+    </template>
+    <template v-else-if="standalone">
+      <div class="head">
+        <span class="label">继续上次自习</span>
+      </div>
+      <p class="meta">在任意公开题目页点击「把本题设为续学目标」，下次登录可在这里一键接回进度。</p>
+      <div class="actions">
+        <router-link to="/problem" class="el-button el-button--primary el-button--mini resume-jump-btn">去题库选题</router-link>
+      </div>
+    </template>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
   </section>
 </template>
 
 <script>
-/**
- * 续学接续卡片。
- *
- * 只读取 study_resume 的当前快照，不做任何隐式写入：只有用户点“设为续学目标”或“清除续学”
- * 才发写请求，且写入必须带 resumeEpoch，由后端做 CAS，避免乱序回包把状态写脏。
- * 未登录、不在题目页、后端返回降级（无快照 / 目标不可见）时整卡不渲染，不打扰用户。
- */
 import api from '@/common/api';
 import { responseData, errorMessage } from '@/common/objective';
 import { JUDGE_STATUS } from '@/common/constants';
 
 const PROBLEM_KIND = 1;
-const PROBLEM_ID = /^[1-9][0-9]{0,17}$/;
 
 export default {
-  data: () => ({ card: null, busy: false, error: '' }),
+  name: 'StudyResumeCard',
+  props: {
+    currentProblem: { type: Object, default: null },
+    standalone: { type: Boolean, default: false },
+  },
+  data: () => ({ card: null, loaded: false, busy: false, error: '' }),
   computed: {
-    targetId() {
-      const params = this.$route.params || {};
-      const value = String(params.problemID || '');
-      return PROBLEM_ID.test(value) ? value : null;
-    },
     signedIn() {
       return !!this.$store.getters.isAuthenticated;
     },
-    visible() {
+    uid() {
+      return this.$store.getters.userInfo && this.$store.getters.userInfo.uid || '';
+    },
+    currentPid() {
+      const p = this.currentProblem;
+      if (!p || !p.id || Number(p.id) <= 0) return null;
+      if (p.auth !== 1 || p.gid != null || p.isGroup) return null;
+      const params = this.$route.params || {};
+      const query = this.$route.query || {};
+      if (params.contestID || params.groupID || query.vp) return null;
+      return Number(p.id);
+    },
+    savedVisible() {
       const target = this.card && this.card.target;
       return !!target && target.available === 'OK' && !!target.title;
+    },
+    staleVisible() {
+      return !this.savedVisible && !!(this.card && this.card.degraded === 'STALE_TARGET');
+    },
+    isCurrentTarget() {
+      if (!this.savedVisible || !this.currentPid) return false;
+      const target = this.card.target;
+      return target.kind === PROBLEM_KIND && Number(target.id) === this.currentPid;
+    },
+    targetRoute() {
+      if (!this.savedVisible) return null;
+      const target = this.card.target;
+      if (target.displayId) {
+        return { name: 'ProblemDetails', params: { problemID: String(target.displayId) } };
+      }
+      return this.standalone ? null : { name: 'LearningWorkbench' };
+    },
+    showCard() {
+      if (!this.signedIn || !this.loaded) return false;
+      return this.savedVisible || this.staleVisible || !!this.currentPid || this.standalone;
     },
     liveStatus() {
       const live = this.card && this.card.liveStatus;
@@ -55,34 +113,41 @@ export default {
     lastActionText() {
       const last = this.card && this.card.lastAction;
       if (!last || !last.eventAt) return '';
-      return '最后一项操作发生在 ' + last.eventAt;
+      return '最后一项操作发生在 ' + String(last.eventAt).replace('T', ' ');
     },
     claimCount() {
       const claims = this.card && this.card.claims;
       return Array.isArray(claims) ? claims.length : 0;
     },
-    staleNote() {
-      return this.card && this.card.degraded === 'STALE_TARGET' ? '原来的续学目标已经不可见，进度仍保留着' : '';
-    },
   },
   watch: {
-    targetId() {
+    uid() {
       this.load();
     },
   },
   mounted() {
     this.load();
+    this.$root.$on('hoj:practice-submitted', this.onPracticeSubmitted);
+    this.$root.$on('hoj:study-resume-changed', this.load);
+  },
+  beforeDestroy() {
+    this.$root.$off('hoj:practice-submitted', this.onPracticeSubmitted);
+    this.$root.$off('hoj:study-resume-changed', this.load);
   },
   methods: {
     async load() {
-      this.card = null;
       this.error = '';
-      if (!this.signedIn || !this.targetId) return;
-      try {
-        this.card = responseData(await api.studyResume({ targetKind: PROBLEM_KIND, targetId: this.targetId }));
-      } catch (e) {
-        // 无权限、无快照或后端未开放都属于正常情况，静默不显示。
+      if (!this.signedIn) {
         this.card = null;
+        this.loaded = false;
+        return;
+      }
+      try {
+        this.card = responseData(await api.studyResume({}));
+      } catch (e) {
+        this.card = null;
+      } finally {
+        this.loaded = true;
       }
     },
     async epoch() {
@@ -91,12 +156,18 @@ export default {
       return state.resumeEpoch;
     },
     async makeCurrent() {
+      if (!this.currentPid) return;
       this.busy = true;
       this.error = '';
       try {
         const resumeEpoch = await this.epoch();
-        await api.studyResumeSwitchTarget({ resumeEpoch, targetKind: PROBLEM_KIND, targetId: this.targetId });
+        await api.studyResumeSwitchTarget({
+          resumeEpoch,
+          targetKind: PROBLEM_KIND,
+          targetId: String(this.currentPid),
+        });
         await this.load();
+        this.$root.$emit('hoj:study-resume-changed');
       } catch (e) {
         this.error = errorMessage(e);
       } finally {
@@ -110,10 +181,25 @@ export default {
         const resumeEpoch = await this.epoch();
         await api.studyResumeClearTarget(resumeEpoch);
         await this.load();
+        this.$root.$emit('hoj:study-resume-changed');
       } catch (e) {
         this.error = errorMessage(e);
       } finally {
         this.busy = false;
+      }
+    },
+    async onPracticeSubmitted(payload) {
+      if (!payload || !payload.submitId || !this.isCurrentTarget || Number(payload.pid) !== this.currentPid) {
+        return;
+      }
+      try {
+        const resumeEpoch = await this.epoch();
+        await api.studyResumeRecordAction({
+          resumeEpoch,
+          lastActionRef: 'submit:' + payload.submitId,
+        });
+        await this.load();
+      } catch (_) {
       }
     },
   },
@@ -130,9 +216,17 @@ export default {
   background: #fafcff;
   box-sizing: border-box;
 }
+.study-resume.is-standalone {
+  margin: 0;
+  padding: 16px 18px;
+  border-radius: 8px;
+}
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.compact-head { align-items: center; justify-content: space-between; }
 .label { font-size: 12px; color: #909399; }
-.title { font-weight: 600; word-break: break-all; }
+.title { font-weight: 600; word-break: break-all; color: #303133; }
+.title-link { color: #2d8cf0; text-decoration: none; }
+.title-link:hover { text-decoration: underline; }
 .badge { font-size: 12px; font-variant-numeric: tabular-nums; }
 .badge.gray { color: #909399; }
 .badge.red { color: #f56c6c; }
@@ -141,6 +235,7 @@ export default {
 .badge.purple { color: #676fc1; }
 .meta { margin: 6px 0 0; font-size: 12px; color: #606266; }
 .meta.warn { color: #e6a23c; }
-.actions { margin-top: 8px; display: flex; align-items: center; gap: 6px; }
+.actions { margin-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.resume-jump-btn { text-decoration: none; }
 .error { margin: 6px 0 0; font-size: 12px; color: #f56c6c; }
 </style>
