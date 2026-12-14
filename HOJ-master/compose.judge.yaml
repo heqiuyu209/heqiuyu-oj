@@ -1,0 +1,49 @@
+# Standalone private judge host. Use judge.env, never app.env.
+services:
+  hoj-judgeserver:
+    image: hoj-judgeserver:local
+    build:
+      context: .
+      dockerfile: hoj-deploy/judgeserver.Dockerfile
+    restart: unless-stopped
+    privileged: true
+    shm_size: 512mb
+    ports:
+      - "${HOJ_JUDGE_IP:?Set private judge IP}:8088:8088"
+    environment:
+      TZ: Asia/Shanghai
+      NACOS_URL: ${HOJ_APP_IP:?Set private application IP}:8848
+      NACOS_USERNAME: hoj_service
+      NACOS_PASSWORD: ${HOJ_NACOS_PASSWORD:?Generate judge.env}
+      JUDGE_SERVER_IP: ${HOJ_JUDGE_IP:?Set private judge IP}
+      JUDGE_SERVER_PORT: "8088"
+      JUDGE_SERVER_NAME: private-judge-1
+      MAX_TASK_NUM: "${HOJ_JUDGE_TASKS:-2}"
+      PARALLEL_TASK: "${HOJ_JUDGE_TASKS:-2}"
+      REMOTE_JUDGE_OPEN: "false"
+      HOJ_PERSONAL_REMOTE_ENABLED: "false"
+      SPRING_REDIS_HOST: ${HOJ_APP_IP:?Set private application IP}
+      SPRING_REDIS_PORT: "6379"
+      SPRING_REDIS_PASSWORD: ${HOJ_REDIS_PASSWORD:?Generate judge.env}
+      JAVA_OPTS: "-Xms128m -Xmx512m"
+    volumes:
+      - type: bind
+        source: ${HOJ_CASES_DIR:?Mount shared test cases on both hosts}
+        target: /judge/test_case
+        bind:
+          create_host_path: false
+      - judge-run:/judge/run
+      - judge-spj:/judge/spj
+      - judge-interactive:/judge/interactive
+      - judge-logs:/judge/log
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/version > /dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+volumes:
+  judge-run:
+  judge-spj:
+  judge-interactive:
+  judge-logs:

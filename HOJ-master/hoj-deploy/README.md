@@ -234,44 +234,55 @@ npm run test:dev -- --hmr
 
 ## 云服务器部署方案
 
-比赛版和学习版共用 HOJ 代码、发布镜像和数据库迁移。运行 `docker compose -f compose.yaml config --services` 已确认基础配置包含下表的六个服务。生产覆盖文件和站点功能开关待实现，正式上线前需要在空云主机上验证整栈。
+### 新站部署
 
-| 模式 | 服务 | 模型权重 |
-| --- | --- | --- |
-| 比赛版（普通 OJ） | 前端、后端、JudgeServer、MySQL、Redis、Nacos | 无 |
-| 学习版 | 基础服务加 RAG 和 Ollama | BGE-M3 和 `qwen2.5:1.5b`。讲义重排、视频转写按需开启 |
+业务机运行前端、后端、规划 Worker、MySQL、Redis 和 Nacos。判题机运行独立的特权 JudgeServer。以下命令从包含 `compose.yaml` 的目录执行，使用支持 `!override` 的 Docker Compose。示例私网地址分别为 `10.5.0.2` 和 `10.5.0.3`。
 
-### 公共云端配置
-
-1. 在 Linux 云服务器安装 Docker Engine 和 Compose，使用带版本号的前端、后端和判题镜像。计划新增 `compose.cloud.yaml`，统一配置发布镜像、持久卷、凭据和常驻服务的重启策略。数据库按发布版本初始化或执行对应的增量迁移，再确认 Nacos 应用配置及判题机注册。 [数据库初始化与升级](../sqlAndsetting/README.md) [Compose 生产配置](https://docs.docker.com/compose/how-tos/production/)
-2. 域名解析到入口反代，由 80 和 443 提供网站入口及 HTTPS。后端、MySQL、Redis、Nacos 和模型服务通过内部网络访问。云上凭据由部署环境注入，初始化时替换开发配置中的默认凭据。
-3. 当前基础 Compose 的 JudgeServer 使用 `privileged: true`。正式对公网办赛时，建议部署独立判题主机，通过私网接入，再检查注册地址、测试数据同步以及实际判题结果。 [基础 Compose](../compose.yaml) [Docker 特权容器说明](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
-
-### 比赛版
-
-仅加载基础 Compose 和公共云端覆盖文件。计划由 `.env.contest` 经覆盖文件向后端传入 `HOJ_AI_ENABLED=false` 和 `HOJ_KNOWLEDGE_ENABLED=false`。后端按开关拒绝 AI 与知识库接口并停用相关后台任务，前端据此隐藏入口。当前基础 Compose 可省去模型容器，应用入口和接口仍需上述开关控制。
-
-验收时用普通选手账号走一遍登录、报名、提交、判题和榜单，验证样例 AC、WA、TLE，并检查助教和知识库入口及直接请求对应 API 时的返回。
-
-### 学习版
-
-在公共配置上继续加载现有 [RAG 覆盖文件](../compose.rag.yaml) 和计划新增的 `compose.cloud-ai.yaml`，启用助教及知识库。
-
-- 用 `HOJ_RAG_MODEL_DIR` 指定云主机上的 BGE-M3 完整目录，模型只读挂载到 RAG 容器。迁移已索引的讲义时，同步迁移 HOJ 文档记录、原件和 RAG 的 `/data`，以便保留匹配的文档版本与索引。
-- 在学习版的 Compose 网络里增设 `hoj-ollama`，为容器内的 `/root/.ollama` 挂载持久卷。拉取并预热 `qwen2.5:1.5b`，设置后端环境变量 `HOJ_AI_INTENT_URL=http://hoj-ollama:11434` 和 `HOJ_AI_INTENT_MODEL=qwen2.5:1.5b`。Ollama 端口留在容器网络，生成回答时沿用用户配置的 API。 [Ollama Docker 部署](https://docs.ollama.com/docker)
-- 需要复现本机的重排和上下文投影时，按顺序加入 [重排配置](../compose.rag-rerank.yaml) 和 [上下文配置](../compose.rag-context.yaml)，挂载固定版本的 MiniLM 目录和 ONNX 文件。开放视频转写时另加 [视频配置](../compose.video.yaml) 和 Whisper 权重。上线前用一条代码诊断和一条能命中讲义的问题验证完整链路。
-
-待云端覆盖文件和功能开关补齐后，从包含 `compose.yaml` 的应用目录启动。下例用于独立部署两个站点。
+1. 两台 Linux 主机挂载同一个可读写的测试数据目录，确认目录和权限，建议将 `HOJ_CASES_DIR` 指向独立数据盘挂载点下的子目录（如 `/mnt/data/hoj-cases`），避免直接使用包含 `lost+found` 的文件系统根目录。ZIP 导入的题目需要原始测试文件。限制业务机的 3306、6379、8848 端口仅对判题机开放，判题机的 8088 仅对业务机开放。业务机用 HTTPS 反向代理转发到本机 `127.0.0.1:8080`，对流式聊天路径关闭代理缓冲。
+2. 在业务机用 Python 3.9+ 和 bcrypt 生成一次凭据。目标目录须位于仓库外且尚未创建。将 `judge.env` 安全复制到判题机的 `/etc/hoj/judge.env`。保管整套配置和 `initial-admin`，首次登录站点 root 账号后更换密码。MySQL 的业务用户和注册中心用户分别只授权到各自库。
+3. 两台主机使用同一版本代码。先启动业务机，确认后端已向 Nacos 发布配置，再启动判题机。云端覆盖默认关闭个人远程代提交，业务机不启动特权容器。
 
 ```bash
-# 比赛版
-docker compose -p hoj-contest --env-file .env.contest \
-  -f compose.yaml -f compose.cloud.yaml up -d
+# 业务机
+python3 hoj-deploy/cloud-init.py /etc/hoj --app-ip 10.5.0.2 --judge-ip 10.5.0.3 --cases /srv/hoj-cases
+docker compose -p hoj-site --env-file /etc/hoj/app.env -f compose.yaml -f compose.cloud.yaml config --quiet
+docker compose -p hoj-site --env-file /etc/hoj/app.env -f compose.yaml -f compose.cloud.yaml up -d --build
 
-# 学习版
-docker compose -p hoj-learning --env-file .env.learning \
-  -f compose.yaml -f compose.cloud.yaml -f compose.rag.yaml \
-  -f compose.cloud-ai.yaml up -d
+# 判题机
+docker compose -p hoj-judge --env-file /etc/hoj/judge.env -f compose.judge.yaml up -d --build
 ```
 
-两套站点同时运行时，各自使用项目名、域名和入口端口。同一站临时切为比赛版时，沿用原项目名和数据卷。先切换应用开关并验证接口关闭，再停止 RAG 和 Ollama。
+以上凭据初始化只在 MySQL 空卷首次启动执行。旧站升级先备份并按[增量迁移说明](../sqlAndsetting/README.md)补表。切换已有数据库的账号和口令时，先核对数据库授权和 Nacos 用户，再使用与它们匹配的环境文件。新生成的口令只适用于对应的新库。
+
+### 停机备份与恢复
+
+先暂停出题和提交，等判题队列清空，再停止判题机、业务机及使用共享目录的其他进程。备份机和恢复机预先准备相同版本的 MySQL 8.0 镜像。下列示例在业务机执行。
+
+```bash
+python3 hoj-deploy/volume-backup.py backup hoj-site /secure/hoj-snapshot
+python3 hoj-deploy/volume-backup.py verify hoj-site /secure/hoj-snapshot
+```
+
+工具按 Compose 项目标签读取 MySQL、Redis、文件、测试数据、AI 密钥和远程凭据卷，自动纳入已配置的 RAG 索引、服务身份与视频原件卷。它会比对文件、所有者与权限，写入 SHA-256 清单。备份包含私有数据和密钥，应保存在加密存储中。另行保管 `/etc/hoj`、镜像版本、模型文件和反代配置。判题机的运行目录、日志和编译缓存可重新生成。
+
+在隔离的恢复环境还原配套凭据和配置，准备**单独的空测试数据挂载**，用相同覆盖文件创建空卷。恢复程序检查所有目标卷为空且项目已停止，校验完整备份后才写入。若恢复中断，保留失败现场并用另一组空卷重试。
+
+```bash
+docker compose -p hoj-restore --env-file /etc/hoj/app.env -f compose.yaml -f compose.cloud.yaml create
+python3 hoj-deploy/volume-backup.py restore hoj-restore /secure/hoj-snapshot
+python3 hoj-deploy/volume-backup.py verify hoj-restore /secure/hoj-snapshot
+```
+
+启动恢复站后核对旧账号、上传文件、旧题重判、已保存的模型设置，以及启用的讲义和视频。记录从停止写入到恢复服务所需的时间。
+
+### 学习与比赛验收
+
+学习站按需追加 [RAG 配置](../compose.rag.yaml)，在环境文件中设置 `HOJ_RAG_SOURCE_DIR` 和 `HOJ_RAG_MODEL_DIR`。可选的重排、上下文和视频分别见 [重排](../compose.rag-rerank.yaml)、[上下文](../compose.rag-context.yaml)、[视频](../compose.video.yaml)。有站内意图模型时配置 `HOJ_AI_INTENT_URL`，未配置或意图并发已满时使用本地规则。全站样例试跑并发 `HOJ_AI_SAMPLE_CONCURRENT` 默认 1，设为 0 可暂停试跑。模型回答并发 `HOJ_AI_TUTORING_CONCURRENT` 默认 12。根据目标机混合负载测试调整。
+
+正式比赛可用现有全站比赛模式 `ai_site_policy.contest_mode`。同时检查普通选手和虚拟参赛账号的助教、试跑、知识库请求及开赛前已打开的流式对话，赛后复核恢复情况。上线前用普通账号完成登录、报名、已知 AC、WA、TLE、查榜、人工改判和取消操作。集中提交时同时发起查榜、检索和试跑，记录正式判题等待时间、模型及检索限流率和错误率。
+
+### 2026-12-12 本机隔离验证
+
+基于 `abe9596` 的本轮工作区通过 Java 8 后端和判题镜像构建、Vue 生产构建及 163 项定向测试，含 MySQL 改判与取消事务、Redis 试跑并发、流式输出期间开赛和知识库引用校验。独立 Docker 网络使用临时新库和生成的账号，后端、Worker、MySQL、Redis、Nacos 启动，JudgeServer 注册成功。普通账号提交三份 C++ 程序分别得到 AC、WA、TLE。管理员将 WA 改为 AC 后重试同一操作，核对到一份回执。
+
+另一次演练把六个基础卷恢复到独立空卷，比对通过，恢复后的 MySQL 成功读取原账号密码摘要和测试记录。文件和密钥卷使用合成数据。两台云主机之间的私网和共享目录、恢复后真实密钥解密、正式比赛榜单、目标机混合负载及真实课堂讲义召回率仍待验收。

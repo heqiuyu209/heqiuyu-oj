@@ -1,0 +1,74 @@
+# Application host. The judge runs on a separate private host.
+x-db: &app-db
+  MYSQL_USERNAME: hoj_app
+  MYSQL_ROOT_PASSWORD: ${HOJ_APP_PASSWORD:?Generate app.env}
+  REDIS_PASSWORD: ${HOJ_REDIS_PASSWORD:?Generate app.env}
+
+services:
+  hoj-frontend:
+    restart: unless-stopped
+  hoj-backend:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      <<: *app-db
+      MYSQL_PUBLIC_HOST: ${HOJ_APP_IP:?Set private application IP}
+      NACOS_USERNAME: hoj_service
+      NACOS_PASSWORD: ${HOJ_NACOS_PASSWORD:?Generate app.env}
+      JWT_TOKEN_SECRET: ${HOJ_JWT_SECRET:?Generate app.env}
+      JUDGE_TOKEN: ${HOJ_JUDGE_TOKEN:?Generate app.env}
+      HOJ_PERSONAL_REMOTE_ENABLED: "false"
+      HOJ_AI_SAMPLE_CONCURRENT: ${HOJ_AI_SAMPLE_CONCURRENT:-1}
+      HOJ_AI_INTENT_CONCURRENT: ${HOJ_AI_INTENT_CONCURRENT:-2}
+      HOJ_AI_TUTORING_CONCURRENT: ${HOJ_AI_TUTORING_CONCURRENT:-12}
+      HOJ_AI_INTENT_URL: ${HOJ_AI_INTENT_URL:-}
+  hoj-planning-worker:
+    restart: unless-stopped
+    environment:
+      <<: *app-db
+  hoj-mysql:
+    restart: unless-stopped
+    ports: !override
+      - "${HOJ_APP_IP:?Set private application IP}:3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${HOJ_DB_ROOT:?Generate app.env}
+      MYSQL_ROOT_HOST: "127.0.0.1"
+    volumes:
+      - type: bind
+        source: ${HOJ_BOOTSTRAP_SQL:?Generate app.env}
+        target: /docker-entrypoint-initdb.d/99-cloud.sql
+        read_only: true
+        bind:
+          create_host_path: false
+  hoj-redis:
+    restart: unless-stopped
+    ports:
+      - "${HOJ_APP_IP:?Set private application IP}:6379:6379"
+    environment:
+      REDISCLI_AUTH: ${HOJ_REDIS_PASSWORD:?Generate app.env}
+    command: ["redis-server", "--requirepass", "${HOJ_REDIS_PASSWORD:?Generate app.env}", "--appendonly", "yes"]
+  hoj-nacos:
+    restart: unless-stopped
+    ports: !override
+      - "${HOJ_APP_IP:?Set private application IP}:8848:8848"
+    environment:
+      MYSQL_SERVICE_USER: hoj_registry
+      MYSQL_SERVICE_PASSWORD: ${HOJ_REGISTRY_PASSWORD:?Generate app.env}
+      NACOS_AUTH_TOKEN: ${HOJ_NACOS_TOKEN:?Generate app.env}
+      NACOS_AUTH_USER_AGENT_AUTH_WHITE_ENABLE: "false"
+      NACOS_AUTH_IDENTITY_KEY: hoj-identity
+      NACOS_AUTH_IDENTITY_VALUE: ${HOJ_NACOS_IDENTITY:?Generate app.env}
+  hoj-judgeserver:
+    profiles: [disabled-on-app-host]
+    privileged: false
+    entrypoint: ["/bin/false"]
+    environment: !reset {}
+    volumes: !reset []
+
+volumes:
+  hoj-local-testcases:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HOJ_CASES_DIR:?Mount shared test cases on both hosts}
