@@ -210,32 +210,33 @@ export default {
 .study-resume {
   margin: 0 0 10px;
   padding: 10px 12px;
-  border: 1px solid #ebeef5;
-  border-left: 3px solid #409eff;
-  border-radius: 4px;
-  background: #fafcff;
+  border: 1px solid var(--line, #d8e5eb);
+  border-left: 3px solid var(--accent, #217c9e);
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
   box-sizing: border-box;
 }
 .study-resume.is-standalone {
   margin: 0;
   padding: 16px 18px;
-  border-radius: 8px;
+  border-radius: 14px;
+  background: var(--surface, #ffffff);
 }
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .compact-head { align-items: center; justify-content: space-between; }
-.label { font-size: 12px; color: #909399; }
-.title { font-weight: 600; word-break: break-all; color: #303133; }
-.title-link { color: #2d8cf0; text-decoration: none; }
+.label { font-size: 12px; color: var(--muted, #657c88); }
+.title { font-weight: 600; word-break: break-all; color: var(--text, #233e4c); }
+.title-link { color: var(--accent, #217c9e); text-decoration: none; }
 .title-link:hover { text-decoration: underline; }
 .badge { font-size: 12px; font-variant-numeric: tabular-nums; }
-.badge.gray { color: #909399; }
-.badge.red { color: #f56c6c; }
-.badge.yellow { color: #e6a23c; }
-.badge.green { color: #67c23a; }
+.badge.gray { color: var(--muted, #657c88); }
+.badge.red { color: #d15b58; }
+.badge.yellow { color: #c78b2a; }
+.badge.green { color: #2b8a5b; }
 .badge.purple { color: #676fc1; }
-.meta { margin: 6px 0 0; font-size: 12px; color: #606266; }
-.meta.warn { color: #e6a23c; }
+.meta { margin: 6px 0 0; font-size: 12px; color: var(--muted, #657c88); }
+.meta.warn { color: #c78b2a; }
 .actions { margin-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .resume-jump-btn { text-decoration: none; }
-.error { margin: 6px 0 0; font-size: 12px; color: #f56c6c; }
+.error { margin: 6px 0 0; font-size: 12px; color: #d15b58; }
 </style>

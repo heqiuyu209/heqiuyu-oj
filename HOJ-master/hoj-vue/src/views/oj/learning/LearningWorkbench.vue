@@ -9,9 +9,6 @@
         <router-link to="/compare" class="workbench-link">
           <i class="el-icon-s-data" aria-hidden="true" /> 多人训练对比
         </router-link>
-        <router-link to="/knowledge" class="workbench-link">
-          <i class="el-icon-reading" aria-hidden="true" /> 知识库学习路线
-        </router-link>
         <router-link :to="{ path: '/objective', query: { listTab: 'history' } }" class="workbench-link">
           <i class="el-icon-circle-check" aria-hidden="true" /> 客观题错题复习
         </router-link>
@@ -42,17 +39,19 @@
       </el-card>
     </div>
 
-    <div v-if="uid" class="workbench-section">
-      <AbilityProfile :uid="uid" />
-    </div>
-
-    <div v-if="uid" class="workbench-section">
-      <LearningRecommendations :uid="uid" />
-    </div>
-
-    <div v-if="uid" class="workbench-section">
-      <LearningProblemHistory :uid="uid" />
-    </div>
+    <el-card v-if="uid" shadow="never" class="workbench-card workbench-tabs-card">
+      <el-tabs v-model="activeInsightTab" class="workbench-tabs">
+        <el-tab-pane label="薄弱点推荐" name="recommendations" lazy>
+          <LearningRecommendations :uid="uid" />
+        </el-tab-pane>
+        <el-tab-pane label="能力画像" name="ability" lazy>
+          <AbilityProfile :uid="uid" />
+        </el-tab-pane>
+        <el-tab-pane label="题目依据" name="history" lazy>
+          <LearningProblemHistory :uid="uid" />
+        </el-tab-pane>
+      </el-tabs>
+    </el-card>
   </section>
 </template>
 
@@ -74,6 +73,11 @@ export default {
     AbilityProfile,
     LearningRecommendations,
     LearningProblemHistory,
+  },
+  data() {
+    return {
+      activeInsightTab: 'recommendations',
+    };
   },
   computed: {
     uid() {
@@ -151,7 +155,7 @@ export default {
   min-width: 0;
 }
 .workbench-card {
-  border-radius: 8px;
+  border-radius: 14px;
 }
 .workbench-card-head {
   font-weight: 600;
@@ -160,7 +164,7 @@ export default {
   align-items: center;
   gap: 6px;
 }
-.workbench-section {
+.workbench-tabs-card {
   margin-top: 18px;
 }
 @media (max-width: 960px) {

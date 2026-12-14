@@ -6,8 +6,7 @@
         <p>对比 2–4 位同学的提交热力图、知识点能力、比赛 Rating 曲线与互补题目，并支持 AI 对比分析。</p>
       </div>
       <div class="compare-nav-links">
-        <router-link to="/rank/contest">比赛 Rating 榜</router-link>
-        <router-link to="/problem">前往题库</router-link>
+        <router-link to="/learning">返回学习工作台</router-link>
       </div>
     </header>
 
@@ -87,50 +86,10 @@
 
     <div v-if="loading" v-loading="true" class="compare-loading">正在加载对比数据…</div>
 
-    <template v-else-if="users.length">
-      <!-- 1. 热力图与活跃度 -->
-      <section class="compare-section">
-        <div class="section-head">
-          <h2>近一年训练热力图与节奏</h2>
-          <span class="muted-hint">统计近 30 天 / 90 天 / 365 天活跃情况及连续打卡</span>
-        </div>
-        <div class="heatmap-grid">
-          <el-card v-for="(u, idx) in users" :key="u.uid" shadow="never" class="heatmap-card">
-            <div class="heatmap-user-head">
-              <div class="user-ident">
-                <span class="series-dot" :style="{ background: seriesColor(idx) }"></span>
-                <router-link :to="{ name: 'UserHome', query: { uid: u.uid } }" class="user-link">{{ u.username }}</router-link>
-                <small v-if="u.nickname" class="muted-hint">{{ u.nickname }}</small>
-              </div>
-              <span class="solved-pill">公开 AC {{ u.publicSolvedCount }} 题</span>
-            </div>
-            <div class="heat-metrics">
-              <div><strong>{{ u.heatmap.activeDays30 }}</strong><span>近30天活跃</span></div>
-              <div><strong>{{ u.heatmap.activeDays365 }}</strong><span>近一年活跃</span></div>
-              <div><strong>{{ u.heatmap.currentStreak }}</strong><span>当前连胜</span></div>
-              <div><strong>{{ u.heatmap.longestStreak }}</strong><span>最长连胜</span></div>
-              <div><strong>{{ u.heatmap.submissions30 }}</strong><span>近30天提交</span></div>
-            </div>
-            <div class="heatmap-wrap">
-              <calendar-heatmap
-                :values="u.heatmap.dataList || []"
-                :end-date="u.heatmap.endDate"
-                :tooltip-unit="$t('m.Calendar_Tooltip_Uint')"
-                :locale="calendarHeatLocale"
-                :range-color="['rgb(218, 226, 239)', '#9be9a8', '#40c463', '#30a14e', '#216e39']"
-              />
-            </div>
-          </el-card>
-        </div>
-      </section>
-
-      <!-- 2. 知识点能力雷达 & 对比表 -->
-      <section class="compare-section">
-        <div class="section-head">
-          <h2>知识点能力雷达与明细</h2>
-          <span class="muted-hint">{{ metric === 'difficulty' ? '展示各知识方向已通过难度 P75（不同平台难度不混算）' : '展示各知识方向已通过不同题目数' }}</span>
-        </div>
-        <el-card shadow="never">
+    <el-card v-else-if="users.length" shadow="never" class="compare-tabs-card">
+      <el-tabs v-model="activeCompareTab">
+        <el-tab-pane label="能力雷达与明细" name="radar">
+          <p class="muted-hint tab-hint">{{ metric === 'difficulty' ? '展示各知识方向已通过难度 P75（不同平台难度不混算）' : '展示各知识方向已通过不同题目数' }}</p>
           <div v-if="!axesList.length" class="empty-block">暂无知识点分类数据。</div>
           <div v-else class="radar-layout">
             <figure class="radar-figure">
@@ -206,16 +165,42 @@
               </table>
             </div>
           </div>
-        </el-card>
-      </section>
+        </el-tab-pane>
 
-      <!-- 3. 站内比赛 Rating 曲线叠加 -->
-      <section class="compare-section">
-        <div class="section-head">
-          <h2>站内比赛 Rating 走势</h2>
-          <span class="muted-hint">仅展示站内正式计分赛记录</span>
-        </div>
-        <el-card shadow="never">
+        <el-tab-pane label="训练热力图" name="heatmap">
+          <p class="muted-hint tab-hint">统计近 30 天 / 90 天 / 365 天活跃情况及连续打卡</p>
+          <div class="heatmap-grid">
+            <el-card v-for="(u, idx) in users" :key="u.uid" shadow="never" class="heatmap-card">
+              <div class="heatmap-user-head">
+                <div class="user-ident">
+                  <span class="series-dot" :style="{ background: seriesColor(idx) }"></span>
+                  <router-link :to="{ name: 'UserHome', query: { uid: u.uid } }" class="user-link">{{ u.username }}</router-link>
+                  <small v-if="u.nickname" class="muted-hint">{{ u.nickname }}</small>
+                </div>
+                <span class="solved-pill">公开 AC {{ u.publicSolvedCount }} 题</span>
+              </div>
+              <div class="heat-metrics">
+                <div><strong>{{ u.heatmap.activeDays30 }}</strong><span>近30天活跃</span></div>
+                <div><strong>{{ u.heatmap.activeDays365 }}</strong><span>近一年活跃</span></div>
+                <div><strong>{{ u.heatmap.currentStreak }}</strong><span>当前连胜</span></div>
+                <div><strong>{{ u.heatmap.longestStreak }}</strong><span>最长连胜</span></div>
+                <div><strong>{{ u.heatmap.submissions30 }}</strong><span>近30天提交</span></div>
+              </div>
+              <div class="heatmap-wrap">
+                <calendar-heatmap
+                  :values="u.heatmap.dataList || []"
+                  :end-date="u.heatmap.endDate"
+                  :tooltip-unit="$t('m.Calendar_Tooltip_Uint')"
+                  :locale="calendarHeatLocale"
+                  :range-color="heatmapRangeColor"
+                />
+              </div>
+            </el-card>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="Rating 走势" name="rating">
+          <p class="muted-hint tab-hint">仅展示站内正式计分赛记录</p>
           <div class="rating-cards">
             <div v-for="(u, idx) in users" :key="u.uid" class="rating-mini-card">
               <div class="user-ident">
@@ -251,16 +236,10 @@
             <text x="48" y="232" class="chart-axis-text">{{ ratingChart.minDateLabel }}</text>
             <text x="736" y="232" text-anchor="end" class="chart-axis-text">{{ ratingChart.maxDateLabel }}</text>
           </svg>
-        </el-card>
-      </section>
+        </el-tab-pane>
 
-      <!-- 4. 互补差异题单 -->
-      <section v-if="users.length >= 2" class="compare-section">
-        <div class="section-head">
-          <h2>互补差异题单（共同通过 {{ commonSolvedCount }} 题）</h2>
-          <span class="muted-hint">列出其他对比成员已 AC、当前成员尚未 AC 的公开题目，方便互补补题</span>
-        </div>
-        <el-card shadow="never">
+        <el-tab-pane v-if="users.length >= 2" :label="'互补题单 (共同 AC ' + commonSolvedCount + ')'" name="complementary">
+          <p class="muted-hint tab-hint">列出其他对比成员已 AC、当前成员尚未 AC 的公开题目，方便互补补题</p>
           <el-tabs v-model="complementaryTab">
             <el-tab-pane v-for="u in users" :key="u.uid" :label="u.username + ' 待补 (' + (u.exclusiveToOthers || []).length + ')'" :name="u.uid">
               <el-table :data="u.exclusiveToOthers || []" size="small" empty-text="其他成员暂无比 TA 多出的公开 AC 题（或样本都在同一集合）">
@@ -281,16 +260,10 @@
               </el-table>
             </el-tab-pane>
           </el-tabs>
-        </el-card>
-      </section>
+        </el-tab-pane>
 
-      <!-- 5. AI 对比分析 -->
-      <section v-if="users.length >= 2" class="compare-section">
-        <div class="section-head">
-          <h2>AI 对比分析</h2>
-          <span class="muted-hint">仅基于上方公开训练记录生成，比赛期间由服务端禁用</span>
-        </div>
-        <el-card shadow="never">
+        <el-tab-pane v-if="users.length >= 2" label="AI 对比分析" name="ai">
+          <p class="muted-hint tab-hint">仅基于上方公开训练记录生成，比赛期间由服务端禁用</p>
           <div v-if="!isAuthenticated" class="ai-notice">
             登录后可使用你个人配置的模型对当前成员生成对比分析。
           </div>
@@ -321,14 +294,15 @@
               <Markdown :is-avoid-xss="true" :content="aiReply" />
             </div>
           </template>
-        </el-card>
-      </section>
-    </template>
+        </el-tab-pane>
+      </el-tabs>
+    </el-card>
   </section>
 </template>
 
 <script>
 import { mapGetters } from 'vuex';
+import { appearanceRuntime } from '@/common/appearance';
 import api from '@/common/api';
 import { PROBLEM_LEVEL } from '@/common/constants';
 import { responseData, errorMessage } from '@/common/objective';
@@ -359,6 +333,7 @@ export default {
     error: '',
     source: 'ALL',
     metric: 'coverage',
+    activeCompareTab: 'radar',
     complementaryTab: '',
     requestToken: 0,
     autoSeeded: false,
@@ -372,6 +347,11 @@ export default {
   computed: {
     ...mapGetters(['isAuthenticated', 'userInfo']),
     sourceOptions: () => SOURCE_OPTIONS,
+    heatmapRangeColor() {
+      return appearanceRuntime.dark
+        ? ['#223c4a', '#1f5468', '#24738f', '#3ea0bf', '#7acbe5']
+        : ['#e6eff3', '#b8dce8', '#78bdd4', '#3896b7', '#1a6884'];
+    },
     sourceLabel() {
       const hit = SOURCE_OPTIONS.find(o => o.value === this.source);
       return hit ? hit.label : this.source;
@@ -742,6 +722,10 @@ export default {
 }
 .compare-picker-card {
   margin-bottom: 18px;
+}
+.tab-hint {
+  margin: 0 0 14px;
+  display: block;
 }
 .picker-row {
   display: flex;

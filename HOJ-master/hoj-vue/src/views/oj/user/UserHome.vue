@@ -1,204 +1,157 @@
 <template>
-  <div class="container" v-loading="loading">
-    <div class="avatar-container">
-      <avatar
-        :username="profile.username"
-        :inline="true"
-        :size="130"
-        color="#FFF"
-        :src="profile.avatar"
-      ></avatar>
-    </div>
-    <el-card>
-      <div class="recent-login">
-        <router-link v-if="profile.username" :to="compareRoute" class="compare-user-link">
-          <el-button size="small" icon="el-icon-s-data">对比 TA</el-button>
-        </router-link>
-        <el-tooltip
-          :content="profile.recentLoginTime | localtime"
-          placement="top"
-        >
-          <el-tag type="success" effect="plain" size="medium">
-            <i class="fa fa-circle">
-              {{ $t('m.Recent_login_time')
-              }}{{ profile.recentLoginTime | fromNow }}</i
-            >
-          </el-tag>
-        </el-tooltip>
-      </div>
-      <div class="user-info">
-        <p>
-          <span class="emphasis"
-            ><i class="fa fa-user-circle-o" aria-hidden="true"></i>
-            {{ profile.username }}</span
-          >
-          <span class="gender-male male" v-if="profile.gender == 'male'">
-            <i class="fa fa-mars"></i>
-          </span>
-          <span
-            class="gender-male female"
-            v-else-if="profile.gender == 'female'"
-          >
-            <i class="fa fa-venus"></i>
-          </span>
-        </p>
-        <p v-if="profile.titleName">
-          <span>
-            <el-tag effect="dark" size="small" :color="profile.titleColor">
-              {{ profile.titleName }}
-            </el-tag>
-          </span>
-        </p>
-        <p v-if="profile.nickname">
-          <span>
-            <el-tag
-              effect="plain"
-              size="small"
-              :type="nicknameColor(profile.nickname)"
-            >
-              {{ profile.nickname }}
-            </el-tag>
-          </span>
-        </p>
-        <span class="default-info" v-if="profile.school"
-          ><i class="fa fa-graduation-cap" aria-hidden="true"></i>
-          {{ profile.school }}</span
-        >
-        <span id="icons">
-          <a
-            :href="profile.github"
-            v-if="profile.github"
-            class="icon"
-            target="_blank"
-          >
-            <i class="fa fa-github"> {{ $t('m.Github') }}</i>
-          </a>
-          <a
-            :href="profile.blog"
-            v-if="profile.blog"
-            class="icon"
-            target="_blank"
-          >
-            <i class="fa fa-share-alt-square"> {{ $t('m.Blog') }}</i>
-          </a>
-        </span>
-        <hr id="split" />
-        <el-row :gutter="12">
-          <el-col :md="6" :sm="24">
-            <el-card shadow="always" class="submission">
-              <p>
-                <i class="fa fa-th" aria-hidden="true"></i>
-                {{ $t('m.UserHome_Submissions') }}
-              </p>
-              <p class="data-number">{{ profile.total }}</p>
-            </el-card>
-          </el-col>
-          <el-col :md="6" :sm="24">
-            <el-card shadow="always" class="solved">
-              <p>
-                <i class="fa fa-check-circle" aria-hidden="true"></i>
-                {{ $t('m.UserHome_Solved') }}
-              </p>
-              <p class="data-number">{{ profile.solvedList.length }}</p>
-            </el-card>
-          </el-col>
-          <el-col :md="6" :sm="24">
-            <el-card shadow="always" class="score">
-              <p>
-                <i class="fa fa-star" aria-hidden="true"></i>
-                {{ $t('m.UserHome_Score') }}
-              </p>
-              <p class="data-number">{{ getSumScore(profile.scoreList) }}</p>
-            </el-card>
-          </el-col>
-          <el-col :md="6" :sm="24">
-            <el-card shadow="always" class="rating">
-              <p>
-                <i class="fa fa-user-secret" aria-hidden="true"></i>
-                Codeforces Rating
-              </p>
-              <p class="data-number">
-                {{ profile.rating == null ? '--' : profile.rating }}
-              </p>
-            </el-card>
-          </el-col>
-        </el-row>
-        <RatingSummary :profile="profile" />
-        <ExternalAccounts v-if="!loading && profile.uid" :uid="profile.uid" />
-        <AbilityProfile v-if="!loading && profile.uid" :uid="profile.uid" />
-        <LearningProblemHistory v-if="!loading && profile.uid" :uid="profile.uid" />
-        <LearningRecommendations v-if="!loading && profile.uid" :uid="profile.uid" />
-        <el-card style="margin-top:1rem;" v-if="loadingCalendarHeatmap">
-          <div class="card-title">
-            <i class="el-icon-data-analysis" style="color:#409eff">
-            </i>
-            {{ $t('m.Thermal_energy_table_submitted_in_the_last_year') }}
+  <div class="user-home-page" v-loading="loading">
+    <el-card shadow="never" class="profile-hero-card">
+      <div class="profile-hero">
+        <div class="profile-identity">
+          <avatar
+            :username="profile.username"
+            :inline="true"
+            :size="84"
+            color="#FFF"
+            :src="profile.avatar"
+            class="profile-avatar"
+          ></avatar>
+          <div class="profile-meta">
+            <div class="profile-name-row">
+              <span class="emphasis">{{ profile.username }}</span>
+              <span class="gender-badge male" v-if="profile.gender == 'male'">
+                <i class="fa fa-mars"></i>
+              </span>
+              <span class="gender-badge female" v-else-if="profile.gender == 'female'">
+                <i class="fa fa-venus"></i>
+              </span>
+              <el-tag v-if="profile.titleName" effect="dark" size="mini" :color="profile.titleColor">
+                {{ profile.titleName }}
+              </el-tag>
+              <el-tag v-if="profile.nickname" effect="plain" size="mini" :type="nicknameColor(profile.nickname)">
+                {{ profile.nickname }}
+              </el-tag>
+            </div>
+            <div class="profile-sub-row">
+              <span class="default-info" v-if="profile.school">
+                <i class="fa fa-graduation-cap" aria-hidden="true"></i>
+                {{ profile.school }}
+              </span>
+              <a :href="profile.github" v-if="profile.github" class="profile-ext-link" target="_blank" rel="noopener">
+                <i class="fa fa-github"></i> {{ $t('m.Github') }}
+              </a>
+              <a :href="profile.blog" v-if="profile.blog" class="profile-ext-link" target="_blank" rel="noopener">
+                <i class="fa fa-share-alt-square"></i> {{ $t('m.Blog') }}
+              </a>
+            </div>
           </div>
-          <calendar-heatmap 
-            :values="calendarHeatmapValue" 
-            :end-date="calendarHeatmapEndDate"
-            :tooltipUnit="$t('m.Calendar_Tooltip_Uint')"
-            :locale="calendarHeatLocale"
-            :range-color="['rgb(218, 226, 239)', '#9be9a8', '#40c463', '#30a14e', '#216e39']"
-          >
-          </calendar-heatmap>
-        </el-card>
-        <el-tabs type="card" style="margin-top:1rem;">
-          <el-tab-pane :label="$t('m.Personal_Profile')">
-            <div class="signature-body">
-              <Markdown 
-                v-if="profile.signature"
-                :isAvoidXss="true" 
-                :content="profile.signature">
-              </Markdown>
-              <div class="markdown-body" v-else>
-                <p>{{ $t('m.Not_set_yet') }}</p>
-              </div>
-            </div>
-          </el-tab-pane>
-          <el-tab-pane :label="$t('m.UserHome_Solved_Problems')"
-            ><div id="problems">
-
-              <template v-if="profile.solvedList.length">
-                  <el-divider><i class="el-icon-circle-check"></i></el-divider>
-                  <div>
-                    {{ $t('m.List_Solved_Problems') }}
-                    <el-button
-                      type="primary"
-                      icon="el-icon-refresh"
-                      circle
-                      size="mini"
-                      @click="freshProblemDisplayID"
-                    ></el-button>
-                  </div>
-                  <div class="btns">
-                    <div
-                      class="problem-btn"
-                      v-for="problemID of profile.solvedList"
-                      :key="problemID"
-                    >
-                      <el-button round @click="goProblem(problemID)" size="small">{{
-                        problemID
-                      }}</el-button>
-                    </div>
-                  </div>
-              </template>
-              <template v-else>
-                <p>{{ $t('m.UserHome_Not_Data') }}</p>
-              </template>
-            </div>
-          </el-tab-pane>
-        </el-tabs>
+        </div>
+        <div class="profile-actions">
+          <router-link v-if="isOwnProfile" to="/learning" class="action-link">
+            <el-button size="small" type="primary" plain icon="el-icon-reading">学习工作台</el-button>
+          </router-link>
+          <router-link v-if="profile.username" :to="compareRoute" class="action-link">
+            <el-button size="small" icon="el-icon-s-data">对比 TA</el-button>
+          </router-link>
+          <el-tooltip :content="profile.recentLoginTime | localtime" placement="top">
+            <el-tag type="info" effect="plain" size="medium" class="login-time-tag">
+              <i class="fa fa-circle login-dot"></i>
+              {{ $t('m.Recent_login_time') }}{{ profile.recentLoginTime | fromNow }}
+            </el-tag>
+          </el-tooltip>
+        </div>
       </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <span class="kpi-label"><i class="fa fa-th" aria-hidden="true"></i> {{ $t('m.UserHome_Submissions') }}</span>
+          <strong class="kpi-value">{{ profile.total || 0 }}</strong>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label"><i class="fa fa-check-circle" aria-hidden="true"></i> {{ $t('m.UserHome_Solved') }}</span>
+          <strong class="kpi-value">{{ profile.solvedList ? profile.solvedList.length : 0 }}</strong>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label"><i class="fa fa-star" aria-hidden="true"></i> {{ $t('m.UserHome_Score') }}</span>
+          <strong class="kpi-value">{{ getSumScore(profile.scoreList) || 0 }}</strong>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label"><i class="fa fa-trophy" aria-hidden="true"></i> 比赛 Rating</span>
+          <strong class="kpi-value">{{ contestRatingText }}</strong>
+        </div>
+      </div>
+    </el-card>
+
+    <div v-if="!loading && profile.uid" class="profile-section">
+      <ExternalAccounts :uid="profile.uid" />
+    </div>
+
+    <div v-if="!loading && profile.uid" class="profile-section">
+      <AbilityProfile :uid="profile.uid" />
+    </div>
+
+    <el-card shadow="never" class="profile-section" v-if="loadingCalendarHeatmap">
+      <div class="card-title">
+        <i class="el-icon-data-analysis title-icon"></i>
+        {{ $t('m.Thermal_energy_table_submitted_in_the_last_year') }}
+      </div>
+      <calendar-heatmap
+        :values="calendarHeatmapValue"
+        :end-date="calendarHeatmapEndDate"
+        :tooltipUnit="$t('m.Calendar_Tooltip_Uint')"
+        :locale="calendarHeatLocale"
+        :range-color="heatmapRangeColor"
+      />
+    </el-card>
+
+    <el-card shadow="never" class="profile-section">
+      <el-tabs>
+        <el-tab-pane :label="$t('m.Personal_Profile')">
+          <div class="signature-body">
+            <Markdown
+              v-if="profile.signature"
+              :isAvoidXss="true"
+              :content="profile.signature">
+            </Markdown>
+            <div class="markdown-body muted-empty" v-else>
+              <p>{{ $t('m.Not_set_yet') }}</p>
+            </div>
+          </div>
+        </el-tab-pane>
+        <el-tab-pane :label="$t('m.UserHome_Solved_Problems')">
+          <div id="problems">
+            <template v-if="profile.solvedList.length">
+              <div class="solved-head">
+                <span>{{ $t('m.List_Solved_Problems') }} ({{ profile.solvedList.length }})</span>
+                <el-button
+                  type="primary"
+                  plain
+                  icon="el-icon-refresh"
+                  circle
+                  size="mini"
+                  @click="freshProblemDisplayID"
+                ></el-button>
+              </div>
+              <div class="btns">
+                <div
+                  class="problem-btn"
+                  v-for="problemID of profile.solvedList"
+                  :key="problemID"
+                >
+                  <el-button round @click="goProblem(problemID)" size="small">{{
+                    problemID
+                  }}</el-button>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <p class="muted-empty">{{ $t('m.UserHome_Not_Data') }}</p>
+            </template>
+          </div>
+        </el-tab-pane>
+      </el-tabs>
     </el-card>
   </div>
 </template>
 <script>
-import RatingSummary from '@/components/oj/learning/RatingSummary';
 import AbilityProfile from '@/components/oj/learning/AbilityProfile';
-import LearningProblemHistory from '@/components/oj/learning/LearningProblemHistory';
 import ExternalAccounts from '@/components/oj/learning/ExternalAccounts';
-import LearningRecommendations from '@/components/oj/learning/LearningRecommendations';
+import { appearanceRuntime } from '@/common/appearance';
 import { mapActions } from 'vuex';
 import api from '@/common/api';
 import myMessage from '@/common/message';
@@ -211,11 +164,8 @@ import utils from '@/common/utils';
 import Markdown from '@/components/oj/common/Markdown';
 export default {
   components: {
-    RatingSummary,
     AbilityProfile,
-    LearningProblemHistory,
     ExternalAccounts,
-    LearningRecommendations,
     Avatar,
     CalendarHeatmap,
     Markdown
@@ -250,6 +200,18 @@ export default {
       const target = this.profile && this.profile.username;
       const users = mine && target && mine !== target ? [mine, target] : target ? [target] : [];
       return { name: 'UserCompare', query: users.length ? { u: users.join(',') } : {} };
+    },
+    isOwnProfile() {
+      const me = this.$store.getters.isAuthenticated && this.$store.getters.userInfo;
+      return !!(me && this.profile && this.profile.uid && me.uid === this.profile.uid);
+    },
+    contestRatingText() {
+      return Number.isFinite(this.profile.contestRating) ? this.profile.contestRating : '未定级';
+    },
+    heatmapRangeColor() {
+      return appearanceRuntime.dark
+        ? ['#223c4a', '#1f5468', '#24738f', '#3ea0bf', '#7acbe5']
+        : ['#e6eff3', '#b8dce8', '#78bdd4', '#3896b7', '#1a6884'];
     },
   },
   created(){
@@ -359,8 +321,7 @@ export default {
         this.init();
       }
     },
-    "$store.state.language"(newVal,oldVal){
-      console.log(newVal,oldVal)
+    "$store.state.language"(){
       this.calendarHeatLocale = {
           months: [
             this.$i18n.t('m.Jan'),
@@ -395,185 +356,201 @@ export default {
 </script>
 
 <style scoped>
-.compare-user-link {
-  margin-right: 8px;
-  display: inline-block;
+.user-home-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
-.submission {
-  background: skyblue;
-  color: #fff;
-  font-size: 14px;
+.profile-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line, #d8e5eb);
 }
-.solved {
-  background: #67c23a;
-  color: #fff;
-  font-size: 14px;
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
 }
-.score {
-  background: #e6a23c;
-  color: #fff;
-  font-size: 14px;
+.profile-avatar {
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(15, 39, 53, .1);
 }
-.rating {
-  background: #dd6161;
-  color: #fff;
-  font-size: 14px;
+.profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
-.default-info {
+.profile-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.emphasis {
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--text, #233e4c);
+}
+.profile-sub-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   font-size: 13px;
-  padding-right: 5px;
+  color: var(--muted, #657c88);
 }
-.data-number {
-  font-size: 20px;
+.profile-ext-link {
+  color: var(--accent, #217c9e);
+  text-decoration: none;
+}
+.profile-ext-link:hover {
+  text-decoration: underline;
+}
+.profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.action-link {
+  text-decoration: none;
+}
+.login-time-tag {
+  border-color: var(--line, #d8e5eb);
+}
+.login-dot {
+  color: #2b8a5b;
+  font-size: 10px;
+  margin-right: 4px;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.kpi-tile {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kpi-label {
+  font-size: 12.5px;
+  color: var(--muted, #657c88);
+}
+.kpi-label i {
+  color: var(--accent, #217c9e);
+  margin-right: 4px;
+}
+.kpi-value {
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--text, #233e4c);
+  font-variant-numeric: tabular-nums;
+}
+.profile-section {
+  width: 100%;
+}
+.card-title {
+  font-size: 15px;
   font-weight: 600;
+  color: var(--text, #233e4c);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
 }
-
-.container p {
-  margin-top: 8px;
-  margin-bottom: 8px;
-}
-
-@media screen and (max-width: 1080px) {
-  .container {
-    position: relative;
-    width: 100%;
-    margin-top: 110px;
-    text-align: center;
-  }
-  .container .avatar-container {
-    position: absolute;
-    left: 50%;
-    transform: translate(-50%);
-    z-index: 1;
-    margin-top: -90px;
-  }
-  .container .recent-login {
-    text-align: center;
-    margin-top: 30px;
-  }
-}
-
-@media screen and (min-width: 1080px) {
-  .container {
-    position: relative;
-    width: 75%;
-    margin-top: 160px;
-    text-align: center;
-  }
-  .container .avatar-container {
-    position: absolute;
-    left: 50%;
-    transform: translate(-50%);
-    z-index: 1;
-    margin-top: -8%;
-  }
-  .container .recent-login {
-    position: absolute;
-    right: 1rem;
-    top: 0.5rem;
-  }
-  .container .user-info {
-    margin-top: 50px;
-  }
-}
-.container .avatar {
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  box-shadow: 0 1px 1px 0;
-}
-
-.container .emphasis {
-  font-size: 20px;
-  font-weight: 600;
-}
-#problems {
-  padding-left: 30px;
-  padding-right: 30px;
-  font-size: 18px;
-}
-.level-card{
-  width: calc(45% - 0.5em);
-  margin: 1rem auto;
-}
-@media (max-width: 768px){
-  .level-card{
-    margin: 1em 0;
-    width: 100%;
-  }
-  #problems{
-    padding-left: 0px;
-    padding-right: 0px;
-  }
-}
-.card-p-count{
-  float:right;
-  font-size: 1.1em;
-  font-weight: bolder;
-}
-.btns {
-  margin-top: 15px;
-}
-.problem-btn {
-  display: inline-block;
-  margin: 5px;
-}
-
-#icons .icon {
-  font-size: 13px !important;
-  padding: 0 10px;
-  color: #2196f3;
+.title-icon {
+  color: var(--accent, #217c9e);
 }
 .signature-body {
-  background: #fff;
+  background: transparent;
   overflow: hidden;
   width: 100%;
-  padding: 10px 10px;
+  padding: 8px 4px;
   text-align: left;
   font-size: 14px;
   line-height: 1.6;
+  color: var(--text, #233e4c);
 }
-.gender-male {
-  font-size: 16px;
-  margin-left: 5px;
-  color: white;
-  border-radius: 4px;
-  padding: 2px;
+.muted-empty {
+  color: var(--muted, #657c88);
+  font-size: 13.5px;
 }
-.male {
-  background-color: #409eff;
+#problems {
+  padding: 4px 0;
 }
-.female {
-  background-color: pink;
-}
-.card-title{
-  font-size: 1.2rem;
-  font-weight: 500;
+.solved-head {
+  display: flex;
   align-items: center;
-  text-align: left;
-  margin-bottom: 10px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text, #233e4c);
+  margin-bottom: 12px;
+}
+.btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.problem-btn {
+  display: inline-block;
+}
+.gender-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.gender-badge.male {
+  background: rgba(33, 124, 158, .14);
+  color: var(--accent, #217c9e);
+}
+.gender-badge.female {
+  background: rgba(214, 108, 134, .16);
+  color: #c95b77;
+}
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 /deep/.vch__day__square {
-  cursor: pointer!important;
-  transition: all .2s ease-in-out!important;
+  cursor: pointer !important;
+  transition: all .2s ease-in-out !important;
 }
-/deep/.vch__day__square:hover{
+/deep/.vch__day__square:hover {
   height: 11px !important;
   width: 11px !important;
 }
-
 /deep/svg.vch__wrapper rect.vch__day__square:hover {
-  stroke: rgb(115, 179, 243) !important;
+  stroke: var(--accent, #217c9e) !important;
 }
-
 /deep/svg.vch__wrapper .vch__months__labels__wrapper text.vch__month__label,
 /deep/svg.vch__wrapper .vch__days__labels__wrapper text.vch__day__label,
-/deep/svg.vch__wrapper .vch__legend__wrapper text{
+/deep/svg.vch__wrapper .vch__legend__wrapper text {
   font-size: 0.5rem !important;
   font-weight: 600 !important;
+  fill: var(--muted, #657c88);
 }
-
-/deep/rect{
+/deep/rect {
   rx: 2;
   ry: 2;
 }
