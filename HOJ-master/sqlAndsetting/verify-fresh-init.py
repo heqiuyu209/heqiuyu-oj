@@ -23,6 +23,7 @@ REPEATABLE = [
     'nowcoder-sources.sql', 'nowcoder-context.sql', 'nowcoder-practice.sql', 'virtual-contests.sql',
     'mixed-virtual-contest.sql', 'knowledge-base.sql', 'knowledge-ocr.sql', 'knowledge-video.sql',
     'learning-training-plan.sql', 'knowledge-pdf-capacity.sql',
+    'memory-semantic.sql', 'judge-manual-receipt.sql',
 ]
 ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
 
@@ -118,7 +119,7 @@ def main():
         required = set()
         for filename in REPEATABLE + ONE_OFF:
             source = root / 'sqlAndsetting' / filename
-            required.update(re.findall(r'CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`?([a-zA-Z0-9_]+)', source.read_text(encoding='utf-8'), re.I))
+            required.update(re.findall(r'^\s*CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`?([a-zA-Z0-9_]+)', source.read_text(encoding='utf-8'), re.I | re.M))
             hashes['sqlAndsetting/' + filename] = hashlib.sha256(source.read_bytes()).hexdigest()
         report['missingTables'] = sorted(required - tables)
         if report['missingTables']:
@@ -139,6 +140,9 @@ def main():
         report['nacosTables'] = int(mysql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='nacos';"))
         if not report['nacosTables']:
             raise RuntimeError('Nacos database is not initialized')
+        if mysql("SELECT COUNT(*) FROM nacos.config_info WHERE data_id='hoj-prod.yml' "
+                 "AND content LIKE '%加密秘钥%' AND md5=MD5(content);") != '1':
+            raise RuntimeError('Nacos production YAML encoding or checksum mismatch')
         mysql("INSERT INTO tag(name) VALUES('fresh-init-custom-" + nonce + "');INSERT INTO training_category(name) VALUES('fresh-init-custom-" + nonce + "');")
         mysql("INSERT INTO problem(problem_id,title,author) VALUES('tag-migration-fixture','Tag migration fixture','root');"
               "SET @problem=LAST_INSERT_ID();"

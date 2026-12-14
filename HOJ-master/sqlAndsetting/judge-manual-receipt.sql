@@ -7,6 +7,7 @@
 -- 回执与裁决同事务提交：最后写入，发件箱失败时随事务一起回滚。
 -- 不修改 judge / judge_case / judge_verdict_state 结构。
 -- ============================================================
+USE hoj;
 CREATE TABLE IF NOT EXISTS `judge_manual_receipt` (
   `id`                      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `submit_id`               BIGINT UNSIGNED NOT NULL COMMENT '提交id',

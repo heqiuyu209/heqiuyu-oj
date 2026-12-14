@@ -123,6 +123,8 @@ services:
       - ./sqlAndsetting/learning-chat-plan.sql:/docker-entrypoint-initdb.d/13-learning-chat-plan.sql:ro
       - ./sqlAndsetting/learning-diagram.sql:/docker-entrypoint-initdb.d/14-learning-diagram.sql:ro
       - ./sqlAndsetting/learning-resume.sql:/docker-entrypoint-initdb.d/15-learning-resume.sql:ro
+      - ./sqlAndsetting/memory-semantic.sql:/docker-entrypoint-initdb.d/16-memory-semantic.sql:ro
+      - ./sqlAndsetting/judge-manual-receipt.sql:/docker-entrypoint-initdb.d/17-judge-manual-receipt.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

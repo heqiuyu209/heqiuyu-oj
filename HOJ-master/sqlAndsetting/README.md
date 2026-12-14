@@ -1,5 +1,9 @@
 > 这是 HOJ 数据库初始化文件、增量结构与服务配置文件。
 
+人工改判与取消功能要求先执行 [memory-semantic.sql](memory-semantic.sql)，再执行 [judge-manual-receipt.sql](judge-manual-receipt.sql)。两份脚本均指定 `hoj` 库，适用于已备份的旧库，可重复运行。基础 Compose 空库启动按顺序自动加载 16、17 两份脚本。升级后核对 `judge_verdict_state`、`verdict_change_outbox`、`judge_manual_receipt` 和改判弹窗，复核改判后榜单。已有卷仅执行对应增量。
+
+2026-12-12 在隔离 MySQL 8.0 验证了空库 139 张表、94 个关联知识点及 25 份可重复迁移的两轮重放。复验入口为 `python sqlAndsetting/verify-fresh-init.py --output <新报告目录>`。云端引导和恢复流程见[部署说明](../hoj-deploy/README.md#云服务器部署方案)。
+
 公共题库标签归并。已有库先备份标签、题目关联、标签分类和算法目录相关表，再暂停导题及编辑题目，执行可重复运行的 `algorithm-topics.sql` 并更新业务后端和前端。脚本复用预置标签的 ID，将公共标签的等义写法及同名重复项归并到同一 ID，迁移题目关联并保存旧 ID 的重定向。无算法标签的远程题由题库筛选显示来源。团队自定义标签按团队使用。新库从 `hoj.sql` 初始化时包含这套词表。
 
 等义词表维护在 DataBackup 的 `src/main/resources/problem-tag-aliases.json`。新增别名后运行 `scripts/generate-algorithm-topics.py` 同步 SQL，再重跑增量脚本。相关算法仍使用各自的标签，例如最短路和 Dijkstra。
