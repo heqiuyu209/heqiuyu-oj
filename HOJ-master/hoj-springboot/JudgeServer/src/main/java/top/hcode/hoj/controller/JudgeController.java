@@ -12,6 +12,9 @@ import top.hcode.hoj.common.CommonResult;
 import top.hcode.hoj.common.ResultStatus;
 import top.hcode.hoj.common.exception.SystemError;
 import top.hcode.hoj.dao.JudgeServerEntityService;
+import top.hcode.hoj.judge.AuthorBatchRunner;
+import top.hcode.hoj.pojo.dto.AuthorBatchReq;
+import top.hcode.hoj.pojo.dto.AuthorBatchRes;
 import top.hcode.hoj.pojo.dto.CompileDTO;
 import top.hcode.hoj.pojo.dto.TestJudgeReq;
 import top.hcode.hoj.pojo.dto.TestJudgeRes;
@@ -29,6 +32,9 @@ public class JudgeController {
 
     @Autowired
     private JudgeService judgeService;
+
+    @Autowired
+    private AuthorBatchRunner authorBatchRunner;
 
     @Value("${hoj.judge.token:no_judge_token}")
     private String judgeToken;
@@ -79,6 +85,17 @@ public class JudgeController {
             return CommonResult.errorResponse("对不起！您使用的判题服务调用凭证不正确！访问受限！", ResultStatus.ACCESS_DENIED);
         }
         return CommonResult.successResponse(judgeService.testJudge(testJudgeReq));
+    }
+
+    @PostMapping(value = "/author-batch")
+    public CommonResult<AuthorBatchRes> authorBatch(@RequestBody AuthorBatchReq req) {
+        if (req == null) {
+            return CommonResult.errorResponse("调用参数错误！请检查您的调用参数！");
+        }
+        if (!Objects.equals(req.getToken(), judgeToken)) {
+            return CommonResult.errorResponse("对不起！您使用的判题服务调用凭证不正确！访问受限！", ResultStatus.ACCESS_DENIED);
+        }
+        return CommonResult.successResponse(authorBatchRunner.execute(req));
     }
 
 
