@@ -114,7 +114,10 @@ public class AiTutoringManager {
             try { submitId = Long.valueOf(matcher.group(1)); }
             catch (NumberFormatException e) { throw new ObjectiveException(400, "提交编号无效"); }
         }
-        Judge result = judge.ownPracticeSubmissionForAi(uid, turn.context.problemId, submitId);
+        Long groupId = turn.context.reference.getGroupId();
+        Judge result = groupId == null
+                ? judge.ownPracticeSubmissionForAi(uid, turn.context.problemId, submitId)
+                : judge.ownPracticeSubmissionForAi(uid, turn.context.problemId, submitId, groupId);
         if (result == null) {
             if (submitId != null) throw new ObjectiveException(404, "找不到该题下你本人的这次提交");
             turn.localReply = "我还没找到你在这道题的练习提交。你可以让我看看当前编辑器里的代码。";

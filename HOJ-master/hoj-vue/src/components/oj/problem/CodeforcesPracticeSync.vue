@@ -11,7 +11,7 @@
         <el-button size="small" :loading="requesting" :disabled="loading || waiting && !scope" @click="refresh(true)">同步 CF 记录</el-button>
         <CodeforcesBrowserSubmit
           v-if="browserSubmit"
-          :problem="problem" :account="selected" :code="code" :language="language" :disabled="disabled || loading"
+          :problem="problem" :account="selected" :scope="scope" :code="code" :language="language" :disabled="disabled || loading"
           @synced="submissionSynced"
         />
       </template>

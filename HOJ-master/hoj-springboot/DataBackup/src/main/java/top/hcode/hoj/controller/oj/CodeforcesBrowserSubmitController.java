@@ -31,8 +31,11 @@ public class CodeforcesBrowserSubmitController {
 
     @GetMapping("/latest")
     @RequiresAuthentication
-    public CommonResult<Map<String, Object>> latest(@RequestParam String problem, HttpServletResponse response) {
-        return call(response, () -> submissions.latest(problem));
+    public CommonResult<Map<String, Object>> latest(@RequestParam String problem,
+                                                    @RequestParam(required = false) Long trainingId,
+                                                    @RequestParam(required = false) Long groupId,
+                                                    HttpServletResponse response) {
+        return call(response, () -> submissions.latest(problem, trainingId, groupId));
     }
 
     @GetMapping("/{id}")

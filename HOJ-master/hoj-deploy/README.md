@@ -214,23 +214,23 @@ npm run test:dev -- --hmr
 
 1. 新站随 MySQL 初始化建表。已有站在各自 HOJ 数据库执行 [remote-capture.sql](../sqlAndsetting/remote-capture.sql)，然后部署包含浏览器采集队列的前后端版本。
 2. 超管进入「后台 → 远程题目 → 浏览器采集队列」，打开自动导入。功能默认暂停。比赛开始前可在同一处暂停，待导入题面会留在队列里。
-3. Chrome 或 Edge 加载 HOJCom 浏览器扩展。已有解压扩展可在扩展管理页重新加载。登录目标 HOJ，在「我的设置 → 浏览器题面采集」生成并复制完整密钥。打开扩展右上角的「设置」，将密钥粘贴到「连接 HOJ」，扩展会识别站点并显示连接状态。语言和本地采集文件夹也在同一个设置页。
+3. Chrome 或 Edge 加载 HOJKit 浏览器扩展。已有解压扩展可在扩展管理页重新加载。登录目标 HOJ，在「我的设置 → 浏览器题面采集」生成并复制完整密钥。打开扩展右上角的「设置」，将密钥粘贴到「连接 HOJ」，扩展会识别站点并显示连接状态。语言和本地采集文件夹也在同一个设置页。
 4. 打开公开的 Codeforces 题面或带英文原文的 AtCoder 题面。HOJ 通过源站目录确认题号，并按 `CF-4A` 或 `AC-abc086_a` 检查题库。同题只接受一份待导入原文与样例。
 5. 管理员在「浏览器采集队列」预览并导入，一批最多 30 题。通过的题以原文在题库开放。密钥支持在账号设置里更换和撤销。
 
 ### 将 Codeforces 整场导入训练
 
-1. 在 Edge 或 Chrome 的扩展管理中重新加载本地 HOJCom，确认版本为 0.17.11 或更新，并刷新 HOJ 的训练管理页。
+1. 在 Edge 或 Chrome 的扩展管理中重新加载本地 HOJKit，确认版本为 0.17.11 或更新，并刷新 HOJ 的训练管理页。
 2. 在「导入 CF 整场」输入比赛编号，点「读取题单」。缺少题面时选择训练分类，再点「采集并创建草稿」。
 3. 如果 CF 题面没有正常显示，在同一个浏览器窗口打开「CF 整场题面」，按源站页面提示操作。正文出现后保留该页面，回 HOJ 再点采集。也可以用「导入整场 HTML」读取保存的整场网页。
 
-## 使用 HOJCom 提交 Codeforces 练习
+## 使用 HOJKit 提交 Codeforces 练习
 
-1. 已有 HOJ 数据库先依次执行 [codeforces-sync.sql](../sqlAndsetting/codeforces-sync.sql) 和 [codeforces-browser-submit.sql](../sqlAndsetting/codeforces-browser-submit.sql)，再更新后端和前端。新库通过 `hoj.sql` 建表。从早期同步版本升级也需要重跑 `codeforces-sync.sql`，该脚本会补齐提交语言、运行时间和内存字段，旧记录在同步到对应提交后补全。
-2. 更新并重新加载 HOJCom，在扩展设置里确认连接的是当前 HOJ。云端 HTTPS 站点需要在同一页点击「启用 Codeforces 提交」，允许访问该站点后刷新 HOJ。
+1. 已有 HOJ 数据库先依次执行 [codeforces-sync.sql](../sqlAndsetting/codeforces-sync.sql)、[codeforces-browser-submit.sql](../sqlAndsetting/codeforces-browser-submit.sql) 和 [codeforces-browser-submit-scope.sql](../sqlAndsetting/codeforces-browser-submit-scope.sql)，再更新后端和前端。新库由 Compose 初始化自动建表。从早期同步版本升级也需要重跑 `codeforces-sync.sql`，该脚本会补齐提交语言、运行时间和内存字段，旧记录在同步到对应提交后补全。
+2. 更新并重新加载 HOJKit，在扩展设置里确认连接的是当前 HOJ。云端 HTTPS 站点需要在同一页点击「启用 Codeforces 桥接（提交 / 整场导入）」，允许访问该站点后刷新 HOJ。
 3. 在 HOJ 的「跨平台账号关联」验证个人 Codeforces 账号。在同一浏览器登录相同的 Codeforces 账号。
-4. 打开 HOJ 的公开 CF 练习题，在编辑器选 C++17、C++20 或 C++23，写好代码后点击「通过 HOJCom 提交」。扩展会在后台打开 Codeforces 标签页并提交。可以留在 HOJ 题页查看状态，结果确认后会出现在「我的提交」。
-5. 如果扩展尚未领取任务，点击「重新连接 HOJCom」可以继续交接同一条任务。若提示「提交待核对」，按题页链接检查 Codeforces 的提交历史。手动在 Codeforces 提交后，也可以回到 HOJ 点击「同步 CF 记录」。
+4. 打开 HOJ 的公开或训练题单内的 CF 练习题，在编辑器选 C++17、C++20 或 C++23，写好代码后点击「远程提交」。扩展会在后台打开 Codeforces 标签页并提交。可以留在 HOJ 题页查看状态，结果确认后会出现在「我的提交」并自动同步训练完成状态。
+5. 如果扩展尚未领取任务，点击「重新连接 HOJKit」可以继续交接同一条任务。若提示「提交待核对」，按题页链接检查 Codeforces 的提交历史。手动在 Codeforces 提交后，也可以回到 HOJ 点击「同步 CF 记录」。
 
 ## 云服务器部署方案
 

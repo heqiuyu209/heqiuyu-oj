@@ -7,7 +7,7 @@
     <div v-if="task" class="cf-submit-status" role="status" aria-live="polite">
       {{ taskLabel }}
       <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer">CF #{{ task.remoteId }}</a>
-      <router-link v-if="task.submitId" :to="{ name: 'SubmissionDetails', params: { submitID: task.submitId } }">本站记录 #{{ task.submitId }}</router-link>
+      <router-link v-if="task.submitId" :to="submissionRoute">本站记录 #{{ task.submitId }}</router-link>
     </div>
   </div>
 </template>
@@ -75,6 +75,7 @@ export default {
   props: {
     problem: { type: String, required: true },
     account: { type: Object, required: true },
+    scope: { type: Object, default: null },
     code: { type: String, required: true },
     language: { type: String, required: true },
     disabled: Boolean,
@@ -82,7 +83,24 @@ export default {
   data: () => ({ task: null, busy: false, reading: false, message: '', timer: null, disposed: false, attempt: null, handoff: null }),
   computed: {
     active() { return this.task && pending.includes(this.task.state); },
-    draft() { return { code: this.code, language: this.language, accountId: this.account.id, problem: this.problem }; },
+    trainingId() { return this.scope && this.scope.trainingId ? Number(this.scope.trainingId) : null; },
+    groupId() { return this.scope && this.scope.groupId ? Number(this.scope.groupId) : null; },
+    submissionRoute() {
+      if (this.groupId) {
+        return { name: 'GroupSubmissionDetails', params: { groupID: this.groupId, submitID: this.task.submitId } };
+      }
+      return { name: 'SubmissionDetails', params: { submitID: this.task.submitId } };
+    },
+    draft() {
+      return {
+        code: this.code,
+        language: this.language,
+        accountId: this.account.id,
+        problem: this.problem,
+        ...(this.trainingId ? { trainingId: this.trainingId } : {}),
+        ...(this.groupId ? { groupId: this.groupId } : {}),
+      };
+    },
     canRetry() {
       return !!(this.task && this.task.state === 'QUEUED' && this.handoff && this.handoff.retry &&
         this.handoff.id === String(this.task.id) && Object.keys(this.draft).every(key => this.handoff.draft[key] === this.draft[key]));
@@ -123,7 +141,12 @@ export default {
       if (this.reading || this.busy || this.disposed) return;
       this.reading = true;
       try {
-        const response = this.task ? await api.codeforcesBrowserSubmission(this.task.id) : await api.latestCodeforcesBrowserSubmission(this.problem);
+        const response = this.task
+          ? await api.codeforcesBrowserSubmission(this.task.id)
+          : await api.latestCodeforcesBrowserSubmission(this.problem, {
+              ...(this.trainingId ? { trainingId: this.trainingId } : {}),
+              ...(this.groupId ? { groupId: this.groupId } : {}),
+            });
         if (!this.disposed) this.remember(responseData(response));
       } catch (_) {
         // The next scheduled check retries reads for a pending submission.

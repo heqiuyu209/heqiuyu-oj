@@ -237,6 +237,7 @@ public class JudgeManager {
         if (StringUtils.isEmpty(code) || StringUtils.isEmpty(language)) {
             throw new StatusFailException("测试代码和语言不能为空");
         }
+        String normalizedLanguage = normalizeAiTestLanguage(language);
         String uniqueKey = "AI_TEST_JUDGE_" + IdUtil.simpleUUID();
         int memLimit = problem.getMemoryLimit() == null ? 256 : Math.min(512, problem.getMemoryLimit());
         int timeLimit = problem.getTimeLimit() == null ? 2000 : Math.min(5000, problem.getTimeLimit());
@@ -245,7 +246,7 @@ public class JudgeManager {
                 .setTimeLimit(timeLimit)
                 .setStackLimit(problem.getStackLimit())
                 .setCode(code)
-                .setLanguage(language)
+                .setLanguage(normalizedLanguage)
                 .setUniqueKey(uniqueKey)
                 .setExpectedOutput(expectedOutput)
                 .setTestCaseInput(userInput == null ? "" : userInput)
@@ -481,8 +482,58 @@ public class JudgeManager {
 
     }
 
+    private static final Set<String> LOCAL_AI_TEST_LANGUAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "C++", "C++ With O2", "C++ 17", "C++ 17 With O2", "C++ 20", "C++ 20 With O2",
+            "C", "C With O2", "Python3", "Python2", "PyPy3", "PyPy2", "Java", "Golang",
+            "C#", "PHP", "JavaScript Node", "JavaScript V8", "Ruby", "Rust")));
+
+    /** Normalize local or remote OJ language labels to JudgeServer's supported ME language names. */
+    public static String normalizeAiTestLanguage(String language) throws StatusFailException {
+        if (StringUtils.isEmpty(language)) {
+            throw new StatusFailException("测试语言不能为空");
+        }
+        String trimmed = language.trim();
+        if (LOCAL_AI_TEST_LANGUAGES.contains(trimmed)) {
+            return trimmed;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.contains("kotlin") || lower.contains("scala") || lower.contains("haskell")
+                || lower.contains("pascal") || lower.contains("delphi") || lower.contains("perl")
+                || lower.contains("ocaml") || lower.contains("fortran")) {
+            throw new StatusFailException("当前语言暂不支持本地沙箱试跑，已改用静态分析");
+        }
+        if (lower.contains("c++") || lower.contains("g++") || lower.contains("clang++") || lower.contains("visual c++")) {
+            if (lower.contains("23") || lower.contains("20")) return "C++ 20 With O2";
+            if (lower.contains("17")) return "C++ 17 With O2";
+            return "C++ With O2";
+        }
+        if (lower.contains("pypy")) {
+            return lower.contains("2") && !lower.contains("3") ? "PyPy2" : "PyPy3";
+        }
+        if (lower.contains("python")) {
+            return lower.contains("2") && !lower.contains("3") ? "Python2" : "Python3";
+        }
+        if (lower.contains("javascript") || lower.contains("node")) {
+            return lower.contains("v8") ? "JavaScript V8" : "JavaScript Node";
+        }
+        if (lower.contains("java")) return "Java";
+        if (lower.startsWith("go") || lower.contains("golang")) return "Golang";
+        if (lower.contains("rust")) return "Rust";
+        if (lower.contains("c#") || lower.contains("csharp") || lower.contains("mono") || lower.contains(".net")) return "C#";
+        if (lower.contains("php")) return "PHP";
+        if (lower.contains("ruby")) return "Ruby";
+        if (lower.contains("gcc") || lower.contains("clang") || lower.matches("^c(\\s.*|11|99|17|23)?$")) {
+            return "C With O2";
+        }
+        throw new StatusFailException("当前语言暂不支持本地沙箱试跑，已改用静态分析");
+    }
+
     /** Private practice-source projection for the authenticated student's own AI request. */
     public Judge ownPracticeSubmissionForAi(String uid, Long pid, Long submitId) {
+        return ownPracticeSubmissionForAi(uid, pid, submitId, null);
+    }
+
+    public Judge ownPracticeSubmissionForAi(String uid, Long pid, Long submitId, Long groupId) {
         if (!SecurityUtils.getSubject().hasRole("root") && !SecurityUtils.getSubject().hasRole("problem_admin")) {
             try {
                 accessValidator.validateAccess(HOJAccessEnum.HIDE_NON_CONTEST_SUBMISSION_CODE);
@@ -492,7 +543,9 @@ public class JudgeManager {
         }
         QueryWrapper<Judge> query = new QueryWrapper<Judge>()
                 .select("submit_id", "code", "status", "language", "error_message")
-                .eq("uid", uid).eq("pid", pid).eq("cid", 0).isNull("gid").isNull("paper_run_id");
+                .eq("uid", uid).eq("pid", pid).eq("cid", 0).isNull("paper_run_id");
+        if (groupId == null) query.isNull("gid");
+        else query.eq("gid", groupId);
         if (submitId != null) query.eq("submit_id", submitId);
         else query.orderByDesc("submit_time", "submit_id");
         return judgeEntityService.getOne(query.last("LIMIT 1"), false);

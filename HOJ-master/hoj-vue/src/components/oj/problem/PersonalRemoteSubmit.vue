@@ -14,7 +14,7 @@
         :problem="sourceProblem"
         :submit-url="codeforcesPracticeUrl"
         :scope="codeforcesSyncScope"
-        :browser-submit="!codeforcesSyncScope && $route.path.startsWith('/problem/')"
+        :browser-submit="!scope.cid && ($route.path.startsWith('/problem/') || Boolean(scope.tid))"
         :code="code"
         :language="language"
         :disabled="disabled"

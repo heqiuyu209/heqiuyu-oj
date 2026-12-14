@@ -1,6 +1,7 @@
 package top.hcode.hoj.manager.oj.ai;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.*;
@@ -9,6 +10,7 @@ import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.pojo.entity.problem.Problem;
 import top.hcode.hoj.pojo.entity.problem.Tag;
 import top.hcode.hoj.pojo.vo.ProblemInfoVO;
+import top.hcode.hoj.validator.GroupValidator;
 import java.security.MessageDigest;
 import java.util.*;
 
@@ -20,6 +22,7 @@ public class AiProblemContextManager {
     @Autowired private ObjectiveManager objectives;
     @Autowired private PaperManager papers;
     @Autowired private AiAccessGuard access;
+    @Autowired(required = false) private GroupValidator groupValidator;
     @Autowired private ObjectMapper json;
 
     public static final class Context {
@@ -49,7 +52,7 @@ public class AiProblemContextManager {
     }
     Context teaching(String uid, AiDTO.ProblemReference supplied) {
         require(supplied != null && "PROGRAMMING".equals(supplied.getKind())
-                && supplied.getContestId() == null && supplied.getGroupId() == null);
+                && supplied.getContestId() == null);
         return read(uid, supplied, true);
     }
     private Context read(String uid,AiDTO.ProblemReference supplied, boolean teaching) {
@@ -65,9 +68,17 @@ public class AiProblemContextManager {
                 ref.setProblemId(supplied.getProblemId());ref.setGroupId(supplied.getGroupId());ref.setContestId(supplied.getContestId());
                 ProblemInfoVO view=ref.getContestId()==null?problems.getProblemInfo(ref.getProblemId(),ref.getGroupId()):contests.getContestProblemDetails(ref.getContestId(),ref.getProblemId(),true);
                 Problem p=view.getProblem();if(p.getId()==null)throw new ObjectiveException(503,"题目标识暂不可用");
-                if (teaching && (!Integer.valueOf(1).equals(p.getAuth()) || Boolean.TRUE.equals(p.getIsRemote())
-                        || Boolean.TRUE.equals(p.getIsGroup()) || p.getGid() != null)) {
-                    throw new ObjectiveException(403, "题目辅导适用于本校公开练习题");
+                if (ref.getGroupId() != null) {
+                    if (Boolean.TRUE.equals(p.getIsGroup()) || p.getGid() != null) {
+                        if (!Objects.equals(ref.getGroupId(), p.getGid())) {
+                            throw new ObjectiveException(403, "当前无权读取该团队题目");
+                        }
+                    } else if (groupValidator != null && !isRootRole() && !groupValidator.isGroupMember(uid, ref.getGroupId())) {
+                        throw new ObjectiveException(403, "当前无权访问该团队题目");
+                    }
+                }
+                if (teaching && !Integer.valueOf(1).equals(p.getAuth())) {
+                    throw new ObjectiveException(403, "题目辅导适用于公开或团队练习题");
                 }
                 if (teaching && view.getTags() != null) {
                     for (Tag tag : view.getTags()) if (tag.getName() != null) tags.add(tag.getName());
@@ -118,6 +129,13 @@ public class AiProblemContextManager {
         Context context=read(uid,dto.getReference());
         if(!context.fingerprint.equals(dto.getFingerprint()))throw new ObjectiveException(409,"题面或访问权限已变化，请刷新题面预览后重新提问");
         return context;
+    }
+    private boolean isRootRole() {
+        try {
+            return SecurityUtils.getSubject() != null && SecurityUtils.getSubject().hasRole("root");
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
     public void verify(String uid,Context context) {
         Context current = read(uid, context.reference, context.teaching);

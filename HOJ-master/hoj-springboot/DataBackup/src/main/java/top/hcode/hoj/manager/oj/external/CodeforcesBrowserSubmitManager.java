@@ -1,6 +1,8 @@
 package top.hcode.hoj.manager.oj.external;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.apache.shiro.SecurityUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,12 +12,18 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import top.hcode.hoj.annotation.HOJAccessEnum;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.common.exception.StatusAccessDeniedException;
+import top.hcode.hoj.common.exception.StatusForbiddenException;
+import top.hcode.hoj.dao.training.TrainingEntityService;
 import top.hcode.hoj.exception.AccessException;
 import top.hcode.hoj.mapper.JudgeMapper;
 import top.hcode.hoj.pojo.entity.judge.Judge;
+import top.hcode.hoj.pojo.entity.training.Training;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.ShiroUtils;
 import top.hcode.hoj.validator.AccessValidator;
+import top.hcode.hoj.validator.GroupValidator;
+import top.hcode.hoj.validator.TrainingValidator;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -43,6 +51,9 @@ public class CodeforcesBrowserSubmitManager {
     private final JudgeMapper judges;
     private final CodeforcesDataClient codeforces;
     private final StringRedisTemplate redis;
+    @Autowired(required = false) private TrainingValidator trainingValidator;
+    @Autowired(required = false) private GroupValidator groupValidator;
+    @Autowired(required = false) private TrainingEntityService trainingEntityService;
 
     public CodeforcesBrowserSubmitManager(JdbcTemplate jdbc, PlatformTransactionManager transactions,
                                           AccessValidator access, JudgeMapper judges,
@@ -62,6 +73,15 @@ public class CodeforcesBrowserSubmitManager {
         public String code;
         public String requestId;
         public String claim;
+        public Long trainingId;
+        public Long groupId;
+    }
+
+    private static final class TargetScope {
+        final long pid;
+        final Long tid;
+        final Long gid;
+        TargetScope(long pid, Long tid, Long gid) { this.pid = pid; this.tid = tid; this.gid = gid; }
     }
 
     public static class BrowserEvent {
@@ -79,11 +99,6 @@ public class CodeforcesBrowserSubmitManager {
 
     public Map<String, Object> create(NewSubmission input) {
         AccountProfile user = login();
-        try {
-            access.validateAccess(HOJAccessEnum.PUBLIC_JUDGE);
-        } catch (AccessException error) {
-            throw new ObjectiveException(403, error.getMessage());
-        }
         if (input == null || input.accountId == null || input.accountId <= 0
                 || input.problem == null || input.problem.length() > 100 || input.code == null
                 || input.code.length() > 262144 || input.code.trim().isEmpty()
@@ -92,11 +107,11 @@ public class CodeforcesBrowserSubmitManager {
                 || !token(input.claim)) throw new ObjectiveException(400, "题目、源码或提交凭据无效");
         String standard = standard(input.language);
         if (standard == null) throw new ObjectiveException(400, "请选择 C++17、C++20 或 C++23");
+        TargetScope scope = resolveScope(input.problem, input.trainingId, input.groupId, user.getUid());
         return tx(() -> {
             Map<String, Object> account = account(input.accountId, user.getUid(), true);
             if (account == null) throw new ObjectiveException(403, "请选择本人已验证的 Codeforces 账号");
-            Map<String, Object> problem = practice(input.problem);
-            long pid = number(problem.get("id"));
+            long pid = scope.pid;
             String key = ProblemIdentity.local(pid, input.problem, true);
             if (!CF_KEY.matcher(key).matches()) throw new ObjectiveException(404, "题号无法关联到 Codeforces");
             String codeHash = hashCode(input.code), claimHash = hash(input.claim);
@@ -104,6 +119,8 @@ public class CodeforcesBrowserSubmitManager {
                     user.getUid(), input.requestId);
             if (previous != null) {
                 if (pid != number(previous.get("pid")) || input.accountId != number(previous.get("account_id"))
+                        || !Objects.equals(scope.tid, nullableNumber(previous.get("tid")))
+                        || !Objects.equals(scope.gid, nullableNumber(previous.get("gid")))
                         || !Objects.equals(claimHash, previous.get("claim_hash"))
                         || !Objects.equals(codeHash, previous.get("code_hash"))
                         || !Objects.equals(standard, previous.get("cpp_standard")))
@@ -115,18 +132,31 @@ public class CodeforcesBrowserSubmitManager {
                             + "state IN ('QUEUED','CLAIMED','SENT') AND updated_at>=? LIMIT 1", input.accountId, cutoff) != null)
                 throw conflict("该 CF 账号有提交正在确认，请稍后重试");
             Timestamp at = time(now());
-            jdbc.update("INSERT INTO codeforces_browser_submit(owner_uid,account_id,handle_key,pid,problem_key,"
-                            + "request_id,claim_hash,code,code_hash,cpp_standard,state,created_at,updated_at) "
-                            + "VALUES(?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?)", user.getUid(), input.accountId,
-                    account.get("handle_key"), pid, key, input.requestId, claimHash, input.code, codeHash, standard, at, at);
+            if (scope.tid != null || scope.gid != null) {
+                jdbc.update("INSERT INTO codeforces_browser_submit(owner_uid,account_id,handle_key,pid,tid,gid,problem_key,"
+                                + "request_id,claim_hash,code,code_hash,cpp_standard,state,created_at,updated_at) "
+                                + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?)", user.getUid(), input.accountId,
+                        account.get("handle_key"), pid, scope.tid, scope.gid, key, input.requestId, claimHash, input.code, codeHash, standard, at, at);
+            } else {
+                jdbc.update("INSERT INTO codeforces_browser_submit(owner_uid,account_id,handle_key,pid,problem_key,"
+                                + "request_id,claim_hash,code,code_hash,cpp_standard,state,created_at,updated_at) "
+                                + "VALUES(?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?)", user.getUid(), input.accountId,
+                        account.get("handle_key"), pid, key, input.requestId, claimHash, input.code, codeHash, standard, at, at);
+            }
             return view(one("SELECT * FROM codeforces_browser_submit WHERE owner_uid=? AND request_id=?", user.getUid(), input.requestId));
         });
     }
 
     public Map<String, Object> latest(String problem) {
+        return latest(problem, null, null);
+    }
+
+    public Map<String, Object> latest(String problem, Long trainingId, Long groupId) {
         String uid = login().getUid();
-        long pid = number(practice(problem).get("id"));
-        Map<String, Object> result = one("SELECT * FROM codeforces_browser_submit WHERE owner_uid=? AND pid=? ORDER BY id DESC LIMIT 1", uid, pid);
+        TargetScope scope = resolveScope(problem, trainingId, groupId, uid);
+        Map<String, Object> result = scope.gid == null
+                ? one("SELECT * FROM codeforces_browser_submit WHERE owner_uid=? AND pid=? ORDER BY id DESC LIMIT 1", uid, scope.pid)
+                : one("SELECT * FROM codeforces_browser_submit WHERE owner_uid=? AND pid=? AND gid=? ORDER BY id DESC LIMIT 1", uid, scope.pid, scope.gid);
         return result == null ? null : view(result);
     }
 
@@ -292,14 +322,20 @@ public class CodeforcesBrowserSubmitManager {
 
     private void finish(Map<String, Object> job, Map<String, Object> account, JsonNode row, String verdict, int status) {
         long id = number(job.get("id")), pid = number(job.get("pid")), remoteId = number(job.get("remote_id"));
+        Long tid = nullableNumber(job.get("tid"));
+        Long gid = nullableNumber(job.get("gid"));
         String uid = (String) job.get("owner_uid");
-        Map<String, Object> problem = one("SELECT problem_id FROM problem WHERE id=? AND auth=1 AND gid IS NULL AND is_remote=1", pid);
+        Map<String, Object> problem = gid == null
+                ? one("SELECT problem_id FROM problem WHERE id=? AND auth=1 AND gid IS NULL AND is_remote=1", pid)
+                : one("SELECT problem_id FROM problem WHERE id=? AND auth=1 AND (gid IS NULL OR gid=?) AND is_remote=1", pid, gid);
         if (problem == null || !Objects.equals(job.get("problem_key"), ProblemIdentity.local(pid, (String) problem.get("problem_id"), true))) {
             transition(id, "NEEDS_REVIEW", "PROBLEM_CHANGED");
             return;
         }
+        String projectionKind = gid == null ? "PRACTICE" : "GROUP";
+        long scopeId = gid == null ? 0L : gid;
         Map<String, Object> prior = one("SELECT j.submit_id,j.uid,j.code FROM codeforces_sync_projection m JOIN judge j ON j.submit_id=m.submit_id "
-                        + "WHERE m.kind='PRACTICE' AND m.scope_id=0 AND m.slot_id=? AND m.external_id=? FOR UPDATE", pid, remoteId);
+                        + "WHERE m.kind=? AND m.scope_id=? AND m.slot_id=? AND m.external_id=? FOR UPDATE", projectionKind, scopeId, pid, remoteId);
         long submitId;
         Integer runtime = CodeforcesDataClient.submissionTimeMs(row);
         Integer memory = CodeforcesDataClient.submissionMemoryKb(row);
@@ -316,18 +352,40 @@ public class CodeforcesBrowserSubmitManager {
             jdbc.update("UPDATE judge SET code=?,language=?,status=?,time=COALESCE(?,time),memory=COALESCE(?,memory),length=? WHERE submit_id=?",
                     job.get("code"), language, status, runtime, memory, length, submitId);
         } else {
-            Judge judge = new Judge().setPid(pid).setDisplayPid((String) problem.get("problem_id")).setCid(0L).setCpid(0L)
+            Judge judge = new Judge().setPid(pid).setDisplayPid((String) problem.get("problem_id")).setCid(0L).setCpid(0L).setGid(gid)
                     .setUid(uid).setUsername((String) account.get("username")).setSubmitTime(time(row.path("creationTimeSeconds").asLong()*1000L))
                     .setStatus(status).setCode((String) job.get("code")).setLanguage(language)
                     .setTime(runtime).setMemory(memory).setLength(length)
                     .setShare(false).setJudger(CodeforcesSyncManager.JUDGER).setVjudgeSubmitId(remoteId);
             judges.insert(judge);
             submitId = judge.getSubmitId();
-            jdbc.update("INSERT INTO codeforces_sync_projection(kind,scope_id,slot_id,external_id,submit_id) VALUES('PRACTICE',0,?,?,?)",
-                    pid, remoteId, submitId);
+            jdbc.update("INSERT INTO codeforces_sync_projection(kind,scope_id,slot_id,external_id,submit_id) VALUES(?,?,?,?,?)",
+                    projectionKind, scopeId, pid, remoteId, submitId);
         }
+        linkPrivateTrainings(submitId, tid);
         jdbc.update("UPDATE codeforces_browser_submit SET state='COMPLETED',verdict=?,submit_id=?,code='',updated_at=? WHERE id=?",
                 verdict, submitId, time(now()), id);
+    }
+
+    private void linkPrivateTrainings(long submitId, Long explicitTid) {
+        if (explicitTid != null) {
+            jdbc.update("INSERT INTO training_record(tid,tpid,pid,uid,submit_id) "
+                    + "SELECT t.id,tp.id,tp.pid,j.uid,j.submit_id "
+                    + "FROM judge j JOIN training_problem tp ON tp.pid=j.pid AND tp.tid=? "
+                    + "JOIN training t ON t.id=tp.tid "
+                    + "WHERE j.submit_id=? AND j.cid=0 AND j.paper_run_id IS NULL AND j.judger=? "
+                    + "AND t.status=1 AND t.auth='Private' AND (t.gid=j.gid OR (t.gid IS NULL AND j.gid IS NULL)) "
+                    + "AND NOT EXISTS (SELECT 1 FROM training_record tr WHERE tr.tpid=tp.id AND tr.submit_id=j.submit_id)",
+                    explicitTid, submitId, CodeforcesSyncManager.JUDGER);
+        }
+        jdbc.update("INSERT INTO training_record(tid,tpid,pid,uid,submit_id) "
+                + "SELECT t.id,tp.id,tp.pid,j.uid,j.submit_id "
+                + "FROM judge j JOIN training_problem tp ON tp.pid=j.pid JOIN training t ON t.id=tp.tid "
+                + "WHERE j.submit_id=? AND j.cid=0 AND j.paper_run_id IS NULL AND j.judger=? "
+                + "AND t.status=1 AND t.auth='Private' AND (t.gid=j.gid OR (t.gid IS NULL AND j.gid IS NULL)) "
+                + "AND EXISTS (SELECT 1 FROM training_register tr WHERE tr.tid=t.id AND tr.uid=j.uid AND tr.status=1) "
+                + "AND NOT EXISTS (SELECT 1 FROM training_record tr WHERE tr.tpid=tp.id AND tr.submit_id=j.submit_id)",
+                submitId, CodeforcesSyncManager.JUDGER);
     }
 
     private Map<String, Object> authenticate(long id, String credentialColumn, String credential) {
@@ -347,6 +405,66 @@ public class CodeforcesBrowserSubmitManager {
                 + "WHERE a.id=? AND a.uid=? AND " + VERIFIED + (lock ? " FOR UPDATE" : ""), id, uid);
     }
 
+    private TargetScope resolveScope(String display, Long trainingId, Long groupId, String uid) {
+        if (trainingId == null && groupId != null) {
+            throw new ObjectiveException(400, "请指定有效的训练编号");
+        }
+        if (trainingId == null) {
+            try {
+                access.validateAccess(HOJAccessEnum.PUBLIC_JUDGE);
+            } catch (AccessException error) {
+                throw new ObjectiveException(403, error.getMessage());
+            }
+            return new TargetScope(number(practice(display).get("id")), null, null);
+        }
+        if (trainingId <= 0 || (groupId != null && groupId <= 0)) {
+            throw new ObjectiveException(400, "训练或团队编号无效");
+        }
+        try {
+            access.validateAccess(groupId == null ? HOJAccessEnum.PUBLIC_JUDGE : HOJAccessEnum.GROUP_JUDGE);
+        } catch (AccessException error) {
+            throw new ObjectiveException(403, error.getMessage());
+        }
+        Map<String, Object> trainingRow = one("SELECT id, auth, status, gid FROM training WHERE id=? AND status=1 LIMIT 1", trainingId);
+        if (trainingRow == null || !Objects.equals(nullableNumber(trainingRow.get("gid")), groupId)) {
+            throw new ObjectiveException(404, "训练不存在或已不可用");
+        }
+        if (trainingEntityService != null && trainingValidator != null) {
+            Training training = trainingEntityService.getById(trainingId);
+            if (training == null) throw new ObjectiveException(404, "训练不存在或已不可用");
+            try {
+                trainingValidator.validateTrainingAuth(training);
+            } catch (StatusAccessDeniedException | StatusForbiddenException e) {
+                throw new ObjectiveException(403, e.getMessage());
+            }
+        }
+        if (groupId != null && groupValidator != null && !isRootRole() && !groupValidator.isGroupMember(uid, groupId)) {
+            throw new ObjectiveException(403, "当前无权访问该团队训练");
+        }
+        Map<String, Object> problemRow = groupId == null
+                ? one("SELECT p.id FROM training_problem tp JOIN problem p ON p.id=tp.pid "
+                + "WHERE tp.tid=? AND p.problem_id=? AND " + PUBLIC_PRACTICE + " LIMIT 1", trainingId, display)
+                : one("SELECT p.id FROM training_problem tp JOIN problem p ON p.id=tp.pid "
+                + "WHERE tp.tid=? AND p.problem_id=? AND p.auth=1 AND p.is_remote=1 "
+                + "AND (p.gid IS NULL OR p.gid=?) AND p.problem_id LIKE 'CF-%' LIMIT 1", trainingId, display, groupId);
+        if (problemRow == null) {
+            throw new ObjectiveException(404, "该训练下不存在对应的 Codeforces 练习题");
+        }
+        return new TargetScope(number(problemRow.get("id")), trainingId, groupId);
+    }
+
+    private boolean isRootRole() {
+        try {
+            return SecurityUtils.getSubject() != null && SecurityUtils.getSubject().hasRole("root");
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private Long nullableNumber(Object value) {
+        return value == null ? null : ((Number) value).longValue();
+    }
+
     private Map<String, Object> practice(String display) {
         Map<String, Object> row = display == null ? null : one(
                 "SELECT id FROM problem WHERE problem_id=? AND " + PUBLIC_PRACTICE + " LIMIT 1", display);
@@ -355,14 +473,29 @@ public class CodeforcesBrowserSubmitManager {
     }
 
     private boolean canSend(Map<String, Object> job) {
+        Long tid = nullableNumber(job.get("tid"));
+        Long gid = nullableNumber(job.get("gid"));
         try {
-            access.validateAccess(HOJAccessEnum.PUBLIC_JUDGE);
+            access.validateAccess(gid == null ? HOJAccessEnum.PUBLIC_JUDGE : HOJAccessEnum.GROUP_JUDGE);
         } catch (AccessException denied) {
             return false;
         }
         long pid = number(job.get("pid"));
-        Map<String, Object> current = one("SELECT problem_id FROM problem WHERE id=? AND "
-                + PUBLIC_PRACTICE + " FOR UPDATE", pid);
+        if (tid != null) {
+            Map<String, Object> training = gid == null
+                    ? one("SELECT id FROM training WHERE id=? AND status=1 AND gid IS NULL LIMIT 1", tid)
+                    : one("SELECT id FROM training WHERE id=? AND status=1 AND gid=? LIMIT 1", tid, gid);
+            if (training == null) return false;
+            if (gid != null) {
+                Map<String, Object> member = one("SELECT id FROM group_member WHERE gid=? AND uid=? AND auth>=3 LIMIT 1",
+                        gid, job.get("owner_uid"));
+                if (member == null) return false;
+            }
+        }
+        Map<String, Object> current = gid == null
+                ? one("SELECT problem_id FROM problem WHERE id=? AND " + PUBLIC_PRACTICE + " FOR UPDATE", pid)
+                : one("SELECT problem_id FROM problem WHERE id=? AND auth=1 AND is_remote=1 "
+                + "AND (gid IS NULL OR gid=?) AND problem_id LIKE 'CF-%' FOR UPDATE", pid, gid);
         return current != null && Objects.equals(job.get("problem_key"),
                 ProblemIdentity.local(pid, (String) current.get("problem_id"), true));
     }

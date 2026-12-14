@@ -25,7 +25,7 @@ export default {
   codeforcesSyncState: config => axios.get('/api/learning/codeforces-sync', config),
   requestCodeforcesSync: (id, scope, config) => axios.post(account(id) + '/codeforces-sync', scope, config),
   createCodeforcesBrowserSubmission: input => axios.post(browserSubmit, input, { hojInlineError: true }),
-  latestCodeforcesBrowserSubmission: problem => axios.get(browserSubmit + '/latest', { params: { problem }, hojInlineError: true }),
+  latestCodeforcesBrowserSubmission: (problem, scope = {}) => axios.get(browserSubmit + '/latest', { params: { problem, ...scope }, hojInlineError: true }),
   codeforcesBrowserSubmission: id => axios.get(browserSubmit + '/' + encodeURIComponent(id), { hojInlineError: true }),
   externalVerify: id => axios.post(account(id) + '/verify'),
   remoteCredentials: id => axios.get(account(id) + '/submission-credentials'),

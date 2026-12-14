@@ -94,7 +94,7 @@
                     context-only
                     :reference="{ kind: 'PROGRAMMING', problemId: String(problemID), ...(groupID ? { groupId: Number(groupID) } : {}), ...(contestID ? { contestId: Number(contestID) } : {}) }"
                     :title="problemData.problem.title"
-                    :read-editor="!groupID && !contestID && problemData.problem.auth === 1 && !problemData.problem.isRemote && !problemData.problem.isGroup ? readProblemEditor : undefined"
+                    :read-editor="!contestID && !virtualRunId && problemData.problem.auth === 1 ? readProblemEditor : undefined"
                   />
                   
                   <div class="problem-menu">
@@ -1017,6 +1017,9 @@ export default {
     refreshSubmissionState() {
       this.refreshProblemStatus();
       if (this.activeName === 'mySubmission' && this.isAuthenticated) this.getMySubmission();
+      if (this.showProblemHorizontalMenu && this.$refs.problemHorizontalMenu) {
+        this.$refs.problemHorizontalMenu.getFullScreenProblemList();
+      }
     },
     getStatusColor(status) {
       return "el-tag el-tag--medium status-" + JUDGE_STATUS[status].color;
@@ -1348,6 +1351,9 @@ export default {
                 this.submitted = false;
                 clearTimeout(this.refreshStatus);
                 this.init();
+                if (!this.contestID && !this.groupID && !this.virtualRunId && submitId && this.problemData && this.problemData.problem && this.problemData.problem.id) {
+                  this.$root.$emit("hoj:practice-submitted", { pid: this.problemData.problem.id, submitId });
+                }
                 if(this.showProblemHorizontalMenu){
                   this.$refs.problemHorizontalMenu.getFullScreenProblemList();
                 }
