@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
@@ -72,6 +73,50 @@ public class AiProviderClient {
 
     public String chat(String baseUrl, String model, String apiKey, List<Map<String, String>> messages) {
         return request(baseUrl,model,apiKey,messages,2048,false).content;
+    }
+
+    public List<String> listModels(String baseUrl, String apiKey) {
+        URI uri = endpoints.modelsEndpoint(baseUrl);
+        HttpGet request = new HttpGet(uri);
+        ScheduledFuture<?> deadline = deadlines.schedule(request::abort, 15_000L, TimeUnit.MILLISECONDS);
+        try (CloseableHttpClient client = HttpClients.custom()
+                .setDnsResolver(host -> endpoints.resolve(host))
+                .disableRedirectHandling().disableAutomaticRetries().disableCookieManagement().disableAuthCaching().disableContentCompression()
+                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setConnectionRequestTimeout(1000).setSocketTimeout(15000).build()).build()) {
+            request.setHeader("Authorization", "Bearer " + apiKey);
+            request.setHeader("Accept", "application/json");
+            try (CloseableHttpResponse response = client.execute(request)) {
+                int status = response.getStatusLine().getStatusCode();
+                if (status < 200 || status >= 300) {
+                    throw providerFailure(status, providerError(response));
+                }
+                String body = readTextBounded(response, 1_048_576);
+                JsonNode root;
+                try { root = json.readTree(body); }
+                catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+                    throw new ObjectiveException(502, "接口格式问题：上游 /models 返回内容不是合法 JSON");
+                }
+                JsonNode data = root != null && root.has("data") && root.get("data").isArray() ? root.get("data") : null;
+                if (data == null && root != null && root.isArray()) data = root;
+                if (data == null) throw new ObjectiveException(502, "接口格式问题：上游 /models 未返回模型列表");
+                Set<String> models = new TreeSet<>();
+                for (JsonNode item : data) {
+                    String id = item.isTextual() ? item.asText() : item.path("id").asText("");
+                    if (id != null) {
+                        id = id.trim();
+                        if (id.matches("[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}")) {
+                            models.add(id);
+                        }
+                    }
+                }
+                if (models.isEmpty()) throw new ObjectiveException(502, "上游服务未返回可用模型，请确认 API 地址和密钥权限");
+                return new ArrayList<>(models);
+            }
+        } catch (ObjectiveException e) { throw e; }
+        catch (AiEndpointPolicy.NonPublicAddressException e) { throw new ObjectiveException(400, "API 地址解析到了非公网地址，出于安全限制已拒绝连接"); }
+        catch (java.io.InterruptedIOException e) { throw new ObjectiveException(504, "获取模型列表超时，请稍后重试"); }
+        catch (IOException e) { throw new ObjectiveException(502, "无法连接到模型服务，请检查 API 基础地址和网络状态"); }
+        finally { deadline.cancel(false); }
     }
     /** Bounded structured transformations need room for a whole document and reject explicit truncation. */
     public String chat(String baseUrl,String model,String apiKey,List<Map<String,String>> messages,int outputTokens){
@@ -492,13 +537,17 @@ public class AiProviderClient {
     }
 
     private String readText(CloseableHttpResponse response) throws IOException {
+        return readTextBounded(response, 262144);
+    }
+
+    private String readTextBounded(CloseableHttpResponse response, int maxBytes) throws IOException {
         if (response.getEntity() == null) throw new ObjectiveException(502, "AI 服务返回了空内容");
-        if (response.getEntity().getContentLength() > 262144) throw new ObjectiveException(502, "AI 回复超过长度限制，请缩小提问范围");
+        if (response.getEntity().getContentLength() > maxBytes) throw new ObjectiveException(502, "AI 服务返回内容超过长度限制");
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         try (InputStream input = response.getEntity().getContent()) {
             byte[] chunk = new byte[4096]; int length;
             while ((length = input.read(chunk)) != -1) {
-                if (buffer.size() + length > 262144) throw new ObjectiveException(502, "AI 回复超过长度限制，请缩小提问范围");
+                if (buffer.size() + length > maxBytes) throw new ObjectiveException(502, "AI 服务返回内容超过长度限制");
                 buffer.write(chunk, 0, length);
             }
         }

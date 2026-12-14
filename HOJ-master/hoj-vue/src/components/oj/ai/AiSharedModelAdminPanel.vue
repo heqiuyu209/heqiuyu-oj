@@ -34,12 +34,30 @@
       </el-form-item>
 
       <div class="shared-ai-grid">
-        <el-form-item label="模型名称">
-          <el-input v-model="form.model" placeholder="deepseek-chat" :maxlength="120" :disabled="saving || testing" />
-        </el-form-item>
         <el-form-item label="API Key（后端 AES-GCM 加密保存）">
           <el-input v-model="form.apiKey" type="password" autocomplete="new-password" :maxlength="4096"
-            :placeholder="state.hasKey ? '已保存，留空保留原密钥' : '填写团队公共 API Key'" :disabled="saving || testing" />
+            :placeholder="state.hasKey ? '已保存，留空保留原密钥' : '填写团队公共 API Key'" :disabled="saving || testing || fetchingModels" />
+        </el-form-item>
+        <el-form-item label="模型名称（从上游 /models 获取）">
+          <div class="shared-model-picker">
+            <el-select
+              v-model="form.model"
+              filterable
+              :disabled="saving || testing || fetchingModels"
+              :placeholder="modelOptions.length ? '请选择上游模型' : '点击右侧获取模型列表'"
+              no-data-text="请先点击右侧「获取模型」"
+              class="shared-model-select"
+            >
+              <el-option v-for="item in modelOptions" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-button
+              size="small"
+              icon="el-icon-refresh"
+              :loading="fetchingModels"
+              :disabled="saving || testing || !form.baseUrl.trim()"
+              @click="fetchModels"
+            >获取模型</el-button>
+          </div>
         </el-form-item>
       </div>
 
@@ -63,11 +81,22 @@ export default {
     loaded: false,
     saving: false,
     testing: false,
+    fetchingModels: false,
+    availableModels: [],
     error: '',
     diagnostic: null,
     state: { enabled: false, baseUrl: '', model: '', hasKey: false, dailyLimit: 20, todayTotalUsed: 0, todayActiveUsers: 0 },
     form: { enabled: false, baseUrl: '', model: '', apiKey: '', dailyLimit: 20 },
   }),
+  computed: {
+    modelOptions() {
+      const list = Array.isArray(this.availableModels) ? this.availableModels.slice() : [];
+      if (this.form.model && !list.includes(this.form.model)) {
+        list.unshift(this.form.model);
+      }
+      return list;
+    },
+  },
   created() {
     this.load();
   },
@@ -130,11 +159,35 @@ export default {
       this.diagnostic = null;
       try {
         this.applyState(responseData(await api.adminDeleteSharedAiModel()));
+        this.availableModels = [];
         this.$message.success('团队公共模型配置已清空');
       } catch (e) {
         this.error = errorMessage(e);
       } finally {
         this.saving = false;
+      }
+    },
+    async fetchModels() {
+      if (this.fetchingModels || this.saving || this.testing) return;
+      const baseUrl = (this.form.baseUrl || '').trim();
+      if (!baseUrl) {
+        this.error = '请先填写 API 基础地址';
+        return;
+      }
+      this.fetchingModels = true;
+      this.error = '';
+      try {
+        const res = responseData(await api.adminListSharedAiModels({ baseUrl, apiKey: this.form.apiKey || '' }));
+        const models = Array.isArray(res && res.models) ? res.models : [];
+        this.availableModels = models;
+        if (models.length && !models.includes(this.form.model)) {
+          this.form.model = models[0];
+        }
+        this.$message.success('已获取 ' + models.length + ' 个可用模型');
+      } catch (e) {
+        this.error = errorMessage(e);
+      } finally {
+        this.fetchingModels = false;
       }
     },
   },
@@ -150,6 +203,8 @@ export default {
 .shared-ai-form { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, #ebeef5); }
 .shared-ai-alert { margin-bottom: 12px; }
 .shared-ai-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.shared-model-picker { display: flex; align-items: center; gap: 8px; }
+.shared-model-select { flex: 1 1 auto; min-width: 0; }
 .shared-ai-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 @media (max-width: 720px) {
   .shared-ai-grid { grid-template-columns: 1fr; }

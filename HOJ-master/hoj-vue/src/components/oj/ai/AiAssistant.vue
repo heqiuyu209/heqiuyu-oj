@@ -44,18 +44,37 @@
           </p>
           <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
           <label for="ai-base-url">API 基础地址</label>
-          <el-input id="ai-base-url" v-model="form.baseUrl" :disabled="saving || pending"
+          <el-input id="ai-base-url" v-model="form.baseUrl" :disabled="saving || pending || fetchingModels"
             placeholder="https://服务域名/v1" autocomplete="off" :maxlength="512" />
           <small>使用 HTTPS 基础地址及端口 443 或 8443，省略 chat/completions。</small>
-          <label for="ai-model">模型名称</label>
-          <el-input id="ai-model" v-model="form.model" :disabled="saving || pending"
-            placeholder="填写服务商提供的完整模型名" autocomplete="off" :maxlength="120" />
           <label for="ai-key">API Key</label>
-          <el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending"
+          <el-input id="ai-key" v-model="form.apiKey" type="password" :disabled="saving || pending || fetchingModels"
             :placeholder="settings.hasPersonalKey ? '已保存个人密钥，留空保留' : '填写你的 API Key'" autocomplete="new-password" :maxlength="4096" />
           <small>密钥由后端加密保存。更换地址时请填写对应的密钥。</small>
+          <label for="ai-model">模型名称</label>
+          <div class="ai-model-picker">
+            <el-select
+              id="ai-model"
+              v-model="form.model"
+              filterable
+              :disabled="saving || pending || fetchingModels"
+              :placeholder="modelOptions.length ? '请选择上游模型' : '点击右侧获取模型列表'"
+              no-data-text="请先点击右侧「获取模型」"
+              class="ai-model-select"
+            >
+              <el-option v-for="item in modelOptions" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-button
+              size="small"
+              icon="el-icon-refresh"
+              :loading="fetchingModels"
+              :disabled="saving || pending || !form.baseUrl.trim()"
+              @click="fetchModels(false)"
+            >获取模型</el-button>
+          </div>
+          <small>由后端从上游 <code>/models</code> 拉取可用模型，无需手动输入。</small>
           <div class="ai-settings-actions">
-            <el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending">保存个人设置</el-button>
+            <el-button native-type="submit" type="primary" size="small" :loading="saving" :disabled="pending || fetchingModels || !form.model">保存个人设置</el-button>
             <el-button v-if="settings.hasPersonalKey" size="small" :loading="testing"
               :disabled="blocked || saving || pending || settingsDirty" @click="testSettings">测试连接</el-button>
             <el-button v-if="settings.hasPersonalKey" type="text" size="small" :disabled="saving || pending" @click="removeSettings">删除个人配置</el-button>
@@ -281,9 +300,16 @@ export default {
     knowledgeLookup: false, useKnowledge: false, allowSampleRun: true, includeProfile: false, includeExternalProfile: false, includeProblem: false,
     knowledgeDocumentIds: [],
     problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
-    saving: false, testing: false, diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
+    saving: false, testing: false, fetchingModels: false, availableModels: [], diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
   }),
   computed: {
+    modelOptions() {
+      const list = Array.isArray(this.availableModels) ? this.availableModels.slice() : [];
+      if (this.form.model && !list.includes(this.form.model)) {
+        list.unshift(this.form.model);
+      }
+      return list;
+    },
     settingsDirty() { return !!this.form.apiKey || this.form.baseUrl !== (this.settings.personalBaseUrl || '') || this.form.model !== (this.settings.personalModel || ''); },
     isAdminRole() { return !!this.$store.getters.isAdminRole; },
     currentModelBadge() {
@@ -532,6 +558,9 @@ export default {
     selectTab(tab) {
       this.clearError();
       this.tab = tab;
+      if (tab === 'settings' && this.settings.hasPersonalKey && !this.availableModels.length && this.form.baseUrl) {
+        this.fetchModels(true);
+      }
       this.focusPanel();
     },
     focusPanel() {
@@ -595,9 +624,34 @@ export default {
       try {
         const settings=responseData(await api.removeAiSettings(inlineErrors));
         if (epoch!==this.epoch) return;
-        this.settings=settings; this.form={baseUrl:'',model:'',apiKey:''}; this.clearChat(true); this.$emit('settings-changed'); this.$message.success('模型配置已删除');
+        this.settings=settings; this.form={baseUrl:'',model:'',apiKey:''}; this.availableModels=[]; this.clearChat(true); this.$emit('settings-changed'); this.$message.success('模型配置已删除');
       } catch (error) { if (epoch===this.epoch) this.error=aiRequestError(error, '删除模型设置'); }
       finally { if (epoch===this.epoch) this.saving=false; }
+    },
+    async fetchModels(silent) {
+      if (this.fetchingModels || this.saving || this.pending) return;
+      const baseUrl = (this.form.baseUrl || '').trim();
+      if (!baseUrl) {
+        if (!silent) this.error = '请先填写 API 基础地址';
+        return;
+      }
+      const epoch = this.epoch;
+      this.fetchingModels = true;
+      if (!silent) this.clearError();
+      try {
+        const data = responseData(await api.aiListModels({ baseUrl, apiKey: this.form.apiKey || '' }, inlineErrors));
+        if (epoch !== this.epoch) return;
+        const models = Array.isArray(data && data.models) ? data.models : [];
+        this.availableModels = models;
+        if (models.length && !models.includes(this.form.model)) {
+          this.form.model = models[0];
+        }
+        if (!silent) this.$message.success('已获取 ' + models.length + ' 个可用模型');
+      } catch (error) {
+        if (epoch === this.epoch && !silent) this.error = aiRequestError(error, '获取模型列表');
+      } finally {
+        if (epoch === this.epoch) this.fetchingModels = false;
+      }
     },
     citationRoute,
     setKnowledge(enabled) {
@@ -1008,6 +1062,8 @@ export default {
 .ai-study-plan li span { flex: 1 1 120px; }
 .ai-study-plan time, .ai-study-plan small { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .ai-diagram-actions, .ai-diagram-target { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.ai-model-picker { display: flex; align-items: center; gap: 8px; }
+.ai-model-select { flex: 1 1 auto; min-width: 0; }
 .ai-diagram-actions { margin-top: 8px; }
 .ai-diagram-actions .el-button { margin-left: 0; }
 .ai-diagram-actions select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--surface); color: var(--text); }

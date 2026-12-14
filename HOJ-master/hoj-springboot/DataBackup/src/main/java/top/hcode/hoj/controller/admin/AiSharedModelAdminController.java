@@ -46,6 +46,13 @@ public class AiSharedModelAdminController {
         return run(() -> sharedModels.adminTest());
     }
 
+    @PostMapping("/models")
+    @RequiresAuthentication
+    @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)
+    public CommonResult<Map<String, Object>> listModels(@RequestBody AiSharedModelService.AdminConfigRequest dto) {
+        return run(() -> sharedModels.adminListModels(dto));
+    }
+
     @DeleteMapping
     @RequiresAuthentication
     @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)

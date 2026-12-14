@@ -273,6 +273,34 @@ public class AiSharedModelService {
         return result;
     }
 
+    public Map<String, Object> adminListModels(AdminConfigRequest dto) {
+        if (dto == null || dto.baseUrl == null || dto.baseUrl.trim().isEmpty()) {
+            throw new ObjectiveException(400, "请先填写 API 基础地址");
+        }
+        String endpoint = endpoints.endpoint(dto.baseUrl.trim()).toString();
+        String base = endpoint.substring(0, endpoint.length() - "/chat/completions".length());
+        String key = dto.apiKey == null ? "" : dto.apiKey.trim();
+        if (key.isEmpty()) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT base_url,model,key_ciphertext FROM ai_shared_model WHERE id=1");
+            Map<String, Object> old = rows.isEmpty() ? null : rows.get(0);
+            String oldBase = old == null ? "" : str(old.get("base_url"));
+            String oldModel = old == null ? "" : str(old.get("model"));
+            String oldCipher = old == null ? "" : str(old.get("key_ciphertext"));
+            if (oldCipher.isEmpty() || !base.equals(oldBase)) {
+                throw new ObjectiveException(400, "请先填写 API Key 以获取上游模型列表");
+            }
+            key = secrets.decrypt(SHARED_OWNER, oldBase, oldModel, oldCipher);
+        }
+        if (key.length() < 8 || key.length() > 4096 || !key.matches("[\\x21-\\x7e]+")) {
+            throw new ObjectiveException(400, "API Key 格式无效，请检查是否包含空格或换行");
+        }
+        List<String> models = provider.listModels(base, key);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("models", models);
+        return result;
+    }
+
     public Map<String, Object> adminDelete(String adminUid) {
         jdbc.update("INSERT INTO ai_shared_model(id,enabled,base_url,model,key_ciphertext,daily_limit,updated_by) "
                 + "VALUES(1,0,'','','',20,?) ON DUPLICATE KEY UPDATE enabled=0,base_url='',model='',key_ciphertext='',updated_by=VALUES(updated_by)",

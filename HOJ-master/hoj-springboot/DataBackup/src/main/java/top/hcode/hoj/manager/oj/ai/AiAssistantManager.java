@@ -148,6 +148,29 @@ public class AiAssistantManager {
     public Map<String, Object> remove() {
         String uid = uid(); access.requireActiveUser(uid); jdbc.update("DELETE FROM ai_user_setting WHERE uid=?", uid); return settings();
     }
+    public Map<String, Object> listModels(AiDTO.Settings dto) {
+        String uid = uid(); access.requireActiveUser(uid);
+        if (dto == null || dto.getBaseUrl() == null || dto.getBaseUrl().trim().isEmpty()) {
+            throw new ObjectiveException(400, "请先填写 API 基础地址");
+        }
+        String endpoint = endpoints.endpoint(dto.getBaseUrl()).toString();
+        String base = endpoint.substring(0, endpoint.length() - "/chat/completions".length());
+        String key = dto.getApiKey() == null ? "" : dto.getApiKey().trim();
+        if (key.isEmpty()) {
+            Map<String, Object> old = personalSetting(uid);
+            if (old == null || !base.equals(old.get("base_url"))) {
+                throw new ObjectiveException(400, "请先填写 API Key 以获取上游模型列表");
+            }
+            key = secrets.decrypt(uid, (String) old.get("base_url"), (String) old.get("model"), (String) old.get("key_ciphertext"));
+        }
+        if (key.length() < 8 || key.length() > 4096 || !key.matches("[\\x21-\\x7e]+")) {
+            throw new ObjectiveException(400, "API Key 格式无效，请检查是否包含空格或换行");
+        }
+        List<String> models = provider.listModels(base, key);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("models", models);
+        return result;
+    }
     protected List<Map<String, String>> messages(AiDTO.Chat dto) {
         if (dto == null || dto.getMessages() == null || dto.getMessages().isEmpty() || dto.getMessages().size() > 15 || dto.getMessages().size() % 2 == 0)
             throw new ObjectiveException(400, "对话格式无效，最多保留 7 轮历史");

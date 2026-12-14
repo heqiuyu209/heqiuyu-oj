@@ -112,6 +112,7 @@ export default {
   aiSettings: config => axios.get('/api/ai/settings', config),
   saveAiSettings: (settings, config) => axios.put('/api/ai/settings', settings, config),
   removeAiSettings: config => axios.delete('/api/ai/settings', config),
+  aiListModels: (settings, config) => axios.post('/api/ai/models', settings, { timeout: 20000, ...config }),
   aiChat: (chat, config) => axios.post('/api/ai/chat', chat, { timeout: 70000, ...config }),
   aiChatStream,
   aiRecommendations: params => axios.get('/api/ai/recommendations', { params }),
@@ -120,5 +121,6 @@ export default {
   adminGetSharedAiModel: () => axios.get('/api/admin/ai/shared-model', inline),
   adminSaveSharedAiModel: data => axios.put('/api/admin/ai/shared-model', data, inline),
   adminTestSharedAiModel: () => axios.post('/api/admin/ai/shared-model/test', undefined, { ...inline, timeout: 25000 }),
+  adminListSharedAiModels: data => axios.post('/api/admin/ai/shared-model/models', data, { ...inline, timeout: 20000 }),
   adminDeleteSharedAiModel: () => axios.delete('/api/admin/ai/shared-model', inline),
 };

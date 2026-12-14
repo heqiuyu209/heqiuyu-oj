@@ -28,6 +28,16 @@ public class AiEndpointPolicy {
             return new URI("https", null, host.toLowerCase(Locale.ROOT), uri.getPort(), cleanPath + "/chat/completions", null, null);
         } catch (Exception e) { throw new ObjectiveException(400, "请填写 HTTPS API 基础地址（如 https://服务域名/v1），使用 443 或 8443 端口，不含密钥、查询参数或 chat/completions"); }
     }
+    public URI modelsEndpoint(String base) {
+        URI chatUri = endpoint(base);
+        String chatPath = chatUri.getRawPath();
+        String modelsPath = chatPath.substring(0, chatPath.length() - "/chat/completions".length()) + "/models";
+        try {
+            return new URI("https", null, chatUri.getHost(), chatUri.getPort(), modelsPath, null, null);
+        } catch (Exception e) {
+            throw new ObjectiveException(400, "请填写 HTTPS API 基础地址（如 https://服务域名/v1）");
+        }
+    }
     protected InetAddress[] lookup(String host) throws UnknownHostException {
         Future<InetAddress[]> future = null;
         try { future = dns.submit(() -> InetAddress.getAllByName(host)); return future.get(3, TimeUnit.SECONDS); }

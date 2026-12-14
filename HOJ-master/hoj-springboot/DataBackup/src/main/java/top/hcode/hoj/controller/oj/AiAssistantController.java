@@ -36,6 +36,8 @@ public class AiAssistantController {
     public CommonResult<Map<String, Object>> save(@RequestBody AiDTO.Settings dto) { return execute(() -> manager.save(dto)); }
     @DeleteMapping("/settings") @RequiresAuthentication
     public CommonResult<Map<String, Object>> remove() { return execute(manager::remove); }
+    @PostMapping("/models") @RequiresAuthentication
+    public CommonResult<Map<String, Object>> listModels(@RequestBody AiDTO.Settings dto) { return execute(() -> manager.listModels(dto)); }
     @PostMapping("/chat") @RequiresAuthentication @RequiresPermissions("submit")
     public CommonResult<Map<String, Object>> chat(@RequestBody AiDTO.Chat dto) { return execute(() -> history.chat(dto)); }
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
