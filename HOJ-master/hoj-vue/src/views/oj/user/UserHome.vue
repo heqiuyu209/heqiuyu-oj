@@ -33,6 +33,13 @@
                 <i class="fa fa-graduation-cap" aria-hidden="true"></i>
                 {{ profile.school }}
               </span>
+              <span class="default-info" v-if="profile.grade">
+                <i class="el-icon-date" aria-hidden="true"></i>
+                {{ profile.grade }}级
+              </span>
+              <span class="default-info" v-if="profile.uid">
+                关注 {{ followState.followingCount }} · 粉丝 {{ followState.followerCount }}
+              </span>
               <a :href="profile.github" v-if="profile.github" class="profile-ext-link" target="_blank" rel="noopener">
                 <i class="fa fa-github"></i> {{ $t('m.Github') }}
               </a>
@@ -60,6 +67,15 @@
           </div>
         </div>
         <div class="profile-actions">
+          <el-button
+            v-if="!isOwnProfile && profile.uid"
+            size="small"
+            :type="followState.following ? 'default' : 'primary'"
+            :plain="!followState.following"
+            :icon="followState.following ? 'el-icon-check' : 'el-icon-plus'"
+            :loading="followLoading"
+            @click="toggleFollow"
+          >{{ followState.following ? '已关注' : '关注' }}</el-button>
           <router-link v-if="isOwnProfile" to="/learning" class="action-link">
             <el-button size="small" type="primary" plain icon="el-icon-reading">学习工作台</el-button>
           </router-link>
@@ -203,6 +219,8 @@ export default {
       profileRequest: 0,
       externalAccounts: [],
       algorithmTitle: '',
+      followState: { following: false, followerCount: 0, followingCount: 0 },
+      followLoading: false,
     };
   },
   computed: {
@@ -278,6 +296,7 @@ export default {
       this.loading = true;
       this.externalAccounts = [];
       this.algorithmTitle = '';
+      this.followState = { following: false, followerCount: 0, followingCount: 0 };
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
@@ -292,6 +311,17 @@ export default {
             if (request !== this.profileRequest) return;
             this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
           }).catch(() => {});
+          api.getFollowStatus(this.profile.uid).then((followRes) => {
+            if (request !== this.profileRequest) return;
+            const st = followRes && followRes.data && followRes.data.data;
+            if (st) {
+              this.followState = {
+                following: !!st.following,
+                followerCount: Number(st.followerCount) || 0,
+                followingCount: Number(st.followingCount) || 0,
+              };
+            }
+          }).catch(() => {});
         }
         this.$nextTick((_) => {
           addCodeBtn();
@@ -300,6 +330,30 @@ export default {
       },(_)=>{
         if (request !== this.profileRequest) return;
         this.loading = false;
+      });
+    },
+    toggleFollow() {
+      if (!this.profile || !this.profile.uid || this.followLoading) return;
+      if (!this.$store.getters.isAuthenticated) {
+        this.$store.dispatch('changeModalStatus', { mode: 'login', visible: true });
+        return;
+      }
+      this.followLoading = true;
+      const req = this.followState.following
+        ? api.unfollowUser(this.profile.uid)
+        : api.followUser(this.profile.uid);
+      req.then((res) => {
+        const st = res && res.data && res.data.data;
+        if (st) {
+          this.followState = {
+            following: !!st.following,
+            followerCount: Number(st.followerCount) || 0,
+            followingCount: Number(st.followingCount) || 0,
+          };
+        }
+        myMessage.success(this.followState.following ? '已关注' : '已取消关注');
+      }).catch(() => {}).finally(() => {
+        this.followLoading = false;
       });
     },
     externalPlatformShort(platform) {

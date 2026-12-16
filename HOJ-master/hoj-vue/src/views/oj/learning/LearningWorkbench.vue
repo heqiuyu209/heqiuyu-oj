@@ -50,6 +50,9 @@
         <el-tab-pane label="题目依据" name="history" lazy>
           <LearningProblemHistory :uid="uid" />
         </el-tab-pane>
+        <el-tab-pane label="我的关注" name="following" lazy>
+          <FollowingHub />
+        </el-tab-pane>
       </el-tabs>
     </el-card>
   </section>
@@ -63,6 +66,7 @@ import LearningClaimList from '@/components/oj/learning/LearningClaimList';
 import AbilityProfile from '@/components/oj/learning/AbilityProfile';
 import LearningRecommendations from '@/components/oj/learning/LearningRecommendations';
 import LearningProblemHistory from '@/components/oj/learning/LearningProblemHistory';
+import FollowingHub from '@/components/oj/learning/FollowingHub';
 
 export default {
   name: 'LearningWorkbench',
@@ -73,6 +77,7 @@ export default {
     AbilityProfile,
     LearningRecommendations,
     LearningProblemHistory,
+    FollowingHub,
   },
   data() {
     return {

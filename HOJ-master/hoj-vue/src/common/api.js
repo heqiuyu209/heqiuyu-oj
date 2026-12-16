@@ -1388,11 +1388,32 @@ const adminApi = {
   admin_getDashboardInfo() {
     return ajax('/api/admin/dashboard/get-dashboard-info', 'get')
   },
-  admin_getDataScreenInfo() {
-    return ajax('/api/admin/data-screen/get-data-screen-info', 'get')
+  admin_getDataScreenInfo(params) {
+    return ajax('/api/admin/data-screen/get-data-screen-info', 'get', { params })
+  },
+  admin_compareDataScreenGrades(params) {
+    return ajax('/api/admin/data-screen/compare-grades', 'get', { params })
   },
   getUserAlgorithmTitle(uid) {
     return ajax(`/api/user-title/users/${uid}/display-title`, 'get')
+  },
+  getAlgorithmLeaderboards(params) {
+    return ajax('/api/user-title/leaderboards', 'get', { params })
+  },
+  followUser(targetUid) {
+    return ajax(`/api/user-follow/${encodeURIComponent(targetUid)}`, 'post')
+  },
+  unfollowUser(targetUid) {
+    return ajax(`/api/user-follow/${encodeURIComponent(targetUid)}`, 'delete')
+  },
+  getFollowStatus(targetUid) {
+    return ajax(`/api/user-follow/status/${encodeURIComponent(targetUid)}`, 'get')
+  },
+  getFollowingActivity() {
+    return ajax('/api/user-follow/following', 'get')
+  },
+  getFollowingFeed(limit) {
+    return ajax('/api/user-follow/feed', 'get', { params: { limit } })
   },
   getSessions(data) {
     return ajax('/api/admin/dashboard/get-sessions', 'post', {
