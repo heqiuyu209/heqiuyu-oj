@@ -345,6 +345,9 @@ public class ConfigManager {
         if (config.getOpenContestJudge() != null) {
             switchConfig.setOpenContestJudge(config.getOpenContestJudge());
         }
+        if (config.getOpenPublicRemoteJudge() != null) {
+            switchConfig.setOpenPublicRemoteJudge(config.getOpenPublicRemoteJudge());
+        }
 
         if (config.getHideNonContestSubmissionCode() != null) {
             switchConfig.setHideNonContestSubmissionCode(config.getHideNonContestSubmissionCode());

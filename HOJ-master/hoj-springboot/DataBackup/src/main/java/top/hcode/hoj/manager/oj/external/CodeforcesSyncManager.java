@@ -48,6 +48,7 @@ public class CodeforcesSyncManager {
     private final GroupValidator groups;
     private final AccessValidator access;
     private final RedisUtils redis;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private RemoteSubmitPolicyValidator policyValidator;
 
     public CodeforcesSyncManager(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, JudgeMapper judges,
                                  ExternalAccountManager accounts, CodeforcesPracticeRecords practices,
@@ -106,12 +107,14 @@ public class CodeforcesSyncManager {
             if (dto.getContestId() != null) {
                 if (dto.getTrainingId() != null) throw new ObjectiveException(400, "同步目标冲突");
                 access.validateAccess(HOJAccessEnum.CONTEST_JUDGE);
+                if (policyValidator != null) policyValidator.requireAllowed(RemoteSubmitPolicyValidator.SYNC, dto.getContestId(), null);
                 submission.prepareContestResultSync(dto.getContestId(), displayId, actor, target);
                 requireTarget(target, problem, actor, false);
                 return new Scope("CONTEST", dto.getContestId());
             }
             access.validateAccess(group == null ? HOJAccessEnum.PUBLIC_JUDGE : HOJAccessEnum.GROUP_JUDGE);
             if (dto.getTrainingId() != null) {
+                if (policyValidator != null) policyValidator.requireAllowed(RemoteSubmitPolicyValidator.SYNC, null, dto.getTrainingId());
                 submission.prepareTrainingSubmission(dto.getTrainingId(), displayId, actor, target);
                 requireTarget(target, problem, actor, false);
                 return new Scope("TRAINING", dto.getTrainingId());

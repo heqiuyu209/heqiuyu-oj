@@ -91,4 +91,7 @@ public class ContestVO implements Serializable {
 
     @ApiModelProperty(value = "是否允许本地IDE")
     private Boolean allowLocalIde;
+
+    @ApiModelProperty(value = "允许的远程题目提交方式")
+    private String remoteSubmitMethods;
 }

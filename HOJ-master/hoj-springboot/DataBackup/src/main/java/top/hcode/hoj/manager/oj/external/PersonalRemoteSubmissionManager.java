@@ -37,6 +37,7 @@ public class PersonalRemoteSubmissionManager {
     @Autowired private StringRedisTemplate redis;
     @Autowired private NacosSwitchConfig switchConfig;
     @Autowired private JudgeManager judges;
+    @Autowired(required = false) private RemoteSubmitPolicyValidator policyValidator;
     @Value("${hoj.personal.remote.enabled:false}") private boolean enabled;
     private final ObjectMapper json=new ObjectMapper();
 
@@ -70,6 +71,7 @@ public class PersonalRemoteSubmissionManager {
     }
     private Context context(PersonalRemoteSubmissionDTO input,AccountProfile actor) {
         validateScope(input);
+        if(policyValidator!=null) policyValidator.requireAllowed(RemoteSubmitPolicyValidator.COOKIE, value(input.cid)>0?input.cid:null, value(input.tid)>0?input.tid:null);
         Judge judge=new Judge().setCid(value(input.cid)).setGid(value(input.gid)==0?null:input.gid).setUid(actor.getUid());
         checked(()->{
             access.validateAccess(value(input.cid)>0?HOJAccessEnum.CONTEST_JUDGE:value(input.gid)>0?HOJAccessEnum.GROUP_JUDGE:HOJAccessEnum.PUBLIC_JUDGE);

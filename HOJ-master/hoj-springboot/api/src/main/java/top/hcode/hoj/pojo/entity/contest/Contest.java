@@ -128,6 +128,9 @@ public class Contest implements Serializable {
     @ApiModelProperty(value = "是否允许本地IDE（开启时不统计切屏与粘贴异常）")
     private Boolean allowLocalIde;
 
+    @ApiModelProperty(value = "允许的远程题目提交方式（逗号分隔：SYNC,PLUGIN,COOKIE,PUBLIC）")
+    private String remoteSubmitMethods;
+
     @TableField(fill = FieldFill.INSERT)
     private Date gmtCreate;
 

@@ -45,6 +45,9 @@ public class Training implements Serializable {
 
     private String sourcePlatform;
 
+    @ApiModelProperty(value = "允许的远程题目提交方式（逗号分隔：SYNC,PLUGIN,COOKIE,PUBLIC）")
+    private String remoteSubmitMethods;
+
     @ApiModelProperty(value = "训练题单权限为Private时的密码")
     private String privatePwd;
 

@@ -49,6 +49,8 @@ public class SwitchConfigDTO {
      */
     private Boolean openContestJudge;
 
+    private Boolean openPublicRemoteJudge;
+
     /**
      * 是否隐藏非比赛提交详情的代码(超管不受限制)
      */

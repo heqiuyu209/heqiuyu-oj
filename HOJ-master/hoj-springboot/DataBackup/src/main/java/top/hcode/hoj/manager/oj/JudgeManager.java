@@ -109,6 +109,9 @@ public class JudgeManager {
     @Autowired
     private NacosSwitchConfig nacosSwitchConfig;
 
+    @Autowired(required = false)
+    private top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator remoteSubmitPolicyValidator;
+
     /**
      * @MethodName submitProblemJudge
      * @Description 核心方法 判题通过openfeign调用判题系统服务
@@ -129,6 +132,17 @@ public class JudgeManager {
         boolean isContestSubmission = !virtual && judgeDto.getCid() != null && judgeDto.getCid() != 0;
         boolean isTrainingSubmission = !virtual && judgeDto.getTid() != null && judgeDto.getTid() != 0;
         boolean remote = Boolean.TRUE.equals(judgeDto.getIsRemote());
+
+        if (remote && !virtual && remoteSubmitPolicyValidator != null) {
+            try {
+                remoteSubmitPolicyValidator.requireAllowed(
+                        top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator.PUBLIC,
+                        isContestSubmission ? judgeDto.getCid() : null,
+                        isTrainingSubmission ? judgeDto.getTid() : null);
+            } catch (top.hcode.hoj.common.exception.ObjectiveException e) {
+                throw new StatusForbiddenException(e.getMessage());
+            }
+        }
 
         SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
         if (!isContestSubmission && switchConfig.getDefaultSubmitInterval() > 0) { // 非比赛提交有限制限制

@@ -5,19 +5,20 @@
       <el-option v-for="account in accounts" :key="account.id" :label="account.handle" :value="account.id" />
     </el-select>
     <div class="cf-sync-controls">
-      <a v-if="submitUrl" :href="submitUrl" target="_blank" rel="noopener noreferrer"
+      <a v-if="submitUrl && allowSync" :href="submitUrl" target="_blank" rel="noopener noreferrer"
         class="el-button el-button--default el-button--small">去 CF 提交 <i class="el-icon-top-right" aria-hidden="true" /></a>
       <template v-if="selected">
-        <el-button size="small" :loading="requesting" :disabled="loading || waiting && !scope" @click="refresh(true)">同步 CF 记录</el-button>
+        <el-button v-if="allowSync" size="small" :loading="requesting" :disabled="loading || waiting && !scope" @click="refresh(true)">同步 CF 记录</el-button>
         <CodeforcesBrowserSubmit
           v-if="browserSubmit"
           :problem="problem" :account="selected" :scope="scope" :code="code" :language="language" :disabled="disabled || loading"
           @synced="submissionSynced"
         />
+        <span v-if="!allowSync && !browserSubmit" class="cf-sync-disabled">当前管理员未开放 CF 同步或插件提交</span>
       </template>
       <span v-else-if="loading" role="status">正在读取关联账号</span>
       <el-button v-else-if="error" size="small" @click="refresh()">重新读取账号</el-button>
-      <router-link v-else :to="userHome">关联并验证 CF 账号</router-link>
+      <router-link v-else :to="{ name: 'Setting' }" class="cf-bind-guide">未绑定已验证 CF 账号，点击前往「设置 → 跨平台账号关联」</router-link>
     </div>
     <p v-if="error" class="cf-sync-error" role="alert">{{ error }}</p>
     <p v-else-if="status" role="status">{{ status }}</p>
@@ -42,6 +43,7 @@ export default {
     problem: { type: String, required: true },
     submitUrl: { type: String, default: '' },
     scope: { type: Object, default: null },
+    allowSync: { type: Boolean, default: true },
     browserSubmit: Boolean,
     code: { type: String, default: '' },
     language: { type: String, default: '' },

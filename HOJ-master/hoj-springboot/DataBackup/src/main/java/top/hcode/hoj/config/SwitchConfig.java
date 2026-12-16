@@ -72,6 +72,11 @@ public class SwitchConfig {
     private Boolean openContestJudge = true;
 
     /**
+     * 是否对外开放公共账号远程判题池（默认关闭，推荐使用个人同步或 HOJKit 插件提交）
+     */
+    private Boolean openPublicRemoteJudge = false;
+
+    /**
      * 是否隐藏非比赛提交详情的代码（超管不受限制）
      */
     private Boolean hideNonContestSubmissionCode = false;

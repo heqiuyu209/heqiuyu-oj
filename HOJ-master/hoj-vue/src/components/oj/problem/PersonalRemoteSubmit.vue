@@ -2,7 +2,7 @@
   <section class="personal-remote-submit" aria-label="远程提交">
     <div class="remote-heading">
       <strong><i class="el-icon-connection" /> {{ platformName }} 提交</strong>
-      <el-radio-group v-if="!isNowCoder && !codeforcesPracticeUrl" v-model="mode" size="mini" :disabled="busy" @change="modeChanged">
+      <el-radio-group v-if="!isNowCoder && !codeforcesPracticeUrl && policy.allowPublic" v-model="mode" size="mini" :disabled="busy" @change="modeChanged">
         <el-radio-button label="personal">本人账号</el-radio-button>
         <el-radio-button label="public">公共账号</el-radio-button>
       </el-radio-group>
@@ -14,7 +14,8 @@
         :problem="sourceProblem"
         :submit-url="codeforcesPracticeUrl"
         :scope="codeforcesSyncScope"
-        :browser-submit="!scope.cid && ($route.path.startsWith('/problem/') || Boolean(scope.tid))"
+        :allow-sync="policy.allowSync"
+        :browser-submit="policy.allowPlugin && ($route.path.startsWith('/problem/') || Boolean(scope.tid) || Boolean(scope.cid))"
         :code="code"
         :language="language"
         :disabled="disabled"
@@ -95,7 +96,7 @@ export default {
   name: 'PersonalRemoteSubmit',
   components: { CodeforcesPracticeSync, RemoteCredentialSettings },
   props: { scope: { type: Object, required: true }, code: { type: String, default: '' }, language: { type: String, default: '' }, sourceProblem: { type: String, default: '' }, disabled: Boolean },
-  data: () => ({ mode: 'personal', showSiteSubmit: false, submissionSupported: null, accounts: [], accountId: null, languages: {}, languageId: '', offerId: '', error: '', busy: false, loadingAccounts: false, loadingLanguages: false, pending: null, submitId: null, sourceNoticeId: null, task: null, verdict: null, resultHidden: false, epoch: 0, languageEpoch: 0, accountEpoch: 0, statusEpoch: 0, timer: null, disposed: false }),
+  data: () => ({ mode: 'personal', policy: { allowSync: true, allowPlugin: true, allowCookie: true, allowPublic: false }, showSiteSubmit: false, submissionSupported: null, accounts: [], accountId: null, languages: {}, languageId: '', offerId: '', error: '', busy: false, loadingAccounts: false, loadingLanguages: false, pending: null, submitId: null, sourceNoticeId: null, task: null, verdict: null, resultHidden: false, epoch: 0, languageEpoch: 0, accountEpoch: 0, statusEpoch: 0, timer: null, disposed: false }),
   computed: {
     actor() { return this.$store.getters.isAuthenticated ? this.$store.getters.userInfo.uid || '' : ''; },
     context() { return JSON.stringify([this.actor, this.scope.pid, this.scope.cid || 0, this.scope.tid || 0, this.scope.gid || 0]); },
@@ -180,11 +181,13 @@ export default {
       if (this.showSiteSubmit && this.submissionSupported === null && !this.loadingAccounts) this.refreshAccounts();
     },
     reset() {
+      this.mode = 'personal';
       this.showSiteSubmit = false;
       this.sourceNoticeId = null;
       this.epoch++; this.languageEpoch++; this.accountEpoch++; this.statusEpoch++; clearTimeout(this.timer);
       this.submissionSupported = null; this.accounts = []; this.accountId = null; this.languages = {}; this.languageId = ''; this.offerId = ''; this.error = ''; this.busy = false; this.loadingAccounts = false; this.loadingLanguages = false; this.task = null; this.submitId = null; this.pending = null; this.verdict = null; this.resultHidden = false;
       this.modeChanged();
+      this.loadPolicy();
       if (!this.actor) return;
       const saved = readPreference(this.storageKey, null);
       if (saved && saved.requestId) {
@@ -194,6 +197,26 @@ export default {
         this.check();
       }
       if (!this.codeforcesPracticeUrl && (!this.sourceSubmitUrl || this.showSiteSubmit)) this.refreshAccounts();
+    },
+    async loadPolicy() {
+      const epoch = this.epoch, context = this.context;
+      try {
+        const params = {};
+        if (this.scope.cid) params.cid = this.scope.cid;
+        else if (this.scope.tid) params.tid = this.scope.tid;
+        const data = responseData(await api.remoteSubmitPolicy(params));
+        if (!this.current(epoch, context)) return;
+        this.policy = {
+          allowSync: data.allowSync !== false,
+          allowPlugin: data.allowPlugin !== false,
+          allowCookie: data.allowCookie !== false,
+          allowPublic: data.allowPublic === true,
+        };
+        if (!this.policy.allowPublic && this.mode === 'public') {
+          this.mode = 'personal';
+          this.modeChanged();
+        }
+      } catch (_) {}
     },
     accountChanged() { this.languageEpoch++; this.loadingLanguages = false; this.offerId = ''; this.languages = {}; this.languageId = ''; this.error = ''; },
     async refreshAccounts() {

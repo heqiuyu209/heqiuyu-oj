@@ -37,6 +37,13 @@
                         >
                         </el-switch>
                     </el-form-item>
+                    <el-form-item label="开放公共账号远程判题池" label-width="320px">
+                        <el-switch
+                            v-model="switchConfig.openPublicRemoteJudge"
+                            active-color="#13ce66"
+                        >
+                        </el-switch>
+                    </el-form-item>
                     <el-form-item :label="$t('m.Hide_Non_Contest_Submission_Code')" label-width="320px">
                         <el-switch
                             v-model="switchConfig.hideNonContestSubmissionCode"

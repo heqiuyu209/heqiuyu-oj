@@ -35,6 +35,8 @@ public class TrainingVO implements Serializable {
 
     private String sourcePlatform;
 
+    private String remoteSubmitMethods;
+
     private String course;
 
     private List<Tag> algorithmTags;

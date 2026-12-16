@@ -42,7 +42,7 @@ class CodeforcesBrowserSubmitAuthorizationTest {
             MockHttpServletResponse response = new MockHttpServletResponse();
             NewSubmission input = new NewSubmission();
             assertThrows(UnauthenticatedException.class, () -> controller.create(input, response));
-            assertThrows(UnauthenticatedException.class, () -> controller.latest("CF-4A", null, null, response));
+            assertThrows(UnauthenticatedException.class, () -> controller.latest("CF-4A", null, null, null, null, response));
             assertThrows(UnauthenticatedException.class, () -> controller.status(1, response));
             verifyNoInteractions(manager);
             assertEquals(401, controller.claim(1, null, response).getStatus());
@@ -53,10 +53,10 @@ class CodeforcesBrowserSubmitAuthorizationTest {
             subject.login(new UsernamePasswordToken("owner", "test"));
             ThreadContext.bind(subject);
             controller.create(input, response);
-            controller.latest("CF-4A", null, null, response);
+            controller.latest("CF-4A", null, null, null, null, response);
             controller.status(1, response);
             verify(manager).create(input);
-            verify(manager).latest("CF-4A", null, null);
+            verify(manager).latest("CF-4A", null, null, null, null);
             verify(manager).status(1);
         } finally {
             ThreadContext.remove();

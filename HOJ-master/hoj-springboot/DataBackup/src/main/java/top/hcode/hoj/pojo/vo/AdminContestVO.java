@@ -111,6 +111,9 @@ public class AdminContestVO {
     @ApiModelProperty(value = "是否允许本地IDE")
     private Boolean allowLocalIde;
 
+    @ApiModelProperty(value = "允许的远程题目提交方式")
+    private String remoteSubmitMethods;
+
     private Date gmtCreate;
 
     private Date gmtModified;

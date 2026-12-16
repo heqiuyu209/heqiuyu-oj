@@ -9,4 +9,5 @@ export default {
   personalRemoteReconcile: id => axios.post(root + '/submissions/' + encodeURIComponent(id) + '/reconcile'),
   personalRemoteCancel: id => axios.post(root + '/submissions/' + encodeURIComponent(id) + '/cancel'),
   personalRemoteCloseUnconfirmed: id => axios.post(root + '/submissions/' + encodeURIComponent(id) + '/close-unconfirmed', undefined, { hojInlineError: true }),
+  remoteSubmitPolicy: params => axios.get('/api/remote-submit/policy', { params, hojInlineError: true }),
 };

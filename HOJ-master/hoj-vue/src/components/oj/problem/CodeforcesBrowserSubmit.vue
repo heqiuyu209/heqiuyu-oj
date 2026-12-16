@@ -84,8 +84,13 @@ export default {
   computed: {
     active() { return this.task && pending.includes(this.task.state); },
     trainingId() { return this.scope && this.scope.trainingId ? Number(this.scope.trainingId) : null; },
+    contestId() { return this.scope && this.scope.contestId ? Number(this.scope.contestId) : null; },
+    displayId() { return this.scope && this.scope.displayId ? String(this.scope.displayId) : null; },
     groupId() { return this.scope && this.scope.groupId ? Number(this.scope.groupId) : null; },
     submissionRoute() {
+      if (this.contestId) {
+        return { name: 'ContestSubmissionDetails', params: { contestID: this.contestId, submitID: this.task.submitId } };
+      }
       if (this.groupId) {
         return { name: 'GroupSubmissionDetails', params: { groupID: this.groupId, submitID: this.task.submitId } };
       }
@@ -97,6 +102,8 @@ export default {
         language: this.language,
         accountId: this.account.id,
         problem: this.problem,
+        ...(this.contestId ? { contestId: this.contestId } : {}),
+        ...(this.displayId ? { displayId: this.displayId } : {}),
         ...(this.trainingId ? { trainingId: this.trainingId } : {}),
         ...(this.groupId ? { groupId: this.groupId } : {}),
       };
@@ -144,6 +151,8 @@ export default {
         const response = this.task
           ? await api.codeforcesBrowserSubmission(this.task.id)
           : await api.latestCodeforcesBrowserSubmission(this.problem, {
+              ...(this.contestId ? { contestId: this.contestId } : {}),
+              ...(this.displayId ? { displayId: this.displayId } : {}),
               ...(this.trainingId ? { trainingId: this.trainingId } : {}),
               ...(this.groupId ? { groupId: this.groupId } : {}),
             });
