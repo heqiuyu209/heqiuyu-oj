@@ -21,7 +21,7 @@
         </el-menu-item>
         <el-menu-item index="/admin/data-screen">
           <i class="el-icon-data-line fa-size" aria-hidden="true"></i
-          >数据大屏
+          >{{ $t('m.Data_Screen') }}
         </el-menu-item>
         <!-- <el-submenu v-if="isSuperAdmin" index="general"> -->
         <el-submenu index="general" v-if="isSuperAdmin">
@@ -212,6 +212,18 @@
               <mu-icon value=":fa fa-tachometer" size="24"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.Dashboard') }}</mu-list-item-title>
+          </mu-list-item>
+
+          <mu-list-item
+            button
+            to="/admin/data-screen"
+            @click="opendrawer = !opendrawer"
+            active-class="mobile-menu-active"
+          >
+            <mu-list-item-action>
+              <mu-icon value=":el-icon-data-line" size="24"></mu-icon>
+            </mu-list-item-action>
+            <mu-list-item-title>{{ $t('m.Data_Screen') }}</mu-list-item-title>
           </mu-list-item>
 
           <mu-list-item

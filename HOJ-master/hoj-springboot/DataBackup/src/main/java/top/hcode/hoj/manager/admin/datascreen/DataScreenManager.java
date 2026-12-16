@@ -6,10 +6,8 @@ import top.hcode.hoj.mapper.JudgeMapper;
 import top.hcode.hoj.manager.oj.LearningRankManager;
 import top.hcode.hoj.pojo.vo.DataScreenProblemVO;
 import top.hcode.hoj.pojo.vo.DataScreenSubmissionVO;
-import top.hcode.hoj.pojo.vo.DataScreenUserRankVO;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,13 +21,39 @@ public class DataScreenManager {
     private static final int USER_RANK_LIMIT = 50;
     private static final int RECENT_SUBMISSION_LIMIT = 50;
 
+    /** 前端 20s 轮询一次，六条全表聚合在此期限内直接复用上一次结果 */
+    private static final long CACHE_TTL_MILLIS = 30_000L;
+
     @Autowired
     private JudgeMapper judgeMapper;
 
     @Autowired
     private LearningRankManager learningRankManager;
 
+    /** 一次聚合的快照；整体替换以保证数据与生成时间成对读取 */
+    private static class Snapshot {
+        private final Map<String, Object> data;
+        private final long createdAtMillis;
+
+        Snapshot(Map<String, Object> data, long createdAtMillis) {
+            this.data = data;
+            this.createdAtMillis = createdAtMillis;
+        }
+    }
+
+    private volatile Snapshot snapshot;
+
     public Map<String, Object> getDataScreenInfo() {
+        Snapshot cached = snapshot;
+        if (cached != null && System.currentTimeMillis() - cached.createdAtMillis < CACHE_TTL_MILLIS) {
+            return cached.data;
+        }
+        Snapshot fresh = new Snapshot(loadDataScreenInfo(), System.currentTimeMillis());
+        snapshot = fresh;
+        return fresh.data;
+    }
+
+    private Map<String, Object> loadDataScreenInfo() {
         Map<String, Object> result = new HashMap<>();
 
         Map<String, Object> overview = judgeMapper.getDataScreenOverview();
@@ -41,13 +65,7 @@ public class DataScreenManager {
         result.put("dailyTrend", judgeMapper.getDataScreenDailyTrend(TREND_DAYS));
         result.put("hourlyTrend", judgeMapper.getDataScreenHourlyTrend());
         result.put("problemRank", judgeMapper.getDataScreenProblemRank(PROBLEM_RANK_LIMIT));
-        List<DataScreenUserRankVO> userRank = judgeMapper.getDataScreenUserRank(USER_RANK_LIMIT);
-        userRank.forEach(rank -> {
-            if (rank.getAcRate() == null && rank.getSubmitCount() != null && rank.getSubmitCount() > 0) {
-                rank.setAcRate(Math.round(rank.getAcCount() * 1000.0 / rank.getSubmitCount()) / 10.0);
-            }
-        });
-        result.put("userRank", userRank);
+        result.put("userRank", judgeMapper.getDataScreenUserRank(USER_RANK_LIMIT));
         result.put("recentSubmissions", judgeMapper.getDataScreenRecentSubmissions(RECENT_SUBMISSION_LIMIT));
         result.put("groupRanks", learningRankManager.groupLeaderboards());
 

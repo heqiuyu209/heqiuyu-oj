@@ -44,33 +44,40 @@ public class LearningRankManager {
      * and members [{uid, username, nickname, avatar, solved, rank}] ordered by solved desc.
      */
     public List<Map<String, Object>> groupLeaderboards() {
+        // one row per distinct solved (uid, pid, tag); public standalone practice only,
+        // no contests, no papers, not own problems
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT j.uid, u.username, u.nickname, u.avatar, t.name AS tag_name, COUNT(DISTINCT j.pid) AS solved " +
+                "SELECT DISTINCT j.uid, u.username, u.nickname, u.avatar, j.pid, t.name AS tag_name " +
                 "FROM judge j " +
                 "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) " +
                 "JOIN user_info u ON u.uuid = j.uid AND (p.author IS NULL OR p.author <> u.username) " +
                 "JOIN problem_tag pt ON pt.pid = j.pid " +
                 "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL " +
-                "WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL " +
-                "GROUP BY j.uid, u.username, u.nickname, u.avatar, t.name");
+                "WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL");
 
-        // groupCode -> uid -> aggregated distinct-problem count and identity
+        // groupCode -> uid -> identity, plus the distinct solved pids of that group
         Map<String, Map<String, Map<String, Object>>> byGroup = new HashMap<>();
+        Map<String, Map<String, Set<Long>>> solvedPids = new HashMap<>();
         for (Map<String, Object> row : rows) {
             AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("tag_name"));
             if (topic == null) continue;
-            Map<String, Map<String, Object>> users = byGroup.computeIfAbsent(topic.getGroupCode(), key -> new HashMap<>());
-            Map<String, Object> entry = users.computeIfAbsent((String) row.get("uid"), key -> {
+            String groupCode = topic.getGroupCode();
+            String uid = (String) row.get("uid");
+            Map<String, Map<String, Object>> users = byGroup.computeIfAbsent(groupCode, key -> new HashMap<>());
+            users.computeIfAbsent(uid, key -> {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("uid", key);
                 item.put("username", row.get("username"));
                 item.put("nickname", row.get("nickname"));
                 item.put("avatar", row.get("avatar"));
-                item.put("solved", 0L);
                 return item;
             });
-            entry.put("solved", number(entry.get("solved")) + number(row.get("solved")));
+            // a problem may carry several tags of the same group; count each problem once
+            solvedPids.computeIfAbsent(groupCode, key -> new HashMap<>())
+                    .computeIfAbsent(uid, key -> new HashSet<>()).add(number(row.get("pid")));
         }
+        byGroup.forEach((groupCode, users) -> users.forEach((uid, entry) ->
+                entry.put("solved", (long) solvedPids.get(groupCode).get(uid).size())));
 
         List<Map<String, Object>> result = new ArrayList<>();
         Map<String, String> groups = catalog.groups();

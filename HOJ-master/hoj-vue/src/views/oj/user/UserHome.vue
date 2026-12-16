@@ -266,12 +266,15 @@ export default {
       const uid = this.$route.query.uid;
       const username = this.$route.query.username;
       this.loading = true;
+      // 切换查看其他用户时先清掉上一位的称号，避免加载完成前残留
+      this.algorithmTitle = '';
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
         this.profile = res.data.data;
         // 算法称号：仅当该用户有 AC 记录时后端才返回数据
         api.getUserAlgorithmTitle(this.profile.uid).then((res2) => {
+          if (request !== this.profileRequest) return;
           this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
         }).catch(() => {});
         this.$nextTick((_) => {

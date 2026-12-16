@@ -246,10 +246,11 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 数据大屏：成员做题排行 -->
+    <!-- 数据大屏：成员做题排行（AC 按题去重，通过率仍按 AC 提交数 / 总提交数计算） -->
     <select id="getDataScreenUserRank" resultType="top.hcode.hoj.pojo.vo.DataScreenUserRankVO">
         SELECT j.uid, u.username, u.nickname, u.school, u.avatar,
-        COUNT(IF(j.status=0,1,NULL)) AS acCount,
+        COUNT(DISTINCT IF(j.status=0, j.pid, NULL)) AS acCount,
+        ROUND(COUNT(IF(j.status=0,1,NULL)) * 100.0 / COUNT(j.submit_id), 1) AS acRate,
         COUNT(j.submit_id) AS submitCount
         FROM judge j
         LEFT JOIN user_info u ON u.uuid = j.uid

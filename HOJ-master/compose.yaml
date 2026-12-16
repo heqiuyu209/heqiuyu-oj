@@ -127,6 +127,7 @@ services:
       - ./sqlAndsetting/judge-manual-receipt.sql:/docker-entrypoint-initdb.d/17-judge-manual-receipt.sql:ro
       - ./sqlAndsetting/codeforces-browser-submit-scope.sql:/docker-entrypoint-initdb.d/18-codeforces-browser-submit-scope.sql:ro
       - ./sqlAndsetting/ai-shared-quota.sql:/docker-entrypoint-initdb.d/19-ai-shared-quota.sql:ro
+      - ./sqlAndsetting/user-algorithm-title.sql:/docker-entrypoint-initdb.d/20-user-algorithm-title.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

@@ -11,8 +11,8 @@ import java.util.stream.Collectors;
 /**
  * Rebuilds per-user algorithm-direction titles such as "{school}第一图论手".
  *
- * Data flow: one SQL aggregates distinct solved problems per user per tag, tags are
- * mapped to groups via AlgorithmCatalog, per-group ranks are computed in memory, then
+ * Data flow: one SQL lists distinct solved problems per user per tag, tags are
+ * mapped to groups via AlgorithmCatalog and deduped by pid per group, per-group ranks are computed in memory, then
  * each user's titles are converged into ONE display title (PRIMARY row) plus per-group
  * detail rows. The school prefix always comes from user_info.school at build time —
  * never hard-coded. Users with zero AC get no rows at all, so the front end can treat
@@ -67,41 +67,40 @@ public class UserTitleRankManager {
      */
     @Transactional
     public void rebuild() {
-        // distinct solved problems per (uid, tag); public standalone practice only,
+        // one row per distinct solved (uid, pid, tag); public standalone practice only,
         // excluding contests, group problems, papers and own problems
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT j.uid, u.school, t.name AS tag_name, COUNT(DISTINCT j.pid) AS solved " +
+                "SELECT DISTINCT j.uid, u.school, j.pid, t.name AS tag_name " +
                 "FROM judge j " +
                 "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) " +
                 "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND (p.author IS NULL OR p.author <> u.username) " +
                 "JOIN problem_tag pt ON pt.pid = j.pid " +
                 "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL " +
-                "WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL " +
-                "GROUP BY j.uid, u.school, t.name");
+                "WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL");
 
-        // groupCode -> uid -> {solved, school}
-        Map<String, Map<String, long[]>> byGroup = new HashMap<>();
+        // groupCode -> uid -> distinct solved pids; a problem may carry several tags
+        // of the same group, so dedupe by pid instead of adding up per-tag counts
+        Map<String, Map<String, Set<Long>>> byGroup = new HashMap<>();
         Map<String, String> userSchool = new HashMap<>();
         for (Map<String, Object> row : rows) {
             AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("tag_name"));
             if (topic == null) continue;
             String uid = (String) row.get("uid");
             userSchool.put(uid, (String) row.get("school"));
-            // a problem may carry several tags of the same group; count distinct problems
             byGroup.computeIfAbsent(topic.getGroupCode(), key -> new HashMap<>())
-                    .merge(uid, new long[]{number(row.get("solved"))},
-                            (a, b) -> new long[]{Math.max(a[0], b[0])});
+                    .computeIfAbsent(uid, key -> new HashSet<>()).add(number(row.get("pid")));
         }
 
         // groupCode -> uid -> rank (dense-ish competition rank: betterCount + 1)
         Map<String, Map<String, Integer>> ranks = new HashMap<>();
         Map<String, Map<String, Long>> solvedByGroup = new HashMap<>();
-        for (Map.Entry<String, Map<String, long[]>> entry : byGroup.entrySet()) {
+        for (Map.Entry<String, Map<String, Set<Long>>> entry : byGroup.entrySet()) {
             Map<String, Integer> groupRanks = new HashMap<>();
             Map<String, Long> groupSolved = new HashMap<>();
-            entry.getValue().forEach((uid, pair) -> {
-                groupSolved.put(uid, pair[0]);
-                long better = entry.getValue().values().stream().filter(p -> p[0] > pair[0]).count();
+            entry.getValue().forEach((uid, pids) -> {
+                long solved = pids.size();
+                groupSolved.put(uid, solved);
+                long better = entry.getValue().values().stream().filter(s -> s.size() > solved).count();
                 groupRanks.put(uid, (int) (better + 1));
             });
             ranks.put(entry.getKey(), groupRanks);
