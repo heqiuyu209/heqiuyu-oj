@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -24,28 +25,39 @@ public class UserTitleManager {
     @Autowired private UserTitleRankManager ranks;
 
     private final AtomicBoolean rebuilding = new AtomicBoolean(false);
+    private volatile boolean initialized = false;
 
-    /** The user's display title, or null when they have no AC-earned title yet. */
     public Map<String, Object> displayTitleOf(String uid) {
         refreshIfStale();
         return ranks.displayTitleOf(uid);
     }
 
     private void refreshIfStale() {
+        if (initialized) {
+            return;
+        }
         try {
-            Long stale = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM judge j WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL " +
-                    "AND j.paper_run_id IS NULL AND NOT EXISTS (" +
-                    "  SELECT 1 FROM user_algorithm_title t WHERE t.group_code <> 'PRIMARY' AND t.uid = j.uid" +
-                    ") AND NOT EXISTS (" +
-                    "  SELECT 1 FROM user_algorithm_title t WHERE t.group_code = 'PRIMARY'" +
-                    ")",
-                    Long.class);
-            // lazy rebuild only when the table is empty (fresh deployment or never built);
-            // the weekly cron covers the normal case, per-read rebuilds would be too costly
-            if (stale != null && stale > 0 && !rebuilding.compareAndSet(false, true)) return;
-            if (stale != null && stale > 0) {
-                try { ranks.rebuild(); } finally { rebuilding.set(false); }
+            List<Integer> existing = jdbc.queryForList(
+                    "SELECT 1 FROM user_algorithm_title WHERE group_code = 'PRIMARY' LIMIT 1",
+                    Integer.class);
+            if (!existing.isEmpty()) {
+                initialized = true;
+                return;
+            }
+            Integer hasAc = jdbc.queryForList(
+                    "SELECT 1 FROM judge WHERE status = 0 AND cid = 0 AND gid IS NULL AND paper_run_id IS NULL LIMIT 1",
+                    Integer.class).stream().findFirst().orElse(null);
+            if (hasAc == null) {
+                return;
+            }
+            if (!rebuilding.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                ranks.rebuild();
+                initialized = true;
+            } finally {
+                rebuilding.set(false);
             }
         } catch (Exception ignored) {
             rebuilding.set(false);

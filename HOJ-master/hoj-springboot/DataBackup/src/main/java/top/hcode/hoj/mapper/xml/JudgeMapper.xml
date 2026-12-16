@@ -223,16 +223,18 @@
         ORDER BY day
     </select>
 
-    <!-- 数据大屏：近 24 小时每小时提交/AC 趋势 -->
     <select id="getDataScreenHourlyTrend" resultType="java.util.HashMap">
-        SELECT DATE_FORMAT(submit_time, '%H') AS hour,
+        SELECT RIGHT(bucket, 2) AS hour,
         COUNT(*) AS total,
         COUNT(IF(status=0,1,NULL)) AS ac
+        FROM (
+        SELECT DATE_FORMAT(submit_time, '%Y-%m-%d %H') AS bucket, status
         FROM judge
         WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
         AND submit_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
-        GROUP BY hour
-        ORDER BY hour
+        ) t
+        GROUP BY bucket
+        ORDER BY bucket
     </select>
 
     <!-- 数据大屏：题目提交/AC 排行 -->
@@ -284,7 +286,7 @@
         COUNT(IF(status=0 AND DATE(submit_time)=CURDATE(),1,NULL)) AS todayAc,
         COUNT(DISTINCT uid) AS activeUser,
         COUNT(DISTINCT IF(status=0,uid,NULL)) AS activeAcUser,
-        ROUND(COUNT(IF(status=0,1,NULL))*100.0/COUNT(*), 1) AS acRate
+        COALESCE(ROUND(COUNT(IF(status=0,1,NULL))*100.0/NULLIF(COUNT(*), 0), 1), 0) AS acRate
         FROM judge
         WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
     </select>

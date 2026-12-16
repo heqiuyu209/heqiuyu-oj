@@ -1,0 +1,112 @@
+package top.hcode.hoj.controller;
+
+import org.apache.shiro.authc.AuthenticationInfo;
+import org.apache.shiro.authc.AuthenticationToken;
+import org.apache.shiro.authz.AuthorizationInfo;
+import org.apache.shiro.authz.SimpleAuthorizationInfo;
+import org.apache.shiro.authz.UnauthenticatedException;
+import org.apache.shiro.authz.UnauthorizedException;
+import org.apache.shiro.mgt.DefaultSecurityManager;
+import org.apache.shiro.realm.AuthorizingRealm;
+import org.apache.shiro.spring.security.interceptor.AuthorizationAttributeSourceAdvisor;
+import org.apache.shiro.subject.PrincipalCollection;
+import org.apache.shiro.subject.SimplePrincipalCollection;
+import org.apache.shiro.subject.Subject;
+import org.apache.shiro.util.ThreadContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.test.util.ReflectionTestUtils;
+import top.hcode.hoj.common.result.CommonResult;
+import top.hcode.hoj.controller.admin.DataScreenController;
+import top.hcode.hoj.service.admin.datascreen.DataScreenService;
+import top.hcode.hoj.shiro.AccountProfile;
+
+import java.util.Collections;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class DataScreenControllerAuthorizationTest {
+    private DefaultSecurityManager security;
+    private DataScreenService service;
+    private DataScreenController controller;
+
+    @BeforeEach
+    void setup() {
+        security = new DefaultSecurityManager(new AuthorizingRealm() {
+            @Override
+            protected AuthenticationInfo doGetAuthenticationInfo(AuthenticationToken token) {
+                return null;
+            }
+
+            @Override
+            protected AuthorizationInfo doGetAuthorizationInfo(PrincipalCollection principals) {
+                AccountProfile principal = (AccountProfile) principals.getPrimaryPrincipal();
+                SimpleAuthorizationInfo info = new SimpleAuthorizationInfo();
+                if ("root".equals(principal.getUid()) || "admin".equals(principal.getUid())) {
+                    info.addRole(principal.getUid());
+                } else {
+                    info.addRole("default_user");
+                }
+                return info;
+            }
+        });
+        ThreadContext.bind(security);
+        service = mock(DataScreenService.class);
+        DataScreenController target = new DataScreenController();
+        ReflectionTestUtils.setField(target, "dataScreenService", service);
+        AuthorizationAttributeSourceAdvisor advisor = new AuthorizationAttributeSourceAdvisor();
+        advisor.setSecurityManager(security);
+        ProxyFactory factory = new ProxyFactory(target);
+        factory.setProxyTargetClass(true);
+        factory.addAdvisor(advisor);
+        controller = (DataScreenController) factory.getProxy();
+    }
+
+    @AfterEach
+    void cleanup() {
+        ThreadContext.remove();
+        security.destroy();
+    }
+
+    @Test
+    void rejectsUnauthenticatedRequests() {
+        assertThrows(UnauthenticatedException.class, () -> controller.getDataScreenInfo());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsNonAdminUsers() {
+        bind("student");
+        assertThrows(UnauthorizedException.class, () -> controller.getDataScreenInfo());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void allowsRootAndAdminUsers() {
+        CommonResult<Map<String, Object>> expected = CommonResult.successResponse(Collections.singletonMap("ok", true));
+        when(service.getDataScreenInfo()).thenReturn(expected);
+        bind("admin");
+        assertEquals(expected, controller.getDataScreenInfo());
+        bind("root");
+        assertEquals(expected, controller.getDataScreenInfo());
+        verify(service, org.mockito.Mockito.times(2)).getDataScreenInfo();
+    }
+
+    private void bind(String uid) {
+        AccountProfile profile = new AccountProfile();
+        profile.setUid(uid);
+        Subject subject = new Subject.Builder(security)
+                .principals(new SimplePrincipalCollection(profile, "datascreen-test"))
+                .authenticated(true)
+                .buildSubject();
+        ThreadContext.bind(subject);
+    }
+}
