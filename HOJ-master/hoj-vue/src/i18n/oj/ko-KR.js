@@ -2,6 +2,7 @@ export const m = {
   Knowledge: '지식 자료',
   Knowledge_Admin: '지식 자료 관리',
   Learning_Path_Admin: '학습 경로 관리',
+  Data_Screen: '데이터 대시보드',
   Objective_Practice: '객관식 연습',
   Objective_Admin: '객관식 문제와 문제집',
 

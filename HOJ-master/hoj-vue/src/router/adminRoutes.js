@@ -29,16 +29,11 @@ const adminRoutes= [
       meta: { title: 'Login' }
     },
     {
-      path: '/admin/data-screen',
-      name: 'admin-data-screen',
-      component: DataScreen,
-      meta: { title: 'Data Screen', requireAuth: true, requireAdmin: true }
-    },
-    {
       path: '/admin/',
       component: Home,
       meta: { requireAuth:true, requireAdmin: true },
       children: [
+        { path: 'data-screen', name: 'admin-data-screen', component: DataScreen, meta: { title: 'Data Screen' } },
         { path: 'knowledge', name: 'admin-knowledge', component: () => import('@/views/admin/knowledge/KnowledgeAdmin'), meta: { title: 'Knowledge Admin', requireKnowledgeAdmin: true } },
         { path: 'knowledge/learning-path', name: 'admin-learning-path', component: () => import('@/views/admin/knowledge/LearningPathAdmin'), meta: { title: 'Learning Path Admin', requireKnowledgeAdmin: true } },
         { path: 'papers', name: 'admin-papers', component: () => import('@/views/admin/problem/CollectionAdmin'), meta: { title: 'Paper Admin' } },

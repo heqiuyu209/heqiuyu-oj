@@ -1,71 +1,214 @@
 <template>
-  <div class="data-screen">
-    <!-- 背景氛围层：径向光晕跟随 OJ 主题变量，浅色下克制、深色下微光 -->
-    <div class="bg-ambient" aria-hidden="true"></div>
-
-    <!-- 顶部标题栏 -->
+  <section class="admin-data-screen" v-loading="loading">
     <header class="screen-header">
-      <div class="header-side left">
-        <span class="refresh-chip">
-          <i class="el-icon-refresh dot" />每 {{ REFRESH_INTERVAL / 1000 }}s 自动刷新 · 下一轮 {{ countdown }}s
-        </span>
+      <div class="header-copy">
+        <h1>{{ $t('m.Data_Screen') || '数据大屏' }}</h1>
+        <p>实时统计站内练习提交趋势、题目通过情况与算法方向活跃排行。</p>
       </div>
-      <h1 class="header-title">OJ 成员做题数据大屏</h1>
-      <div class="header-side right">
-        <span class="clock">{{ now }}</span>
-        <el-button class="back-btn" size="mini" type="text" icon="el-icon-back" @click="goBack">返回后台</el-button>
+      <div class="header-actions">
+        <span class="refresh-chip" v-if="viewMode === 'single'">
+          <i class="el-icon-refresh dot" aria-hidden="true" />
+          {{ countdown }}s 后自动刷新
+        </span>
+        <span v-if="now" class="clock">{{ now }}</span>
+        <el-button size="mini" plain icon="el-icon-refresh" :loading="refreshing" @click="refreshActiveView">立即刷新</el-button>
       </div>
     </header>
 
-    <!-- 主体三列布局：Grid，窄屏自动降列 -->
-    <main class="screen-body">
-      <!-- 左列：总览指标 + 趋势 -->
-      <section class="column">
-        <div class="stat-grid">
-          <div class="stat-card" v-for="card in statCards" :key="card.label">
-            <div class="stat-value" :class="'tone-' + card.tone">{{ card.value }}</div>
-            <div class="stat-label">{{ card.label }}</div>
+    <div class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">视角</span>
+        <el-radio-group v-model="viewMode" size="mini" @change="onModeChange">
+          <el-radio-button label="single">单视图</el-radio-button>
+          <el-radio-button label="compare">多级对比</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">时间范围</span>
+        <el-radio-group v-model="days" size="mini" @change="onFilterChange">
+          <el-radio-button :label="7">近 7 天</el-radio-button>
+          <el-radio-button :label="30">近 30 天</el-radio-button>
+          <el-radio-button :label="90">近 90 天</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="filter-group" v-if="viewMode === 'single'">
+        <span class="filter-label">年级</span>
+        <el-select v-model="selectedGrade" size="mini" clearable placeholder="全部年级" class="grade-select" @change="fetchData">
+          <el-option v-for="g in availableGrades" :key="g" :label="g + '级'" :value="g" />
+        </el-select>
+      </div>
+      <div class="filter-group" v-else>
+        <span class="filter-label">对比年级</span>
+        <el-select
+          v-model="compareGrades"
+          size="mini"
+          multiple
+          :multiple-limit="4"
+          collapse-tags
+          placeholder="选 1-4 个年级"
+          class="grade-multi-select"
+        >
+          <el-option v-for="g in availableGrades" :key="'m-' + g" :label="g + '级'" :value="g" />
+        </el-select>
+        <el-checkbox v-model="includeSiteAvg">叠加全站均值</el-checkbox>
+        <el-button size="mini" type="primary" :loading="compareLoading" :disabled="!canCompare" @click="fetchCompare">开始对比</el-button>
+      </div>
+    </div>
+
+    <template v-if="viewMode === 'compare'">
+      <el-alert v-if="compareError" :title="compareError" type="warning" :closable="false" show-icon />
+      <div v-else-if="!availableGrades.length" class="chart-empty panel">
+        <i class="el-icon-data-analysis" aria-hidden="true" />
+        <p>还没有带入学年级的账号数据</p>
+        <span>可在「用户管理」或个人资料中维护入学年级（10 位学号会自动识别）</span>
+      </div>
+      <template v-else-if="compareCohorts.length">
+        <div class="compare-kpi-grid" :style="{ gridTemplateColumns: 'repeat(' + Math.min(compareCohorts.length, 3) + ', minmax(0, 1fr))' }">
+          <el-card shadow="never" class="panel" v-for="(cohort, idx) in compareCohorts" :key="cohort.label">
+            <h3 class="panel-title">
+              <span class="cohort-dot" :style="{ background: cohortColor(idx, cohort.isSiteAvg) }" />
+              {{ cohort.label }} · 近 {{ compareResult.days }} 天
+              <span class="title-badge">{{ fmt(cohort.totalUsers) }} 人</span>
+            </h3>
+            <div class="compare-metrics">
+              <div class="compare-metric"><span>活跃率</span><strong class="tone-primary">{{ cohort.activeRate }}%</strong></div>
+              <div class="compare-metric"><span>人均 AC</span><strong class="tone-success">{{ cohort.avgAcPerUser }}</strong></div>
+              <div class="compare-metric"><span>中位数 / P75</span><strong>{{ cohort.medianAc }} / {{ cohort.p75Ac }}</strong></div>
+              <div class="compare-metric"><span>活跃人均 AC</span><strong class="tone-success">{{ cohort.avgAcPerActive }}</strong></div>
+              <div class="compare-metric"><span>活跃人数</span><strong>{{ fmt(cohort.activeUsers) }}</strong></div>
+              <div class="compare-metric"><span>通过率</span><strong>{{ cohort.acRate }}%</strong></div>
+            </div>
+          </el-card>
+        </div>
+
+        <el-card shadow="never" class="panel">
+          <div class="panel-title-row">
+            <h3 class="panel-title"><span class="title-accent" />趋势对比</h3>
+            <el-radio-group v-model="compareMetric" size="mini">
+              <el-radio-button label="avgAc">每日人均 AC</el-radio-button>
+              <el-radio-button label="activeRate">每日活跃率 (%)</el-radio-button>
+              <el-radio-button label="cumAvgAc">累计人均 AC</el-radio-button>
+            </el-radio-group>
           </div>
+          <ECharts :options="compareTrendOptions" :autoresize="true" class="chart" />
+        </el-card>
+
+        <div class="screen-grid">
+          <el-card shadow="never" class="panel">
+            <h3 class="panel-title"><span class="title-accent" />刷题量分层分布（看透平均数陷阱）</h3>
+            <ECharts :options="compareTierOptions" :autoresize="true" class="chart chart-problem" />
+          </el-card>
+          <el-card shadow="never" class="panel">
+            <h3 class="panel-title"><span class="title-accent" />算法方向人均能力雷达图</h3>
+            <ECharts :options="compareRadarOptions" :autoresize="true" class="chart chart-problem" />
+          </el-card>
         </div>
 
-        <div class="panel">
-          <h3 class="panel-title">
-            <span class="title-accent"></span>近 24 小时提交趋势
-            <span class="title-badge" v-if="hourlyEmpty">今日暂无提交</span>
-          </h3>
-          <!-- 空数据时显示占位引导，不留大面积空白 -->
-          <div v-if="hourlyEmpty" class="chart-empty">
-            <i class="el-icon-time"></i>
-            <p>今天还没有提交记录</p>
-            <span>下方 7 天趋势展示了整体活跃度</span>
-          </div>
-          <ECharts v-else :options="hourlyOptions" :autoresize="true" class="chart"></ECharts>
-        </div>
+        <div class="screen-grid" v-if="gradeCohorts.length">
+          <el-card shadow="never" class="panel">
+            <h3 class="panel-title"><span class="title-accent" />近 7 天黑马榜 Top 5</h3>
+            <div class="insight-groups">
+              <div v-for="cohort in gradeCohorts" :key="'star-' + cohort.grade" class="insight-block">
+                <div class="insight-grade">{{ cohort.label }}</div>
+                <p v-if="!cohort.risingStars || !cohort.risingStars.length" class="insight-empty">近 7 天暂无新增 AC</p>
+                <div v-else v-for="u in cohort.risingStars" :key="u.uid" class="insight-row">
+                  <a class="insight-user" @click="goUserHome(u.uid)">{{ u.nickname || u.username }}</a>
+                  <span class="insight-stat tone-success">+{{ u.recent7dAc }} 题</span>
+                  <span class="insight-sub">总 {{ u.totalAc }}</span>
+                  <el-button size="mini" type="text" :disabled="followedSet[u.uid]" @click="quickFollow(u.uid)">
+                    {{ followedSet[u.uid] ? '已关注' : '+ 关注' }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </el-card>
 
-        <div class="panel">
-          <h3 class="panel-title"><span class="title-accent"></span>近 7 天提交 / AC 趋势</h3>
-          <ECharts :options="dailyOptions" :autoresize="true" class="chart"></ECharts>
+          <el-card shadow="never" class="panel">
+            <h3 class="panel-title"><span class="title-accent" />14 天掉队预警（历史 AC ≥ 10）</h3>
+            <div class="insight-groups">
+              <div v-for="cohort in gradeCohorts" :key="'risk-' + cohort.grade" class="insight-block">
+                <div class="insight-grade">{{ cohort.label }}</div>
+                <p v-if="!cohort.atRiskUsers || !cohort.atRiskUsers.length" class="insight-empty">暂无掉队预警队员</p>
+                <div v-else v-for="u in cohort.atRiskUsers" :key="u.uid" class="insight-row">
+                  <a class="insight-user" @click="goUserHome(u.uid)">{{ u.nickname || u.username }}</a>
+                  <span class="insight-stat tone-warn">{{ u.inactiveDays }} 天未交</span>
+                  <span class="insight-sub">历史 {{ u.totalAc }} 题</span>
+                  <el-button size="mini" type="text" :disabled="followedSet[u.uid]" @click="quickFollow(u.uid)">
+                    {{ followedSet[u.uid] ? '已关注' : '+ 关注' }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </el-card>
         </div>
-      </section>
+      </template>
+    </template>
 
-      <!-- 中列：题目通过排行 + 算法方向王者榜 -->
-      <section class="column">
-        <div class="panel">
-          <h3 class="panel-title"><span class="title-accent"></span>题目通过情况 · Top {{ problemRank.length }}</h3>
-          <ECharts :options="problemOptions" :autoresize="true" class="chart chart-problem"></ECharts>
+    <template v-else>
+    <div class="stat-grid">
+      <div class="stat-card" v-for="card in statCards" :key="card.label">
+        <span class="stat-label">{{ card.label }}</span>
+        <strong class="stat-value" :class="'tone-' + card.tone">{{ card.value }}</strong>
+      </div>
+    </div>
+
+    <div class="screen-grid">
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          近 24 小时提交趋势
+          <span class="title-badge" v-if="hourlyEmpty">今日暂无提交</span>
+        </h3>
+        <div v-if="hourlyEmpty" class="chart-empty">
+          <i class="el-icon-time" aria-hidden="true" />
+          <p>今天还没有提交记录</p>
+          <span>右侧 7 天趋势展示了近期整体活跃度</span>
         </div>
+        <ECharts v-else :options="hourlyOptions" :autoresize="true" class="chart" />
+      </el-card>
 
-        <div class="panel panel-center">
-          <h3 class="panel-title"><span class="title-accent"></span>算法方向王者榜</h3>
-          <!-- 方向筛选 tabs：切换查看不同算法分类的学员 -->
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          近 {{ days }} 天提交 / AC 趋势
+        </h3>
+        <ECharts :options="dailyOptions" :autoresize="true" class="chart" />
+      </el-card>
+
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          题目通过情况 · Top {{ problemRank.length }}
+        </h3>
+        <div v-if="!problemRank.length" class="chart-empty">
+          <i class="el-icon-document" aria-hidden="true" />
+          <p>暂无公开题提交记录</p>
+        </div>
+        <ECharts v-else :options="problemOptions" :autoresize="true" class="chart chart-problem" />
+      </el-card>
+
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          算法方向王者榜
+        </h3>
+        <div v-if="!groupRanks.length" class="chart-empty">
+          <i class="el-icon-trophy" aria-hidden="true" />
+          <p>暂无已上榜方向</p>
+        </div>
+        <template v-else>
           <div class="group-tabs scroll-thin">
-            <button v-for="group in groupRanks" :key="group.groupCode" type="button"
-                    class="group-tab" :class="{ active: activeGroup === group.groupCode }"
-                    @click="activeGroup = group.groupCode">
+            <button
+              v-for="group in groupRanks"
+              :key="group.groupCode"
+              type="button"
+              class="group-tab"
+              :class="{ active: activeGroup === group.groupCode }"
+              @click="activeGroup = group.groupCode"
+            >
               {{ group.groupName }}
             </button>
           </div>
-          <!-- 当前方向 Top3 称号 -->
           <div class="group-champions-row" v-if="currentGroup">
             <div class="champion" v-for="user in currentGroup.top" :key="user.uid" :class="'champion-' + user.rank">
               <span class="champion-medal">{{ user.rank }}</span>
@@ -74,7 +217,6 @@
               <span class="champion-title" v-if="user.title">{{ user.title }}</span>
             </div>
           </div>
-          <!-- 该方向全部学员列表，点击进入个人主页 -->
           <div class="group-members scroll-thin" v-if="currentGroup">
             <div class="member-row" v-for="m in currentGroup.members" :key="m.uid" @click="goUserHome(m.uid)">
               <span class="member-rank">{{ m.rank }}</span>
@@ -84,58 +226,71 @@
               <span class="member-solved">{{ m.solved }} 题</span>
             </div>
           </div>
-        </div>
-      </section>
+        </template>
+      </el-card>
 
-      <!-- 右列：成员排行 + 最新提交 -->
-      <section class="column">
-        <div class="panel">
-          <h3 class="panel-title"><span class="title-accent"></span>成员做题排行 · AC Top {{ userRank.length }}</h3>
-          <div class="scroll-wrap scroll-thin">
-            <table class="rank-table">
-              <thead>
-                <tr><th>#</th><th>成员</th><th>AC</th><th>提交</th><th>通过率</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(item, idx) in userRank" :key="item.uid" class="clickable" @click="goUserHome(item.uid)">
-                  <td><span class="rank-medal" :class="'medal-' + (idx < 3 ? idx + 1 : 'other')">{{ idx + 1 }}</span></td>
-                  <td class="user-cell">
-                    <img class="avatar" :src="item.avatar" onerror="this.style.display='none'" alt="">
-                    <div class="user-names">
-                      <span class="nickname">{{ item.nickname || item.username }}</span>
-                      <span class="username">{{ item.username }}</span>
-                    </div>
-                  </td>
-                  <td class="ac-num">{{ item.acCount }}</td>
-                  <td class="muted">{{ item.submitCount }}</td>
-                  <td class="muted">{{ item.acRate }}%</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          成员做题排行 · AC Top {{ userRank.length }}
+        </h3>
+        <div v-if="!userRank.length" class="chart-empty">
+          <i class="el-icon-user" aria-hidden="true" />
+          <p>暂无成员提交记录</p>
         </div>
+        <div v-else class="scroll-wrap scroll-thin">
+          <table class="rank-table">
+            <thead>
+              <tr><th>#</th><th>成员</th><th>AC</th><th>提交</th><th>通过率</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(item, idx) in userRank" :key="item.uid" class="clickable" @click="goUserHome(item.uid)">
+                <td><span class="rank-medal" :class="'medal-' + (idx < 3 ? idx + 1 : 'other')">{{ idx + 1 }}</span></td>
+                <td class="user-cell">
+                  <img class="avatar" :src="item.avatar" onerror="this.style.display='none'" alt="">
+                  <div class="user-names">
+                    <span class="nickname">{{ item.nickname || item.username }}</span>
+                    <span class="username">{{ item.username }}</span>
+                  </div>
+                </td>
+                <td class="ac-num">{{ item.acCount }}</td>
+                <td class="muted">{{ item.submitCount }}</td>
+                <td class="muted">{{ item.acRate }}%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </el-card>
 
-        <div class="panel">
-          <h3 class="panel-title"><span class="title-accent"></span>最新提交</h3>
-          <div class="scroll-wrap scroll-thin feed-wrap">
-            <div class="scroll-inner" :class="{ scrolling: recentSubmissions.length > 8 }">
-              <div class="submission-item" v-for="sub in recentSubmissions" :key="sub.submitId">
-                <span class="sub-user">{{ sub.nickname || sub.username }}</span>
-                <span class="sub-problem">{{ sub.displayPid }}</span>
-                <span class="sub-status" :style="{ color: statusColor(sub.status) }">{{ statusName(sub.status) }}</span>
-                <span class="sub-time">{{ sub.submitTime }}</span>
-              </div>
+      <el-card shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          最新提交
+        </h3>
+        <div v-if="!recentSubmissions.length" class="chart-empty">
+          <i class="el-icon-tickets" aria-hidden="true" />
+          <p>暂无最新提交</p>
+        </div>
+        <div v-else class="scroll-wrap scroll-thin feed-wrap">
+          <div class="scroll-inner" :class="{ scrolling: recentSubmissions.length > 8 }">
+            <div class="submission-item" v-for="sub in recentSubmissions" :key="sub.submitId">
+              <span class="sub-user">{{ sub.nickname || sub.username }}</span>
+              <span class="sub-problem">{{ sub.displayPid }}</span>
+              <span class="sub-status" :style="{ color: statusColor(sub.status) }">{{ statusName(sub.status) }}</span>
+              <span class="sub-time">{{ sub.submitTime }}</span>
             </div>
           </div>
         </div>
-      </section>
-    </main>
-  </div>
+      </el-card>
+    </div>
+    </template>
+  </section>
 </template>
 
 <script>
 import api from '@/common/api'
 import { JUDGE_STATUS } from '@/common/constants'
+import { appearanceRuntime } from '@/common/appearance'
 
 export default {
   name: 'DataScreen',
@@ -143,6 +298,7 @@ export default {
     return {
       REFRESH_INTERVAL: 20000,
       loading: true,
+      refreshing: false,
       countdown: 20,
       now: '',
       timer: null,
@@ -154,123 +310,285 @@ export default {
       userRank: [],
       recentSubmissions: [],
       groupRanks: [],
-      activeGroup: ''
+      activeGroup: '',
+      availableGrades: [],
+      viewMode: 'single',
+      days: 7,
+      selectedGrade: null,
+      compareGrades: [],
+      includeSiteAvg: true,
+      compareMetric: 'avgAc',
+      compareLoading: false,
+      compareError: '',
+      compareResult: null,
+      followedSet: {}
     }
   },
   computed: {
+    canCompare() {
+      const total = this.compareGrades.length + (this.includeSiteAvg ? 1 : 0)
+      return this.compareGrades.length >= 1 && total >= 2
+    },
+    compareCohorts() {
+      return (this.compareResult && Array.isArray(this.compareResult.cohorts)) ? this.compareResult.cohorts : []
+    },
+    gradeCohorts() {
+      return this.compareCohorts.filter(c => !c.isSiteAvg)
+    },
     statCards() {
       const o = this.overview || {}
       return [
-        { label: '总提交数', value: this.fmt(o.totalSubmit), tone: 'indigo' },
-        { label: '总 AC 数', value: this.fmt(o.totalAc), tone: 'cyan' },
-        { label: '总通过率', value: (o.acRate || 0) + '%', tone: 'indigo' },
-        { label: '今日提交', value: this.fmt(o.todaySubmit), tone: 'cyan' },
-        { label: '今日 AC', value: this.fmt(o.todayAc), tone: 'indigo' },
-        { label: '活跃成员', value: this.fmt(o.activeUser), tone: 'cyan' }
+        { label: '总提交数', value: this.fmt(o.totalSubmit), tone: 'primary' },
+        { label: '总 AC 数', value: this.fmt(o.totalAc), tone: 'success' },
+        { label: '总通过率', value: (o.acRate || 0) + '%', tone: 'primary' },
+        { label: '今日提交', value: this.fmt(o.todaySubmit), tone: 'primary' },
+        { label: '今日 AC', value: this.fmt(o.todayAc), tone: 'success' },
+        { label: '活跃成员', value: this.fmt(o.activeUser), tone: 'primary' }
       ]
     },
-    hourlyEmpty() { return !(this.hourlyTrend && this.hourlyTrend.length) },
-    currentGroup() {
-      if (!this.groupRanks.length) return null;
-      return this.groupRanks.find(g => g.groupCode === this.activeGroup) || this.groupRanks[0];
+    hourlyEmpty() {
+      return !(this.hourlyTrend && this.hourlyTrend.length)
     },
-    // 当前 OJ 主题是否为深色，ECharts 配色随之切换（appearance.js 写入 html[data-theme]）
-    isDark() { return document.documentElement.dataset.theme === 'dark' },
-    // 主题派生的图表公共色
-    chartInk() { return this.isDark ? '#a5bdc9' : '#657c88' },
-    chartLine() { return this.isDark ? 'rgba(122, 203, 229, .18)' : 'rgba(33, 124, 158, .12)' },
-    // 高亮主色：靛紫 → 青绿 渐变（与 OJ 的青色 accent 相邻，不突兀）
+    currentGroup() {
+      if (!this.groupRanks.length) return null
+      return this.groupRanks.find(g => g.groupCode === this.activeGroup) || this.groupRanks[0]
+    },
+    isDark() {
+      return !!appearanceRuntime.dark
+    },
+    chartInk() {
+      return this.isDark ? '#a5bdc9' : '#657c88'
+    },
+    chartLine() {
+      return this.isDark ? 'rgba(122, 203, 229, 0.16)' : 'rgba(33, 124, 158, 0.12)'
+    },
     colors() {
       return {
-        indigo: '#6366f1',
-        cyan: '#06b6d4',
-        violet: '#8b5cf6',
-        ok: '#0ea5e9',
-        warn: '#f59e0b',
-        bad: '#fb7185'
+        primary: this.isDark ? '#5ab0cc' : '#217c9e',
+        primarySoft: this.isDark ? 'rgba(90, 176, 204, 0.28)' : 'rgba(33, 124, 158, 0.24)',
+        success: this.isDark ? '#4db884' : '#2b8a5b',
+        successSoft: this.isDark ? 'rgba(77, 184, 132, 0.24)' : 'rgba(43, 138, 91, 0.22)'
       }
     },
     hourlyOptions() {
       const list = this.hourlyTrend || []
-      const c = this.colors, ink = this.chartInk, line = this.chartLine
+      const c = this.colors
+      const ink = this.chartInk
+      const line = this.chartLine
       return {
-        tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, .92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
         grid: { left: 36, right: 12, top: 34, bottom: 22 },
         legend: { data: ['提交', 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
         xAxis: {
-          type: 'category', data: list.map(i => i.hour + ':00'), boundaryGap: false,
-          axisLine: { show: false }, axisTick: { show: false },
+          type: 'category',
+          data: list.map(i => i.hour + ':00'),
+          boundaryGap: false,
+          axisLine: { show: false },
+          axisTick: { show: false },
           axisLabel: { color: ink, fontSize: 10, interval: 3 }
         },
         yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10 } },
         series: [
           {
-            name: '提交', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, showSymbol: false,
+            name: '提交',
+            type: 'line',
+            smooth: true,
+            symbol: 'circle',
+            symbolSize: 5,
+            showSymbol: false,
             data: list.map(i => i.total),
-            lineStyle: { width: 2.5, color: c.indigo },
-            itemStyle: { color: c.indigo },
-            areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-              { offset: 0, color: 'rgba(99, 102, 241, .28)' }, { offset: 1, color: 'rgba(99, 102, 241, 0)' } ] } }
+            lineStyle: { width: 2.2, color: c.primary },
+            itemStyle: { color: c.primary },
+            areaStyle: {
+              color: {
+                type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [{ offset: 0, color: c.primarySoft }, { offset: 1, color: 'rgba(33, 124, 158, 0)' }]
+              }
+            }
           },
           {
-            name: 'AC', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, showSymbol: false,
+            name: 'AC',
+            type: 'line',
+            smooth: true,
+            symbol: 'circle',
+            symbolSize: 5,
+            showSymbol: false,
             data: list.map(i => i.ac),
-            lineStyle: { width: 2.5, color: c.cyan },
-            itemStyle: { color: c.cyan },
-            areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-              { offset: 0, color: 'rgba(6, 182, 212, .24)' }, { offset: 1, color: 'rgba(6, 182, 212, 0)' } ] } }
+            lineStyle: { width: 2.2, color: c.success },
+            itemStyle: { color: c.success },
+            areaStyle: {
+              color: {
+                type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [{ offset: 0, color: c.successSoft }, { offset: 1, color: 'rgba(43, 138, 91, 0)' }]
+              }
+            }
           }
         ]
       }
     },
     dailyOptions() {
       const list = this.dailyTrend || []
-      const c = this.colors, ink = this.chartInk, line = this.chartLine
+      const c = this.colors
+      const ink = this.chartInk
+      const line = this.chartLine
       return {
-        tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, .92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
         grid: { left: 36, right: 12, top: 34, bottom: 22 },
         legend: { data: ['提交', 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
         xAxis: {
-          type: 'category', data: list.map(i => i.date),
-          axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: ink, fontSize: 10 }
+          type: 'category',
+          data: list.map(i => i.date),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { color: ink, fontSize: 10 }
         },
         yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10 } },
         series: [
-          { name: '提交', type: 'bar', barMaxWidth: 14, itemStyle: { borderRadius: [7, 7, 0, 0], color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-            { offset: 0, color: c.indigo }, { offset: 1, color: 'rgba(99, 102, 241, .35)' } ] } }, data: list.map(i => i.total) },
-          { name: 'AC', type: 'bar', barMaxWidth: 14, itemStyle: { borderRadius: [7, 7, 0, 0], color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-            { offset: 0, color: c.cyan }, { offset: 1, color: 'rgba(6, 182, 212, .35)' } ] } }, data: list.map(i => i.ac) }
+          {
+            name: '提交',
+            type: 'bar',
+            barMaxWidth: 14,
+            itemStyle: { borderRadius: [5, 5, 0, 0], color: c.primary },
+            data: list.map(i => i.total)
+          },
+          {
+            name: 'AC',
+            type: 'bar',
+            barMaxWidth: 14,
+            itemStyle: { borderRadius: [5, 5, 0, 0], color: c.success },
+            data: list.map(i => i.ac)
+          }
         ]
       }
     },
     problemOptions() {
       const list = (this.problemRank || []).slice().reverse()
-      const c = this.colors, ink = this.chartInk
+      const c = this.colors
+      const ink = this.chartInk
       return {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: 'rgba(16, 32, 44, .92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
-        grid: { left: 52, right: 20, top: 8, bottom: 18 },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        grid: { left: 56, right: 20, top: 8, bottom: 18 },
         xAxis: { type: 'value', splitLine: { show: false }, axisLabel: { show: false }, axisLine: { show: false } },
         yAxis: {
-          type: 'category', data: list.map(i => i.displayPid),
-          axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: ink, fontSize: 11 }
+          type: 'category',
+          data: list.map(i => i.displayPid),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { color: ink, fontSize: 11 }
         },
         series: [
           {
-            name: 'AC 数', type: 'bar', stack: 'total', barMaxWidth: 10,
+            name: 'AC 数',
+            type: 'bar',
+            stack: 'total',
+            barMaxWidth: 10,
             data: list.map(i => i.acCount),
-            itemStyle: { borderRadius: [0, 5, 5, 0], color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: [
-              { offset: 0, color: c.indigo }, { offset: 1, color: c.cyan } ] } }
+            itemStyle: { borderRadius: [0, 4, 4, 0], color: c.primary }
           },
           {
-            name: '未通过', type: 'bar', stack: 'total', barMaxWidth: 10,
+            name: '未通过',
+            type: 'bar',
+            stack: 'total',
+            barMaxWidth: 10,
             data: list.map(i => Math.max(i.submitCount - i.acCount, 0)),
-            itemStyle: { borderRadius: [0, 5, 5, 0], color: this.isDark ? 'rgba(165, 189, 201, .22)' : 'rgba(101, 124, 136, .18)' }
+            itemStyle: { borderRadius: [0, 4, 4, 0], color: this.isDark ? 'rgba(165, 189, 201, 0.22)' : 'rgba(101, 124, 136, 0.18)' }
           }
         ]
+      }
+    },
+    compareTrendOptions() {
+      const cohorts = this.compareCohorts
+      const dateSet = Array.from(new Set(
+        cohorts.reduce((acc, c) => acc.concat((c.dailyTrend || []).map(i => i.date)), [])
+      )).sort()
+      const ink = this.chartInk
+      const line = this.chartLine
+      const metric = this.compareMetric
+      return {
+        tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        grid: { left: 42, right: 16, top: 34, bottom: 22 },
+        legend: { data: cohorts.map(c => c.label), textStyle: { color: ink, fontSize: 11 }, top: 0 },
+        xAxis: { type: 'category', data: dateSet, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: ink, fontSize: 10 } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10 } },
+        series: cohorts.map((cohort, idx) => {
+          const map = Object.fromEntries((cohort.dailyTrend || []).map(i => [i.date, i[metric] || 0]))
+          const color = this.cohortColor(idx, cohort.isSiteAvg)
+          return {
+            name: cohort.label,
+            type: 'line',
+            smooth: true,
+            symbolSize: 5,
+            data: dateSet.map(d => map[d] || 0),
+            lineStyle: { width: cohort.isSiteAvg ? 1.8 : 2.3, type: cohort.isSiteAvg ? 'dashed' : 'solid', color },
+            itemStyle: { color }
+          }
+        })
+      }
+    },
+    compareTierOptions() {
+      const cohorts = this.compareCohorts
+      const labels = cohorts.length && cohorts[0].tiers ? cohorts[0].tiers.map(t => t.label) : ['0 题', '1-10 题', '11-30 题', '31-80 题', '80+ 题']
+      const ink = this.chartInk
+      const line = this.chartLine
+      return {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        grid: { left: 42, right: 12, top: 34, bottom: 24 },
+        legend: { data: cohorts.map(c => c.label), textStyle: { color: ink, fontSize: 11 }, top: 0 },
+        xAxis: { type: 'category', data: labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: ink, fontSize: 11 } },
+        yAxis: { type: 'value', max: 100, splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10, formatter: '{value}%' } },
+        series: cohorts.map((cohort, idx) => {
+          const color = this.cohortColor(idx, cohort.isSiteAvg)
+          return {
+            name: cohort.label,
+            type: 'bar',
+            barMaxWidth: 16,
+            data: (cohort.tiers || []).map(t => t.pct || 0),
+            itemStyle: { borderRadius: [4, 4, 0, 0], color }
+          }
+        })
+      }
+    },
+    compareRadarOptions() {
+      const cohorts = this.compareCohorts
+      const baseGroups = cohorts.length && cohorts[0].groupAvgSolved ? cohorts[0].groupAvgSolved : []
+      const maxVal = Math.max(
+        1,
+        ...cohorts.reduce((acc, c) => acc.concat((c.groupAvgSolved || []).map(g => g.avgSolved || 0)), [])
+      )
+      const indicator = baseGroups.map(g => ({ name: g.groupName, max: Math.ceil(maxVal * 1.2) }))
+      const ink = this.chartInk
+      const line = this.chartLine
+      return {
+        tooltip: { backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
+        legend: { data: cohorts.map(c => c.label), textStyle: { color: ink, fontSize: 11 }, bottom: 0 },
+        radar: {
+          center: ['50%', '46%'],
+          radius: '62%',
+          indicator,
+          name: { textStyle: { color: ink, fontSize: 11 } },
+          splitLine: { lineStyle: { color: line } },
+          splitArea: { areaStyle: { color: ['transparent'] } },
+          axisLine: { lineStyle: { color: line } }
+        },
+        series: [{
+          type: 'radar',
+          data: cohorts.map((cohort, idx) => {
+            const map = Object.fromEntries((cohort.groupAvgSolved || []).map(g => [g.groupCode, g.avgSolved || 0]))
+            const color = this.cohortColor(idx, cohort.isSiteAvg)
+            return {
+              name: cohort.label,
+              value: baseGroups.map(g => map[g.groupCode] || 0),
+              lineStyle: { width: 2, type: cohort.isSiteAvg ? 'dashed' : 'solid', color },
+              itemStyle: { color },
+              areaStyle: { opacity: cohort.isSiteAvg ? 0.05 : 0.14, color }
+            }
+          })
+        }]
       }
     }
   },
   mounted() {
+    this.now = new Date().toLocaleString('zh-CN', { hour12: false })
     this.fetchData()
     this.clockTimer = setInterval(() => {
       this.now = new Date().toLocaleString('zh-CN', { hour12: false })
@@ -289,37 +607,101 @@ export default {
     },
     statusColor(status) {
       const color = (JUDGE_STATUS[status] || {}).color
-      // 摒弃纯红纯绿：把状态色映射到柔和的现代色板
-      const map = { green: '#0ea5e9', red: '#fb7185', yellow: '#f59e0b', purple: '#8b5cf6', blue: '#6366f1', gray: '#94a3b8' }
-      return map[color] || '#94a3b8'
+      const map = {
+        green: this.isDark ? '#4db884' : '#2b8a5b',
+        red: '#cf524e',
+        yellow: '#d97706',
+        purple: '#7c5cbf',
+        blue: this.isDark ? '#5ab0cc' : '#217c9e',
+        gray: '#657c88'
+      }
+      return map[color] || '#657c88'
     },
-    goBack() {
-      this.$router.push('/admin/dashboard')
-    },
-    // 跳转到学员个人主页（user-home 路由以 query.uid 定位）
     goUserHome(uid) {
       this.$router.push({ path: '/user-home', query: { uid } })
     },
+    cohortColor(idx, isSiteAvg) {
+      if (isSiteAvg) return '#657c88'
+      const palette = this.isDark
+        ? ['#5ab0cc', '#4db884', '#e5a336', '#9b82db']
+        : ['#217c9e', '#2b8a5b', '#d97706', '#7c5cbf']
+      return palette[idx % palette.length]
+    },
+    quickFollow(uid) {
+      api.followUser(uid).then(() => {
+        this.$set(this.followedSet, uid, true)
+        if (this.$message) this.$message.success('已关注该队员')
+      }).catch(() => {})
+    },
+    refreshActiveView() {
+      if (this.viewMode === 'compare') {
+        this.fetchCompare()
+      } else {
+        this.fetchData()
+      }
+    },
+    onModeChange() {
+      if (this.viewMode === 'compare') {
+        clearInterval(this.timer)
+        if (!this.compareGrades.length && this.availableGrades.length) {
+          this.compareGrades = this.availableGrades.slice(0, Math.min(3, this.availableGrades.length))
+        }
+        if (this.canCompare) this.fetchCompare()
+      } else {
+        this.fetchData()
+      }
+    },
+    onFilterChange() {
+      this.refreshActiveView()
+    },
+    fetchCompare() {
+      if (!this.canCompare) return
+      this.compareLoading = true
+      this.refreshing = true
+      this.compareError = ''
+      api.admin_compareDataScreenGrades({
+        grades: this.compareGrades.join(','),
+        includeSiteAvg: this.includeSiteAvg,
+        days: this.days
+      }).then(res => {
+        this.compareResult = res.data.data || null
+      }).catch(err => {
+        this.compareError = (err && err.data && err.data.msg) || '加载年级对比失败'
+      }).finally(() => {
+        this.compareLoading = false
+        this.refreshing = false
+      })
+    },
     fetchData() {
-      api.admin_getDataScreenInfo().then(res => {
+      this.refreshing = true
+      const params = { days: this.days }
+      if (this.selectedGrade != null && this.selectedGrade !== '') params.grade = this.selectedGrade
+      api.admin_getDataScreenInfo(params).then(res => {
         const data = res.data.data || {}
         this.overview = data.overview || {}
+        this.availableGrades = Array.isArray(data.availableGrades) ? data.availableGrades : []
         this.dailyTrend = data.dailyTrend || []
         this.hourlyTrend = data.hourlyTrend || []
         this.problemRank = data.problemRank || []
         this.userRank = data.userRank || []
         this.recentSubmissions = data.recentSubmissions || []
         this.groupRanks = data.groupRanks || []
-        if (!this.activeGroup && this.groupRanks.length) this.activeGroup = this.groupRanks[0].groupCode
+        if (!this.groupRanks.some(g => g.groupCode === this.activeGroup)) {
+          this.activeGroup = this.groupRanks.length ? this.groupRanks[0].groupCode : ''
+        }
         this.loading = false
+        this.refreshing = false
         this.countdown = this.REFRESH_INTERVAL / 1000
         clearInterval(this.timer)
-        this.timer = setInterval(() => {
-          this.countdown--
-          if (this.countdown <= 0) this.fetchData()
-        }, 1000)
+        if (this.viewMode === 'single') {
+          this.timer = setInterval(() => {
+            this.countdown--
+            if (this.countdown <= 0) this.fetchData()
+          }, 1000)
+        }
       }).catch(() => {
         this.loading = false
+        this.refreshing = false
       })
     }
   }
@@ -327,240 +709,621 @@ export default {
 </script>
 
 <style scoped>
-/* ========== 基础画布：跟随 OJ 主题变量，浅/深色自动切换 ========== */
-.data-screen {
-  min-height: 100vh;
-  background: var(--page);
-  color: var(--text);
-  padding: 18px 22px 22px;
-  box-sizing: border-box;
-  font-family: 'Microsoft YaHei', sans-serif;
-  position: relative;
-}
-/* 氛围光：仅用主题 accent 的低透明径向光晕，浅色克制、深色微光 */
-.bg-ambient {
-  position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background:
-    radial-gradient(ellipse 40% 30% at 88% -4%, rgba(99, 102, 241, .10), transparent 65%),
-    radial-gradient(ellipse 45% 32% at 4% 108%, rgba(6, 182, 212, .10), transparent 65%);
-}
-:root[data-theme='dark'] .bg-ambient,
-html[data-theme='dark'] .data-screen .bg-ambient {
-  background:
-    radial-gradient(ellipse 40% 30% at 88% -4%, rgba(99, 102, 241, .18), transparent 65%),
-    radial-gradient(ellipse 45% 32% at 4% 108%, rgba(6, 182, 212, .16), transparent 65%);
-}
-
-/* ========== 顶栏 ========== */
-.screen-header {
-  position: relative; z-index: 1;
-  display: flex; align-items: center; justify-content: space-between;
-  padding-bottom: 14px;
-}
-.header-title {
-  margin: 0; font-size: 24px; font-weight: 300; letter-spacing: 8px;
-  background: linear-gradient(105deg, var(--text) 20%, #6366f1 55%, #06b6d4 90%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.header-side { display: flex; align-items: center; gap: 14px; min-width: 220px; }
-.header-side.right { justify-content: flex-end; }
-.refresh-chip {
-  font-size: 12px; color: var(--muted);
-  padding: 4px 12px; border-radius: 999px;
-  background: var(--soft); border: 1px solid var(--line);
-}
-.refresh-chip .dot { color: #06b6d4; margin-right: 2px; animation: pulse 2s ease infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-.clock { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.back-btn { color: var(--accent); }
-
-/* ========== 主体三列 Grid：窄屏自动降列 ========== */
-.screen-body {
-  position: relative; z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+.admin-data-screen {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  margin-top: 16px;
-  align-items: start;
+  color: var(--text, #233e4c);
 }
-.column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-@media (max-width: 1280px) {
-  .screen-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .column:nth-child(3) { grid-column: span 2; }
+.screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 12px;
 }
-@media (max-width: 860px) {
-  .screen-body { grid-template-columns: minmax(0, 1fr); }
-  .column:nth-child(3) { grid-column: auto; }
+.header-copy h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--text, #233e4c);
 }
-
-/* ========== 玻璃拟态卡片：毛玻璃 + 微阴影悬浮 ========== */
-.panel, .stat-card {
-  background: var(--glass);
-  backdrop-filter: blur(14px) saturate(1.15);
-  -webkit-backdrop-filter: blur(14px) saturate(1.15);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--shadow), 0 1px 2px rgba(16, 32, 44, .04);
-  transition: box-shadow .25s ease, transform .25s ease;
+.header-copy p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted, #657c88);
 }
-.panel:hover, .stat-card:hover {
-  box-shadow: 0 10px 32px rgba(40, 77, 96, .12), 0 2px 6px rgba(16, 32, 44, .05);
-  transform: translateY(-1px);
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
-html[data-theme='dark'] .panel, html[data-theme='dark'] .stat-card {
-  box-shadow: none;
-  background: var(--glass);
+.refresh-chip {
+  font-size: 12px;
+  color: var(--muted, #657c88);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+}
+.refresh-chip .dot {
+  color: var(--accent, #217c9e);
+  margin-right: 4px;
+}
+.clock {
+  color: var(--muted, #657c88);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  padding: 12px 16px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 12px;
+}
+.filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filter-label {
+  font-size: 12.5px;
+  color: var(--muted, #657c88);
+}
+.grade-select {
+  width: 112px;
+}
+.grade-multi-select {
+  width: 210px;
+}
+.cohort-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.panel-title-row .panel-title {
+  margin-bottom: 0;
+}
+.insight-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.insight-block {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+}
+.insight-grade {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #217c9e);
+  margin-bottom: 6px;
+}
+.insight-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted, #657c88);
+}
+.insight-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
+  border-top: 1px dashed var(--line, #d8e5eb);
+}
+.insight-row:first-of-type {
+  border-top: 0;
+}
+.insight-user {
+  color: var(--text, #233e4c);
+  font-weight: 500;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insight-user:hover {
+  color: var(--accent, #217c9e);
+  text-decoration: underline;
+}
+.insight-stat {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.insight-stat.tone-success {
+  color: #2b8a5b;
+}
+.insight-stat.tone-warn {
+  color: #d97706;
+}
+.insight-sub {
+  font-size: 11.5px;
+  color: var(--muted, #657c88);
+}
+.compare-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.compare-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+}
+.compare-metric span {
+  font-size: 12px;
+  color: var(--muted, #657c88);
+}
+.compare-metric strong {
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.compare-metric strong.tone-primary {
+  color: var(--accent, #217c9e);
+}
+.compare-metric strong.tone-success {
+  color: #2b8a5b;
+}
+html[data-theme='dark'] .compare-metric strong.tone-success {
+  color: #4db884;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 12px;
+}
+.stat-label {
+  font-size: 12px;
+  color: var(--muted, #657c88);
+}
+.stat-value {
+  font-size: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.stat-value.tone-primary {
+  color: var(--accent, #217c9e);
+}
+.stat-value.tone-success {
+  color: #2b8a5b;
+}
+html[data-theme='dark'] .stat-value.tone-success {
+  color: #4db884;
+}
+.screen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
 }
 .panel {
-  padding: 16px 16px 14px;
-  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line, #d8e5eb);
+  background: var(--surface, #ffffff);
+  min-width: 0;
 }
-.panel-center { flex: 1; }
-
-/* 标题：细竖条点缀 + 弱化字号 */
+.panel /deep/ .el-card__body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .panel-title {
-  margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--text);
-  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #233e4c);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .title-accent {
-  width: 3px; height: 14px; border-radius: 2px;
-  background: linear-gradient(180deg, #6366f1, #06b6d4);
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--primary, #217c9e);
   flex-shrink: 0;
 }
 .title-badge {
-  margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted);
-  padding: 2px 10px; border-radius: 999px; background: var(--soft); border: 1px dashed var(--line);
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted, #657c88);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--soft, #f4f8fa);
+  border: 1px dashed var(--line, #d8e5eb);
 }
-
-/* ========== 统计卡 ========== */
-.stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.stat-card { padding: 14px 8px 12px; text-align: center; }
-.stat-value {
-  font-size: 26px; font-weight: 600; font-family: 'Segoe UI', Consolas, monospace;
-  letter-spacing: .5px; font-variant-numeric: tabular-nums;
+.chart {
+  width: 100%;
+  height: 240px;
 }
-.stat-value.tone-indigo { color: #6366f1; }
-.stat-value.tone-cyan { color: #06b6d4; }
-.stat-label { margin-top: 4px; font-size: 12px; color: var(--muted); }
-
-/* ========== 图表 ========== */
-.chart { width: 100%; height: 225px; }
-.chart-problem { height: 300px; }
-/* 24h 空数据占位：轻量引导，不留空白 */
+.chart-problem {
+  height: 290px;
+}
 .chart-empty {
-  height: 225px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  color: var(--muted); gap: 6px;
+  height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted, #657c88);
+  gap: 6px;
 }
-.chart-empty i { font-size: 34px; color: var(--accent); opacity: .5; }
-.chart-empty p { margin: 0; font-size: 13px; color: var(--text); }
-.chart-empty span { font-size: 11px; }
-
-/* ========== 王者榜：方向 tabs + Top3 称号 + 学员列表 ========== */
-.group-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chart-empty i {
+  font-size: 30px;
+  color: var(--accent, #217c9e);
+  opacity: 0.45;
+}
+.chart-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text, #233e4c);
+}
+.chart-empty span {
+  font-size: 12px;
+}
+.group-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
 .group-tab {
-  font: inherit; font-size: 12px; padding: 4px 12px;
-  border-radius: 999px; cursor: pointer;
-  color: var(--muted); background: var(--soft); border: 1px solid var(--line);
-  transition: color .2s, background .2s, border-color .2s;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--muted, #657c88);
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+  transition: color 0.18s, background-color 0.18s, border-color 0.18s;
 }
-.group-tab:hover { color: var(--accent); }
+.group-tab:hover {
+  color: var(--accent, #217c9e);
+  border-color: rgba(33, 124, 158, 0.35);
+}
 .group-tab.active {
-  color: #fff; background: linear-gradient(105deg, #6366f1, #06b6d4);
-  border-color: transparent; font-weight: 600;
+  color: var(--on-primary, #ffffff);
+  background: var(--primary, #217c9e);
+  border-color: transparent;
+  font-weight: 600;
 }
-.group-champions-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-.champion { display: flex; align-items: center; gap: 7px; font-size: 12px; min-width: 0; }
+.group-champions-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+}
+.champion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  min-width: 0;
+}
 .champion-medal {
-  width: 16px; height: 16px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 700; font-size: 10px; flex-shrink: 0;
-  background: var(--line); color: var(--muted);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 10px;
+  flex-shrink: 0;
+  background: var(--line, #d8e5eb);
+  color: var(--muted, #657c88);
 }
-.champion-1 .champion-medal { background: linear-gradient(135deg, #fbbf24, #d97706); color: #fff; }
-.champion-2 .champion-medal { background: linear-gradient(135deg, #cbd5e1, #94a3b8); color: #fff; }
-.champion-3 .champion-medal { background: linear-gradient(135deg, #f59e0b, #b45309); color: #fff; }
-.champion-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 84px; }
-.champion-name.link { cursor: pointer; }
-.champion-name.link:hover { color: var(--accent); text-decoration: underline; }
-.champion-solved { color: var(--muted); font-size: 11px; flex-shrink: 0; }
-/* 称号：小号发光胶囊，深色下有微光晕 */
+.champion-1 .champion-medal {
+  background: #d97706;
+  color: #ffffff;
+}
+.champion-2 .champion-medal {
+  background: #64748b;
+  color: #ffffff;
+}
+.champion-3 .champion-medal {
+  background: #b45309;
+  color: #ffffff;
+}
+.champion-name {
+  color: var(--text, #233e4c);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+.champion-name.link {
+  cursor: pointer;
+}
+.champion-name.link:hover {
+  color: var(--accent, #217c9e);
+  text-decoration: underline;
+}
+.champion-solved {
+  color: var(--muted, #657c88);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
 .champion-title {
   margin-left: auto;
-  font-size: 10px; line-height: 1; padding: 4px 9px;
-  border-radius: 999px; white-space: nowrap; flex-shrink: 0;
-  color: #0ea5e9;
-  background: rgba(14, 165, 233, .10);
-  border: 1px solid rgba(14, 165, 233, .25);
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--accent, #217c9e);
+  background: var(--primary-soft, rgba(33, 124, 158, 0.1));
+  border: 1px solid rgba(33, 124, 158, 0.25);
 }
 .champion-1 .champion-title {
-  color: #fff;
-  background: linear-gradient(105deg, #6366f1, #06b6d4);
+  color: var(--on-primary, #ffffff);
+  background: var(--primary, #217c9e);
   border-color: transparent;
-  box-shadow: 0 0 10px rgba(99, 102, 241, .45);
 }
-/* 学员列表：整行可点，进入个人主页 */
-.group-members { max-height: 240px; overflow-y: auto; }
+.group-members {
+  max-height: 210px;
+  overflow-y: auto;
+}
 .member-row {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 8px; font-size: 12px;
-  border-radius: 8px; cursor: pointer;
-  border-bottom: 1px solid var(--line);
-  transition: background .15s;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  border-radius: 8px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line, #d8e5eb);
+  transition: background-color 0.15s;
 }
-.member-row:hover { background: var(--soft); }
-.member-row:last-child { border-bottom: 0; }
-.member-rank { width: 20px; color: var(--muted); font-weight: 600; flex-shrink: 0; font-size: 11px; }
-.member-row .avatar { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
-.member-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
-.member-username { color: var(--muted); font-size: 11px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-solved { color: #0ea5e9; font-weight: 600; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-
-/* ========== 成员排行表 ========== */
-.scroll-wrap { overflow-y: auto; flex: 1; min-height: 0; max-height: 300px; padding-right: 4px; }
-.feed-wrap { max-height: 210px; }
-.rank-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.rank-table th { color: var(--muted); text-align: left; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); font-weight: 500; font-size: 12px; }
-.rank-table td { padding: 7px 6px; border-bottom: 1px solid var(--line); }
-.rank-table tr:last-child td { border-bottom: 0; }
-.rank-medal { font-weight: 700; font-size: 12px; }
+.member-row:hover {
+  background: var(--soft, #f4f8fa);
+}
+.member-row:last-child {
+  border-bottom: 0;
+}
+.member-rank {
+  width: 22px;
+  color: var(--muted, #657c88);
+  font-weight: 600;
+  flex-shrink: 0;
+  font-size: 11.5px;
+}
+.member-row .avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.member-name {
+  color: var(--text, #233e4c);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 110px;
+}
+.member-username {
+  color: var(--muted, #657c88);
+  font-size: 11.5px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-solved {
+  color: var(--accent, #217c9e);
+  font-weight: 600;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.scroll-wrap {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  max-height: 300px;
+  padding-right: 4px;
+}
+.feed-wrap {
+  max-height: 300px;
+}
+.rank-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rank-table th {
+  color: var(--muted, #657c88);
+  text-align: left;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid var(--line, #d8e5eb);
+  font-weight: 500;
+  font-size: 12px;
+}
+.rank-table td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--line, #d8e5eb);
+}
+.rank-table tr:last-child td {
+  border-bottom: 0;
+}
+.rank-medal {
+  font-weight: 700;
+  font-size: 12px;
+}
 .medal-1 { color: #d97706; }
 .medal-2 { color: #64748b; }
 .medal-3 { color: #b45309; }
-.medal-other { color: var(--muted); }
-.user-cell { display: flex; align-items: center; gap: 8px; }
-.avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
-.user-names { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-.nickname { color: var(--text); font-size: 13px; }
-.username { color: var(--muted); font-size: 11px; }
-.ac-num { color: #0ea5e9; font-weight: 700; font-variant-numeric: tabular-nums; }
-.rank-table tbody tr.clickable { cursor: pointer; }
-.rank-table tbody tr.clickable:hover td { background: var(--soft); }
-.muted { color: var(--muted); font-variant-numeric: tabular-nums; }
-
-/* ========== 最新提交滚动 ========== */
-.submission-item {
-  display: flex; align-items: center; gap: 8px;
-  padding: 7px 4px; font-size: 12px;
-  border-bottom: 1px dashed var(--line);
+.medal-other { color: var(--muted, #657c88); }
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.submission-item:last-child { border-bottom: 0; }
-.sub-user { width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.sub-problem { color: var(--accent); flex-shrink: 0; }
-.sub-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub-time { color: var(--muted); font-size: 11px; flex-shrink: 0; }
-.scroll-inner.scrolling { animation: scroll-up 24s linear infinite; }
-.scroll-inner.scrolling:hover { animation-play-state: paused; }
-@keyframes scroll-up { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
-
-/* ========== 自定义细滚动条：细且半透明 ========== */
-.scroll-thin { scrollbar-width: thin; scrollbar-color: rgba(101, 124, 136, .35) transparent; }
-.scroll-thin::-webkit-scrollbar { width: 4px; height: 4px; }
-.scroll-thin::-webkit-scrollbar-track { background: transparent; }
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.user-names {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+.nickname {
+  color: var(--text, #233e4c);
+  font-size: 13px;
+}
+.username {
+  color: var(--muted, #657c88);
+  font-size: 11px;
+}
+.ac-num {
+  color: var(--accent, #217c9e);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rank-table tbody tr.clickable {
+  cursor: pointer;
+}
+.rank-table tbody tr.clickable:hover td {
+  background: var(--soft, #f4f8fa);
+}
+.muted {
+  color: var(--muted, #657c88);
+  font-variant-numeric: tabular-nums;
+}
+.submission-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 4px;
+  font-size: 12.5px;
+  border-bottom: 1px dashed var(--line, #d8e5eb);
+}
+.submission-item:last-child {
+  border-bottom: 0;
+}
+.sub-user {
+  width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text, #233e4c);
+}
+.sub-problem {
+  color: var(--accent, #217c9e);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.sub-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-time {
+  color: var(--muted, #657c88);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.scroll-inner.scrolling {
+  animation: scroll-up 24s linear infinite;
+}
+.scroll-inner.scrolling:hover {
+  animation-play-state: paused;
+}
+@keyframes scroll-up {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-50%); }
+}
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(101, 124, 136, 0.35) transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
 .scroll-thin::-webkit-scrollbar-thumb {
-  background: rgba(101, 124, 136, .30);
+  background: rgba(101, 124, 136, 0.3);
   border-radius: 999px;
 }
-.scroll-thin::-webkit-scrollbar-thumb:hover { background: rgba(101, 124, 136, .55); }
-html[data-theme='dark'] .scroll-thin { scrollbar-color: rgba(165, 189, 201, .30) transparent; }
-html[data-theme='dark'] .scroll-thin::-webkit-scrollbar-thumb { background: rgba(165, 189, 201, .26); }
+.scroll-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(101, 124, 136, 0.55);
+}
+@media (max-width: 1200px) {
+  .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .screen-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>

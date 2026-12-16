@@ -65,15 +65,20 @@ public interface JudgeMapper extends BaseMapper<Judge> {
     List<ContestScrollBoardSubmissionVO> getContestScrollBoardSubmission(@Param("cid") Long cid,
                                                                          @Param("uidList") List<String> uidList);
 
-    List<java.util.Map<String, Object>> getDataScreenDailyTrend(@Param("days") int days);
+    List<java.util.Map<String, Object>> getDataScreenDailyTrend(@Param("days") int days, @Param("grade") Integer grade);
 
-    List<java.util.Map<String, Object>> getDataScreenHourlyTrend();
+    List<java.util.Map<String, Object>> getDataScreenHourlyTrend(@Param("grade") Integer grade);
 
-    List<top.hcode.hoj.pojo.vo.DataScreenProblemVO> getDataScreenProblemRank(@Param("limit") int limit);
+    List<top.hcode.hoj.pojo.vo.DataScreenProblemVO> getDataScreenProblemRank(@Param("limit") int limit,
+                                                                             @Param("days") Integer days,
+                                                                             @Param("grade") Integer grade);
 
-    List<top.hcode.hoj.pojo.vo.DataScreenUserRankVO> getDataScreenUserRank(@Param("limit") int limit);
+    List<top.hcode.hoj.pojo.vo.DataScreenUserRankVO> getDataScreenUserRank(@Param("limit") int limit,
+                                                                           @Param("days") Integer days,
+                                                                           @Param("grade") Integer grade);
 
-    List<top.hcode.hoj.pojo.vo.DataScreenSubmissionVO> getDataScreenRecentSubmissions(@Param("limit") int limit);
+    List<top.hcode.hoj.pojo.vo.DataScreenSubmissionVO> getDataScreenRecentSubmissions(@Param("limit") int limit,
+                                                                                      @Param("grade") Integer grade);
 
-    java.util.Map<String, Object> getDataScreenOverview();
+    java.util.Map<String, Object> getDataScreenOverview(@Param("days") Integer days, @Param("grade") Integer grade);
 }

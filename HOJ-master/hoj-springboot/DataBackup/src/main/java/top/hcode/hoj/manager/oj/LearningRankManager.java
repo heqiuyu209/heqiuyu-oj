@@ -44,9 +44,11 @@ public class LearningRankManager {
      * and members [{uid, username, nickname, avatar, solved, rank}] ordered by solved desc.
      */
     public List<Map<String, Object>> groupLeaderboards() {
-        // one row per distinct solved (uid, pid, tag); public standalone practice only,
-        // no contests, no papers, not own problems
-        List<Map<String, Object>> rows = jdbc.queryForList(
+        return groupLeaderboards(null);
+    }
+
+    public List<Map<String, Object>> groupLeaderboards(Integer grade) {
+        StringBuilder sql = new StringBuilder(
                 "SELECT DISTINCT j.uid, u.username, u.nickname, u.avatar, j.pid, t.name AS tag_name " +
                 "FROM judge j " +
                 "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) " +
@@ -54,6 +56,13 @@ public class LearningRankManager {
                 "JOIN problem_tag pt ON pt.pid = j.pid " +
                 "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL " +
                 "WHERE j.status = 0 AND j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL");
+        List<Map<String, Object>> rows;
+        if (grade != null) {
+            sql.append(" AND u.grade = ?");
+            rows = jdbc.queryForList(sql.toString(), grade);
+        } else {
+            rows = jdbc.queryForList(sql.toString());
+        }
 
         // groupCode -> uid -> identity, plus the distinct solved pids of that group
         Map<String, Map<String, Map<String, Object>>> byGroup = new HashMap<>();

@@ -78,26 +78,30 @@ class DataScreenControllerAuthorizationTest {
 
     @Test
     void rejectsUnauthenticatedRequests() {
-        assertThrows(UnauthenticatedException.class, () -> controller.getDataScreenInfo());
+        assertThrows(UnauthenticatedException.class, () -> controller.getDataScreenInfo(7, null));
+        assertThrows(UnauthenticatedException.class, () -> controller.compareGrades("2024,2025", null, null, true, 30));
         verifyNoInteractions(service);
     }
 
     @Test
     void rejectsNonAdminUsers() {
         bind("student");
-        assertThrows(UnauthorizedException.class, () -> controller.getDataScreenInfo());
+        assertThrows(UnauthorizedException.class, () -> controller.getDataScreenInfo(7, 2024));
+        assertThrows(UnauthorizedException.class, () -> controller.compareGrades("2024,2025", null, null, true, 30));
         verifyNoInteractions(service);
     }
 
     @Test
     void allowsRootAndAdminUsers() {
         CommonResult<Map<String, Object>> expected = CommonResult.successResponse(Collections.singletonMap("ok", true));
-        when(service.getDataScreenInfo()).thenReturn(expected);
+        when(service.getDataScreenInfo(7, 2024)).thenReturn(expected);
+        when(service.compareGrades("2024,2025", null, null, true, 30)).thenReturn(expected);
         bind("admin");
-        assertEquals(expected, controller.getDataScreenInfo());
+        assertEquals(expected, controller.getDataScreenInfo(7, 2024));
         bind("root");
-        assertEquals(expected, controller.getDataScreenInfo());
-        verify(service, org.mockito.Mockito.times(2)).getDataScreenInfo();
+        assertEquals(expected, controller.compareGrades("2024,2025", null, null, true, 30));
+        verify(service).getDataScreenInfo(7, 2024);
+        verify(service).compareGrades("2024,2025", null, null, true, 30);
     }
 
     private void bind(String uid) {

@@ -2,6 +2,7 @@ export const m = {
   Knowledge: '知识库',
   Knowledge_Admin: '知识库资料',
   Learning_Path_Admin: '学习路线管理',
+  Data_Screen: '数据大屏',
   Paper_Practice: '套卷练习',
   Paper_Admin: '题集与试卷',
   Objective_Practice: '客观题练习',
