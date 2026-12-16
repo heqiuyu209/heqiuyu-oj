@@ -1,3 +1,9 @@
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 volumes:
   hoj-local-mysql-data-v2:
   hoj-local-redis-data:
@@ -13,6 +19,7 @@ volumes:
 
 services:
   hoj-backend:
+    logging: *default-logging
     image: hoj-backend:local
     build:
       context: .
@@ -56,6 +63,7 @@ services:
       - "127.0.0.1:6688:6688"
 
   hoj-planning-worker:
+    logging: *default-logging
     image: hoj-backend:local
     depends_on:
       hoj-backend:
@@ -81,6 +89,7 @@ services:
       - hoj-local-ai-secrets:/hoj/secrets/ai:ro
 
   hoj-frontend:
+    logging: *default-logging
     image: hoj-frontend:local
     build:
       context: .
@@ -89,6 +98,7 @@ services:
       - "127.0.0.1:8080:80"
 
   hoj-mysql:
+    logging: *default-logging
     image: mysql:8.0
     environment:
       MYSQL_ROOT_PASSWORD: hoj-local-dev
@@ -136,6 +146,7 @@ services:
       - ./sqlAndsetting/wave1-remote-policy.sql:/docker-entrypoint-initdb.d/26-wave1-remote-policy.sql:ro
       - ./sqlAndsetting/wave2-qa-discussion.sql:/docker-entrypoint-initdb.d/27-wave2-qa-discussion.sql:ro
       - ./sqlAndsetting/wave3-learning-path.sql:/docker-entrypoint-initdb.d/28-wave3-learning-path.sql:ro
+      - ./sqlAndsetting/perf-indexes.sql:/docker-entrypoint-initdb.d/29-perf-indexes.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -146,6 +157,7 @@ services:
       start_period: 60s
 
   hoj-redis:
+    logging: *default-logging
     image: redis:5.0.9-alpine
     command:
       - redis-server
@@ -164,6 +176,7 @@ services:
       retries: 5
 
   hoj-nacos:
+    logging: *default-logging
     image: nacos/nacos-server:1.4.2
     depends_on:
       hoj-mysql:
@@ -192,6 +205,7 @@ services:
       start_period: 60s
 
   hoj-judgeserver:
+    logging: *default-logging
     image: hoj-judgeserver:local
     build:
       context: .

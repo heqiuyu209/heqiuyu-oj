@@ -30,8 +30,12 @@ services:
     depends_on:
       hoj-rag-identity:
         condition: service_completed_successfully
-    # Local development is started and stopped explicitly with dev.ps1.
-    restart: "no"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "scripts/hoj_healthcheck.py"]
       start_period: 240s
@@ -46,7 +50,7 @@ services:
       - hoj-local-rag-identity:/run/hoj-rag:ro
     depends_on:
       hoj-rag:
-        condition: service_healthy
+        condition: service_started
 volumes:
   hoj-local-rag-data:
   hoj-local-rag-identity:
