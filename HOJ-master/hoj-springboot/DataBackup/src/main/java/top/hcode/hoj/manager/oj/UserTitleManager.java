@@ -10,10 +10,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Read side for user algorithm titles with lazy freshness.
  *
- * The weekly cron is the baseline rebuild; to satisfy "show right after the AC",
- * a read also triggers a rebuild when any accepted submission is newer than the
- * last rebuild. The rebuild itself is one aggregate query plus in-memory ranking,
- * guarded by a flag so concurrent readers do not repeat it.
+ * The weekly cron is the baseline rebuild. Reads additionally cover two gaps:
+ * when the title table is entirely empty (fresh deployment or never built) a
+ * rebuild is triggered lazily; otherwise the latest rows are served as-is.
+ * New ACs that land after the last rebuild therefore show up at the next weekly
+ * run, or immediately on a fresh deployment — not on every read. The rebuild
+ * itself is one aggregate query plus in-memory ranking, guarded by a flag so
+ * concurrent readers do not repeat it.
  */
 @Component
 public class UserTitleManager {
@@ -38,8 +41,8 @@ public class UserTitleManager {
                     "  SELECT 1 FROM user_algorithm_title t WHERE t.group_code = 'PRIMARY'" +
                     ")",
                     Long.class);
-            // cheap guard: any AC rows at all and an empty table means never built or fully stale;
-            // the weekly job covers the normal case, so only rebuild when the table is empty
+            // lazy rebuild only when the table is empty (fresh deployment or never built);
+            // the weekly cron covers the normal case, per-read rebuilds would be too costly
             if (stale != null && stale > 0 && !rebuilding.compareAndSet(false, true)) return;
             if (stale != null && stale > 0) {
                 try { ranks.rebuild(); } finally { rebuilding.set(false); }

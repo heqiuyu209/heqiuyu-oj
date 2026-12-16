@@ -132,7 +132,7 @@ public class UserTitleRankManager {
                 int rank = (int) d[1];
                 int solved = (int) d[2];
                 String groupName = catalog.groups().getOrDefault(groupCode, groupCode);
-                batch.add(new Object[]{uid, groupCode, rank, solved, groupTitle(prefix, groupName, rank, solved), prefix});
+                batch.add(new Object[]{uid, groupCode, rank, solved, groupTitle(prefix, groupCode, groupName, rank, solved), prefix});
             }
             // converged display title
             batch.add(new Object[]{uid, PRIMARY, 0, 0, displayTitle(prefix, details), prefix});
@@ -140,13 +140,11 @@ public class UserTitleRankManager {
         if (!batch.isEmpty()) jdbc.batchUpdate(insert, batch);
     }
 
-    private String groupTitle(String prefix, String groupName, int rank, int solved) {
-        if (rank == 1) return prefix + "第一" + CHAMPION_NOUN.getOrDefault(groupName2Key(groupName), groupName + "手");
+    private String groupTitle(String prefix, String groupCode, String groupName, int rank, int solved) {
+        if (rank == 1) return prefix + "第一" + CHAMPION_NOUN.getOrDefault(groupCode, groupName + "手");
         String suffix = RANK_SUFFIX.get(rank);
         return suffix == null ? groupName + "进阶" : prefix + groupName + suffix;
     }
-
-    private String groupName2Key(String groupName) { return groupName; }
 
     /**
      * Convergence rule: many "第一" titles collapse into one higher title.
@@ -165,14 +163,14 @@ public class UserTitleRankManager {
             Object[] best = details.stream().filter(d -> (int) d[1] == 1).findFirst().get();
             String groupCode = (String) best[0];
             String groupName = catalog.groups().getOrDefault(groupCode, groupCode);
-            return prefix + "第一" + CHAMPION_NOUN.getOrDefault(groupName, groupName + "手");
+            return prefix + "第一" + CHAMPION_NOUN.getOrDefault(groupCode, groupName + "手");
         }
         Object[] best = details.get(0); // details sorted by rank asc
         String groupCode = (String) best[0];
         int rank = (int) best[1];
         int solved = (int) best[2];
         String groupName = catalog.groups().getOrDefault(groupCode, groupCode);
-        return groupTitle(prefix, groupName, rank, solved);
+        return groupTitle(prefix, groupCode, groupName, rank, solved);
     }
 
     /** The user's display title, or null when the user has no AC (front end hides the tag). */

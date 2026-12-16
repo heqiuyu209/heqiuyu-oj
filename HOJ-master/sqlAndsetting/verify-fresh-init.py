@@ -25,7 +25,8 @@ REPEATABLE = [
     'learning-training-plan.sql', 'knowledge-pdf-capacity.sql',
     'memory-semantic.sql', 'judge-manual-receipt.sql',
     'codeforces-browser-submit-scope.sql', 'ai-shared-quota.sql', 'user-algorithm-title.sql',
-]ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
+]
+ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
 
 
 def run(*args, input=None, timeout=45):

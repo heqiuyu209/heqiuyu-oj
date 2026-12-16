@@ -23,6 +23,7 @@ public class UserTitleController {
     @Autowired private UserTitleManager userTitleManager;
 
     @GetMapping("/users/{uid}/display-title")
+    @AnonApi
     public CommonResult<Map<String, Object>> displayTitle(@PathVariable String uid) {
         return CommonResult.successResponse(userTitleManager.displayTitleOf(uid));
     }

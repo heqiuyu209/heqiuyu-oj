@@ -45,6 +45,8 @@ class UserTitleRankManagerTest {
     @Test void rebuildReplacesEarlierTitlesAndSkipsUsersWithoutAc(){
         accept(2,"erin");accept(3,"carol");manager.rebuild();
         assertEquals(2,titled("erin"));assertEquals(1,rows("carol").get(0).get("solved"));
+        // dp 冠军的专名来自 CHAMPION_NOUN 按 groupCode 查找，而不是中文组名兜底
+        assertEquals(Arrays.asList(row("dp",1,1,"本站第一DP手"),row("PRIMARY",0,0,"本站第一DP手")),rows("erin"));
         jdbc.update("DELETE FROM judge WHERE uid='erin'");accept(4,"carol");manager.rebuild();
         assertEquals(0,titled("erin"));
         assertEquals(Arrays.asList(row("graph",1,2,"四川第一图论手"),row("PRIMARY",0,0,"四川第一图论手")),rows("carol"));

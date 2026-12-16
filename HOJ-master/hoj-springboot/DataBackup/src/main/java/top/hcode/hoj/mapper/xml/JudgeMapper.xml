@@ -208,16 +208,19 @@
         order by ju.submit_id DESC
     </select>
 
-    <!-- 数据大屏：近 N 天每日提交/AC 趋势（仅练习提交，cid=0 且非团队） -->
+    <!-- 数据大屏：近 N 天每日提交/AC 趋势（仅练习提交，cid=0 且非团队；按日期分组排序，跨年不会 01-01 排到 12-31 前） -->
     <select id="getDataScreenDailyTrend" resultType="java.util.HashMap">
-        SELECT DATE_FORMAT(submit_time, '%m-%d') AS date,
+        SELECT DATE_FORMAT(day, '%m-%d') AS date,
         COUNT(*) AS total,
         COUNT(IF(status=0,1,NULL)) AS ac
+        FROM (
+        SELECT DATE(submit_time) AS day, status
         FROM judge
         WHERE cid = 0 AND paper_run_id IS NULL AND gid IS NULL AND status != -4
         AND submit_time >= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
-        GROUP BY date
-        ORDER BY date
+        ) t
+        GROUP BY day
+        ORDER BY day
     </select>
 
     <!-- 数据大屏：近 24 小时每小时提交/AC 趋势 -->
