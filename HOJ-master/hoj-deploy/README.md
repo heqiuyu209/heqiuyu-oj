@@ -94,7 +94,26 @@ powershell -ExecutionPolicy Bypass -File .\HOJ-master\hoj-deploy\dev.ps1 up
 
 先停止服务就能释放运行内存。脚本停止全部选中服务后，按顺序一次构建一个镜像，再由 Compose 替换旧容器；不用手工删除容器。Java 构建默认 Maven 堆上限为768MiB；该值不是整个 BuildKit 或 Docker 的总内存上限。`-PauseRag` 会临时释放本地模型的运行内存，结束或失败后恢复原 RAG 容器并等待健康；暂停期间知识库暂不可用。
 
-脚本保留命名数据卷和现有全部覆盖文件，禁止并发执行两个更新；不执行数据库迁移、删卷或缓存清理。构建失败会恢复原镜像标签和原容器运行状态，并停止后续构建；替换启动失败会尝试恢复旧镜像。恢复失败会明确报错，旧镜像以 `hoj-update-backup/...` 本地标签保留。停止的容器与镜像不占运行内存，备份标签共享镜像层。
+脚本保留命名数据卷和现有全部覆盖文件。更新和清理共用一把本地锁，不执行数据库迁移、删卷或构建缓存清理。构建失败会停止后续构建，恢复原镜像标签和容器运行状态。替换启动失败会尝试恢复旧镜像。恢复失败会明确报错并保留临时备份。
+
+#### 自动轮换镜像备份
+
+默认每个选中服务保留 **1 个不同于当前镜像的回滚版本**。例如后端从 A 更新到 B，再更新到 C，`hoj-backend:local` 指向 C，`hoj-update-backup/hoj-backend:previous` 指向 B。构建得到相同镜像 ID 时，保留原来的回滚版本。
+
+更新前，脚本根据容器实际使用的完整镜像 ID 建立 `pending-<ID>` 标签。所有选中服务检查通过、暂停的 RAG 恢复健康后，才轮换 `previous` 并按需删除旧标签。更新失败或 RAG 恢复失败时跳过轮换。更新成功后若清理失败，脚本会告警并保留已部署的版本，可单独预览后重试。
+
+```powershell
+# 更新后端，保留最近两个回滚版本。保留数按本次调用生效，最小为 1
+.\HOJ-master\hoj-deploy\update.ps1 -Service hoj-backend -KeepBackups 2
+
+# 更新判题机并记录回滚版本，这次不删除标签
+.\HOJ-master\hoj-deploy\update.ps1 -Service hoj-judgeserver -SkipCleanup
+
+# 只预览三个服务的过期备份。核对清单后去掉 -Plan 执行，不停服、不构建
+.\HOJ-master\hoj-deploy\update.ps1 -Service hoj-backend,hoj-judgeserver,hoj-rag -CleanupOnly -Plan
+```
+
+`-Service` 默认只选后端。`-CleanupOnly` 不能与 `-SkipCleanup` 或 `-PauseRag` 同用。普通 `-Plan` 按更新成功且镜像 ID 变化进行预测，执行时重新核对。实际清理只在 `hoj-update-backup/<服务名>` 中按完整标签操作，保留容器引用的历史镜像（包括已停止容器）、手动命名的标签和无法确认有其他引用的临时备份。请将 `previous`、`pending-<ID>`、`history-<UTC时间>-<ID>` 及旧脚本的 32 位小写 UUID v4 标签留给脚本。旧 UUID 没有时间信息，只有已保留足够的新版本时才清理。手工测试镜像、其他项目和 Docker 虚拟盘不在清理范围内。
 
 此入口更新源码镜像；若环境变量或命名卷配置改变，预检会拒绝，须单独审查配置变更。构建可能在依赖缺失时访问软件仓库，但启动阶段使用 `--no-build --pull never`，不会隐式构建或拉取镜像。
 

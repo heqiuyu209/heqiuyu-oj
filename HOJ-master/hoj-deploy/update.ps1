@@ -3,15 +3,34 @@ param(
     [string[]]$Service = @('hoj-backend'),
     [switch]$PauseRag,
     [switch]$Plan,
-    [ValidateRange(30, 900)][int]$WaitTimeoutSeconds = 360
+    [ValidateRange(30, 900)][int]$WaitTimeoutSeconds = 360,
+    [ValidateRange(1, 2147483647)][int]$KeepBackups = 1,
+    [switch]$SkipCleanup,
+    [switch]$CleanupOnly
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'local-compose.ps1')
+. (Join-Path $PSScriptRoot 'update-backups.ps1')
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$Service = @($Service | Select-Object -Unique)
+$Service = @($Service | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
+if ($CleanupOnly -and ($PauseRag -or $SkipCleanup)) {
+    throw '-CleanupOnly cannot be combined with -PauseRag or -SkipCleanup.'
+}
+$lockPath = Join-Path ([IO.Path]::GetTempPath()) 'hoj-master-local-update.lock'
 Invoke-HojDocker -Capture -Arguments @('info', '--format', '{{.ServerVersion}}') | Out-Null
-$composeArgs = @(Get-HojComposeArguments -ProjectRoot $projectRoot)
+if ($CleanupOnly) {
+    # No Compose config, service replacement or secret files are needed to inspect old tags.
+    $cleanupLock = $null
+    try {
+        if (!$Plan) { $cleanupLock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+        Invoke-HojBackupRetention -Services $Service -Keep $KeepBackups -Preview:$Plan
+    } finally {
+        if ($cleanupLock) { $cleanupLock.Dispose() }
+    }
+    return
+}
+$composeArgs = @(Get-HojComposeArguments -ProjectRoot $projectRoot -AllowLearningReplay)
 Invoke-HojDocker -Arguments ($composeArgs + @('config', '--quiet'))
 # Never print or persist the merged environment / credentials.
 $config = (Invoke-HojDocker -Capture -Arguments ($composeArgs + @('config', '--format', 'json'))) | ConvertFrom-Json
@@ -57,11 +76,12 @@ Write-Host "Services: $($Service -join ', '); serial build; data volumes retaine
 if ($paused -and $paused.running) { Write-Host 'RAG will pause during the build and resume afterwards.' }
 if ($Plan) {
     Write-Host 'Plan only: stop selected services, build each image, then replace and verify each service. No changes made.'
+    Write-Host 'Preview assumes a changed build and successful verification. References will be checked again.'
+    Invoke-HojBackupRetention -Services $Service -Keep $KeepBackups -Preview -Original $states -SkipRemoval:$SkipCleanup
     return
 }
 
 # A held file handle prevents two updates from interleaving image tags and recovery.
-$lockPath = Join-Path ([IO.Path]::GetTempPath()) 'hoj-master-local-update.lock'
 $lock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 $backupTags = @{}
 $stopped = @()
@@ -69,6 +89,8 @@ $attemptedReplacement = @()
 $pausedByUs = $false
 $updateFailure = $null
 $resumeFailure = $null
+$verified = $false
+$changedImages = @{}
 try {
     foreach ($name in $Service) {
         $current = Get-HojContainer $name
@@ -80,10 +102,9 @@ try {
         $current = Get-HojContainer 'hoj-rag'
         if ($current.id -ne $paused.id -or $current.running -ne $paused.running) { throw 'RAG state changed after planning.' }
     }
+    $existingTags = Get-HojImageTags
     foreach ($name in $Service) {
-        # Tags share the existing image layers and consume no additional running memory.
-        $backupTags[$name] = "hoj-update-backup/$name`:$([guid]::NewGuid().ToString('N'))"
-        Invoke-HojDocker -Arguments @('image', 'tag', $states[$name].image, $backupTags[$name])
+        $backupTags[$name] = New-HojPendingBackup -Name $name -Image $states[$name].image -Tags $existingTags
     }
     foreach ($name in $Service) {
         Write-Host "Stopping $name before building..."
@@ -110,6 +131,7 @@ try {
         $after = Get-HojContainer $name
         $builtImage = Invoke-HojDocker -Capture -Arguments @('image', 'inspect', '--format', '{{.Id}}', $imageNames[$name])
         if (!$after.running -or $after.image -ne $builtImage) { throw "New image is not running: $name" }
+        if ($builtImage -ne $states[$name].image) { $changedImages[$name] = $states[$name] }
         if (Compare-Object @(Get-HojNamedMounts $states[$name]) @(Get-HojNamedMounts $after)) { throw "Volume change after update: $name" }
         if ($name -eq 'hoj-backend') {
             $ready = $false
@@ -124,6 +146,7 @@ try {
             if (!$ready) { throw 'Backend started but its website API did not become ready.' }
         }
     }
+    $verified = $true
 } catch {
     $failure = $_
     Write-Warning 'Update failed; restoring the previous image and running state.'
@@ -166,11 +189,21 @@ try {
             if ($health -ne 'healthy') { throw 'The original RAG container did not become healthy after resume.' }
         }
     } catch { $resumeFailure = $_ }
-    finally { $lock.Dispose() }
+    finally {
+        try {
+            # Still under the update lock, outside the rollback handler. A failed resume
+            # or recovery must leave every pending tag intact.
+            if ($verified -and !$resumeFailure) {
+                Invoke-HojBackupRetention -Services $Service -Keep $KeepBackups -Original $changedImages -SkipRemoval:$SkipCleanup
+            }
+        } catch {
+            Write-Warning "Services were updated, but backup rotation was incomplete. Check the backup tags: $($_.Exception.Message)"
+        } finally { $lock.Dispose() }
+    }
 }
 if ($updateFailure) {
     if ($resumeFailure) { Write-Warning "RAG resume also failed: $($resumeFailure.Exception.Message)" }
     throw $updateFailure
 }
 if ($resumeFailure) { throw $resumeFailure }
-Write-Host 'Update succeeded. Previous image tags remain available for recovery; no volumes were removed.'
+Write-Host 'Update succeeded. No volumes were removed.'

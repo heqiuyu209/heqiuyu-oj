@@ -10,9 +10,11 @@ function Invoke-HojDocker {
 }
 
 function Get-HojComposeArguments {
-    param([string]$ProjectRoot)
+    param([string]$ProjectRoot, [switch]$AllowLearningReplay)
     $allowed = @('compose.yaml', 'compose.dev.yaml', 'compose.rag.yaml',
         'compose.video.yaml', 'compose.rag-rerank.yaml', 'compose.rag-context.yaml')
+    # Targeted updates preserve an existing replay overlay. Do not expand dev.ps1 up.
+    if ($AllowLearningReplay) { $allowed += 'compose.learning-replay.yaml' }
     # Existing services are the authority for enabled overlays, even when stopped.
     # Read labels as JSON so Windows PowerShell 5.1 never has to pass embedded
     # quote characters in a native Go-template argument.
