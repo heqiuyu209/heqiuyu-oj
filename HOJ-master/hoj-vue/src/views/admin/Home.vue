@@ -66,6 +66,7 @@
         </el-submenu>
 
         <el-menu-item v-if="canMaintainKnowledge" index="/admin/knowledge"><i class="el-icon-reading"></i>{{ $t('m.Knowledge_Admin') }}</el-menu-item>
+        <el-menu-item v-if="canMaintainKnowledge" index="/admin/knowledge/learning-path"><i class="el-icon-guide"></i>学习路线管理</el-menu-item>
         <el-submenu index="training">
           <template slot="title"
             ><i

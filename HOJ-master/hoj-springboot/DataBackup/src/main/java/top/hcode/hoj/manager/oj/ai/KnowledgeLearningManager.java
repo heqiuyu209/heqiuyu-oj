@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -18,42 +19,38 @@ import top.hcode.hoj.utils.ShiroUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
+@Slf4j(topic = "hoj")
 @Component
 public class KnowledgeLearningManager {
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate parameters;
+    private final ObjectMapper json;
     private final AiAccessGuard access;
-    private final List<Stage> stages;
-    private final Set<String> lessonIds = new LinkedHashSet<>();
-    private final Set<String> problemIds = new LinkedHashSet<>();
-    private final Set<String> documentIds = new LinkedHashSet<>();
+    private volatile CurriculumSnapshot current;
 
     public KnowledgeLearningManager(JdbcTemplate jdbc, ObjectMapper json, AiAccessGuard access) throws IOException {
         this.jdbc = jdbc;
         this.parameters = new NamedParameterJdbcTemplate(jdbc);
+        this.json = json;
         this.access = access;
-        try (InputStream input = new ClassPathResource("knowledge-learning-path.json").getInputStream()) {
-            stages = json.readValue(input, new TypeReference<List<Stage>>() {});
+        List<Stage> loaded = loadFromDatabase();
+        if (loaded == null) {
+            try (InputStream input = new ClassPathResource("knowledge-learning-path.json").getInputStream()) {
+                loaded = json.readValue(input, new TypeReference<List<Stage>>() {});
+            }
         }
-        validateCurriculum();
+        this.current = validateAndBuild(loaded);
     }
 
     public Map<String, Object> path() {
         String uid = requireReader();
-        Map<String, Map<String, Object>> problems = visibleProblems(uid);
-        Map<String, Map<String, Object>> documents = visibleDocuments();
+        CurriculumSnapshot snap = getCurrentSnapshot();
+        Map<String, Map<String, Object>> problems = visibleProblems(uid, snap.problemIds);
+        Map<String, Map<String, Object>> documents = visibleDocuments(snap.documentIds);
         List<Map<String, Object>> publicStages = new ArrayList<>();
-        for (Stage stage : stages) {
+        for (Stage stage : snap.stages) {
             List<Map<String, Object>> lessons = new ArrayList<>();
             for (Lesson lesson : stage.getLessons()) {
                 List<Map<String, Object>> exercises = new ArrayList<>();
@@ -88,7 +85,7 @@ public class KnowledgeLearningManager {
             section.put("lessons", lessons);
             publicStages.add(section);
         }
-        Map<String, Object> result = progress(uid);
+        Map<String, Object> result = progress(uid, snap.lessonIds);
         result.put("stages", publicStages);
         access.requireChat(uid);
         return result;
@@ -97,7 +94,8 @@ public class KnowledgeLearningManager {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> record(KnowledgeDTO.LessonProgress event) {
         String uid = requireReader();
-        if (event == null || !lessonIds.contains(event.getLessonId()) || event.getRead() == null) {
+        CurriculumSnapshot snap = getCurrentSnapshot();
+        if (event == null || !snap.lessonIds.contains(event.getLessonId()) || event.getRead() == null) {
             throw new ObjectiveException(400, "请选择有效的学习小节");
         }
         jdbc.update("INSERT INTO knowledge_learning_progress(uid,lesson_id,opened_at,read_at)"
@@ -105,9 +103,69 @@ public class KnowledgeLearningManager {
                         + " ON DUPLICATE KEY UPDATE opened_at=GREATEST(opened_at,VALUES(opened_at)),"
                         + "read_at=COALESCE(read_at,VALUES(read_at))",
                 uid, event.getLessonId(), event.getRead());
-        Map<String, Object> result = progress(uid);
+        Map<String, Object> result = progress(uid, snap.lessonIds);
         access.requireChat(uid);
         return result;
+    }
+
+    public Map<String, Object> adminGet() {
+        CurriculumSnapshot snap = this.current;
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("stages", snap.stages);
+        try {
+            List<Map<String, Object>> meta = jdbc.queryForList(
+                    "SELECT updated_by, gmt_modified FROM knowledge_learning_path_config WHERE id=1");
+            if (!meta.isEmpty()) {
+                res.put("updatedBy", meta.get(0).get("updated_by"));
+                res.put("gmtModified", meta.get(0).get("gmt_modified"));
+            }
+        } catch (Exception e) {
+            log.warn("Failed to read learning path metadata: {}", e.getMessage());
+        }
+        return res;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> adminSave(List<Stage> incoming) {
+        AccountProfile profile = ShiroUtils.getProfile();
+        if (profile == null) {
+            throw new ObjectiveException(401, "请先登录");
+        }
+        CurriculumSnapshot validated;
+        try {
+            validated = validateAndBuild(incoming);
+        } catch (IllegalStateException e) {
+            throw new ObjectiveException(400, e.getMessage());
+        }
+        String serialized;
+        try {
+            serialized = json.writeValueAsString(validated.stages);
+        } catch (Exception e) {
+            throw new ObjectiveException(500, "序列化学习路线失败");
+        }
+        jdbc.update("INSERT INTO knowledge_learning_path_config(id, content_json, updated_by) VALUES(1, ?, ?) "
+                        + "ON DUPLICATE KEY UPDATE content_json=VALUES(content_json), updated_by=VALUES(updated_by)",
+                serialized, profile.getUsername());
+        this.current = validated;
+        return adminGet();
+    }
+
+    private CurriculumSnapshot getCurrentSnapshot() {
+        return this.current;
+    }
+
+    private List<Stage> loadFromDatabase() {
+        try {
+            List<String> rows = jdbc.queryForList(
+                    "SELECT content_json FROM knowledge_learning_path_config WHERE id=1", String.class);
+            if (rows.isEmpty() || rows.get(0) == null || rows.get(0).trim().isEmpty()) {
+                return null;
+            }
+            return json.readValue(rows.get(0), new TypeReference<List<Stage>>() {});
+        } catch (Exception e) {
+            log.warn("Falling back to default learning path resource: {}", e.getMessage());
+            return null;
+        }
     }
 
     private String requireReader() {
@@ -120,7 +178,7 @@ public class KnowledgeLearningManager {
         return uid;
     }
 
-    private Map<String, Object> progress(String uid) {
+    private Map<String, Object> progress(String uid, Set<String> lessonIds) {
         List<String> readLessons = new ArrayList<>();
         String resumeLesson = null;
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT lesson_id,read_at FROM knowledge_learning_progress"
@@ -143,7 +201,7 @@ public class KnowledgeLearningManager {
         return result;
     }
 
-    private Map<String, Map<String, Object>> visibleProblems(String uid) {
+    private Map<String, Map<String, Object>> visibleProblems(String uid, Set<String> problemIds) {
         if (problemIds.isEmpty()) {
             return Collections.emptyMap();
         }
@@ -168,7 +226,7 @@ public class KnowledgeLearningManager {
                 });
     }
 
-    private Map<String, Map<String, Object>> visibleDocuments() {
+    private Map<String, Map<String, Object>> visibleDocuments(Set<String> documentIds) {
         if (documentIds.isEmpty()) {
             return Collections.emptyMap();
         }
@@ -190,34 +248,60 @@ public class KnowledgeLearningManager {
                 });
     }
 
-    private void validateCurriculum() {
+    private CurriculumSnapshot validateAndBuild(List<Stage> stages) {
         if (stages == null || stages.isEmpty()) {
-            throw new IllegalStateException("学习路线缺少阶段");
+            throw new IllegalStateException("学习路线至少需要包含一个阶段");
         }
         Set<String> stageIds = new HashSet<>();
+        Set<String> lIds = new LinkedHashSet<>();
+        Set<String> pIds = new LinkedHashSet<>();
+        Set<String> dIds = new LinkedHashSet<>();
         for (Stage stage : stages) {
-            if (!validId(stage.getId()) || !stageIds.add(stage.getId()) || stage.getLessons().isEmpty()) {
-                throw new IllegalStateException("无效的学习阶段");
+            if (stage == null || !validId(stage.getId()) || !stageIds.add(stage.getId())
+                    || stage.getTitle() == null || stage.getTitle().trim().isEmpty()
+                    || stage.getLessons() == null || stage.getLessons().isEmpty()) {
+                throw new IllegalStateException("无效的学习阶段（ID 须为小写字母/数字/连字符且包含至少一个小节）");
             }
             for (Lesson lesson : stage.getLessons()) {
-                if (!validId(lesson.getId()) || !lessonIds.add(lesson.getId()) || lesson.getNotes().isEmpty()
-                        || lesson.getProblems().size() > 3 || new HashSet<>(lesson.getProblems()).size() != lesson.getProblems().size()) {
-                    throw new IllegalStateException("无效的学习小节");
+                if (lesson == null || !validId(lesson.getId()) || !lIds.add(lesson.getId())
+                        || lesson.getTitle() == null || lesson.getTitle().trim().isEmpty()
+                        || lesson.getNotes() == null || lesson.getNotes().isEmpty()) {
+                    throw new IllegalStateException("无效的学习小节：" + (lesson == null ? "" : lesson.getId()));
                 }
-                problemIds.addAll(lesson.getProblems());
-                for (Material material : lesson.getMaterials()) {
-                    String id = material.getDocumentId();
+                List<String> probs = lesson.getProblems() == null ? Collections.emptyList() : lesson.getProblems();
+                if (probs.size() > 3 || new HashSet<>(probs).size() != probs.size()) {
+                    throw new IllegalStateException("小节关联题号不能超过 3 道且不能重复：" + lesson.getId());
+                }
+                pIds.addAll(probs);
+                List<Material> mats = lesson.getMaterials() == null ? Collections.emptyList() : lesson.getMaterials();
+                for (Material material : mats) {
+                    String id = material == null ? null : material.getDocumentId();
                     if (id == null || !id.matches("[0-9a-f]{32}")) {
-                        throw new IllegalStateException("无效的小节资料");
+                        throw new IllegalStateException("无效的小节资料 ID（须为 32 位十六进制）：" + id);
                     }
-                    documentIds.add(id);
+                    dIds.add(id);
                 }
             }
         }
+        return new CurriculumSnapshot(stages, lIds, pIds, dIds);
     }
 
     private boolean validId(String id) {
         return id != null && id.matches("[a-z][a-z0-9-]{0,48}");
+    }
+
+    private static final class CurriculumSnapshot {
+        final List<Stage> stages;
+        final Set<String> lessonIds;
+        final Set<String> problemIds;
+        final Set<String> documentIds;
+
+        CurriculumSnapshot(List<Stage> stages, Set<String> lessonIds, Set<String> problemIds, Set<String> documentIds) {
+            this.stages = Collections.unmodifiableList(stages);
+            this.lessonIds = Collections.unmodifiableSet(lessonIds);
+            this.problemIds = Collections.unmodifiableSet(problemIds);
+            this.documentIds = Collections.unmodifiableSet(documentIds);
+        }
     }
 
     @Getter
@@ -225,7 +309,7 @@ public class KnowledgeLearningManager {
     public static class Stage {
         private String id;
         private String title;
-        private List<Lesson> lessons = Collections.emptyList();
+        private List<Lesson> lessons = new ArrayList<>();
     }
 
     @Getter
@@ -234,9 +318,9 @@ public class KnowledgeLearningManager {
         private String id;
         private String title;
         private String goal;
-        private List<String> notes = Collections.emptyList();
-        private List<String> problems = Collections.emptyList();
-        private List<Material> materials = Collections.emptyList();
+        private List<String> notes = new ArrayList<>();
+        private List<String> problems = new ArrayList<>();
+        private List<Material> materials = new ArrayList<>();
     }
 
     @Getter
