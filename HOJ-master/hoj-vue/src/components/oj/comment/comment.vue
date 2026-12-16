@@ -217,6 +217,13 @@
                 v-if="item.fromRole == 'admin'"
                 >ADM</span
               >
+              <el-tag
+                v-if="acceptedCommentId && item.id === acceptedCommentId"
+                type="success"
+                size="mini"
+                effect="dark"
+                style="margin-left: 6px;"
+              >最佳回答</el-tag>
             </div>
             <div class="date">
               <el-tooltip :content="item.gmtCreate | localtime" placement="top">
@@ -251,6 +258,15 @@
             >
               <i class="iconfont el-icon-chat-square"></i>
               <span>{{ $t('m.Reply') }}</span>
+            </span>
+            <span
+              v-if="canAccept && !cid"
+              class="comment-opt"
+              style="color: var(--accent, #217c9e); cursor: pointer;"
+              @click="$emit('accept', item.id)"
+            >
+              <i class="el-icon-circle-check"></i>
+              <span>{{ acceptedCommentId === item.id ? '取消采纳' : '采纳回答' }}</span>
             </span>
             <span
               v-if="item.fromUid == userInfo.uid || (!cid && isAdminRole) || (cid && isContestAdmin)"
@@ -542,6 +558,14 @@ export default {
       type: Number,
       require: false,
       default: null,
+    },
+    acceptedCommentId: {
+      type: Number,
+      default: null,
+    },
+    canAccept: {
+      type: Boolean,
+      default: false,
     },
   },
   components: { 

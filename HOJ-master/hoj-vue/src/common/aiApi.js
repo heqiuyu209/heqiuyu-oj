@@ -134,4 +134,7 @@ export default {
   contestProctorAdminSummary: cid => axios.get('/api/contest/proctor/admin/summary', { params: { cid }, ...inline }),
   contestProctorAdminDetail: (cid, uid) => axios.get('/api/contest/proctor/admin/detail', { params: { cid, uid }, ...inline }),
   contestProctorAdminReview: data => axios.put('/api/contest/proctor/admin/review', data, inline),
+  acceptDiscussionComment: (did, commentId) => axios.put('/api/discussion/accept', null, { params: commentId != null ? { did, commentId } : { did }, ...inline }),
+  adminGetLearningPath: () => axios.get('/api/admin/knowledge/learning-path', inline),
+  adminSaveLearningPath: data => axios.put('/api/admin/knowledge/learning-path', data, inline),
 };

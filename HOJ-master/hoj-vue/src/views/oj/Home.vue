@@ -125,12 +125,15 @@
         <el-card class="home-latest">
           <div
             slot="header"
-            class="clearfix"
+            class="clearfix home-qa-header"
           >
             <span class="panel-title home-title">
-              <i class="el-icon-magic-stick"></i> {{
-              $t('m.Latest_Problem')
-            }}</span>
+              <i class="el-icon-chat-dot-round"></i> 同学互助提问
+            </span>
+            <div class="home-qa-actions">
+              <el-button type="primary" size="mini" plain @click="goAskQuestion">我要提问</el-button>
+              <el-button type="text" size="mini" @click="goHelpList">全部求助</el-button>
+            </div>
           </div>
           <vxe-table
             border="inner"
@@ -139,41 +142,64 @@
             :loading="loading.recentUpdatedProblemsLoading"
             auto-resize
             :data="recentUpdatedProblems"
-            @cell-click="goProblem"
+            @cell-click="goHelpDiscussion"
           >
             <vxe-table-column
-              field="problemId"
-              :title="$t('m.Problem_ID')"
-              min-width="100"
-              show-overflow
+              title="状态"
+              width="82"
               align="center"
             >
+              <template v-slot="{ row }">
+                <el-tag size="mini" :type="row.resolved ? 'success' : 'warning'" effect="plain">
+                  {{ row.resolved ? '已解决' : '待解决' }}
+                </el-tag>
+              </template>
             </vxe-table-column>
             <vxe-table-column
               field="title"
-              :title="$t('m.Title')"
+              title="问题"
               show-overflow
-              min-width="130"
-              align="center"
+              min-width="170"
+              align="left"
             >
+              <template v-slot="{ row }">
+                <span class="qa-row-title">{{ row.title }}</span>
+                <el-tag v-if="row.pid" size="mini" type="info" style="margin-left: 6px;">{{ row.pid }}</el-tag>
+              </template>
             </vxe-table-column>
             <vxe-table-column
-              field="gmtModified"
-              :title="$t('m.Recent_Update')"
+              field="author"
+              title="提问者"
               show-overflow
-              min-width="96"
+              width="95"
+              align="center"
+            />
+            <vxe-table-column
+              field="commentNum"
+              title="回答"
+              width="66"
+              align="center"
+            >
+              <template v-slot="{ row }">
+                <span>{{ row.commentNum || 0 }}</span>
+              </template>
+            </vxe-table-column>
+            <vxe-table-column
+              field="gmtCreate"
+              title="发布时间"
+              show-overflow
+              width="92"
               align="center"
             >
               <template v-slot="{ row }">
                 <el-tooltip
-                  :content="row.gmtModified | localtime"
+                  :content="row.gmtCreate | localtime"
                   placement="top"
                 >
-                  <span>{{ row.gmtModified | fromNow }}</span>
+                  <span>{{ row.gmtCreate | fromNow }}</span>
                 </el-tooltip>
               </template>
             </vxe-table-column>
-
           </vxe-table>
         </el-card>
         <el-card class="home-remote">
@@ -334,12 +360,13 @@ export default {
     },
     getRecentUpdatedProblemList() {
       this.loading.recentUpdatedProblemsLoading = true;
-      api.getRecentUpdatedProblemList().then(
+      api.getDiscussionList(10, { currentPage: 1, cid: 3 }).then(
         (res) => {
-          this.recentUpdatedProblems = res.data.data;
+          const page = res.data && res.data.data;
+          this.recentUpdatedProblems = page && page.records ? page.records : [];
           this.loading.recentUpdatedProblemsLoading = false;
         },
-        (err) => {
+        () => {
           this.loading.recentUpdatedProblemsLoading = false;
         }
       );
@@ -373,6 +400,30 @@ export default {
         query: {
           type,
         },
+      });
+    },
+    goHelpDiscussion(event) {
+      if (!event || !event.row || !event.row.id) return;
+      this.$router.push({
+        name: "DiscussionDetails",
+        params: { discussionID: event.row.id },
+      });
+    },
+    goHelpList() {
+      this.$router.push({
+        name: "AllDiscussion",
+        query: { cid: 3 },
+      });
+    },
+    goAskQuestion() {
+      if (!this.isAuthenticated) {
+        myMessage.warning(this.$i18n.t("m.Please_login_first"));
+        this.$store.dispatch("changeModalStatus", { visible: true });
+        return;
+      }
+      this.$router.push({
+        name: "AllDiscussion",
+        query: { cid: 3 },
       });
     },
     goProblem(event) {
@@ -416,6 +467,21 @@ export default {
 }
 .card-top {
   margin-top: 20px;
+}
+.home-qa-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.home-qa-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qa-row-title {
+  cursor: pointer;
+  font-weight: 500;
 }
 .home-contest {
   text-align: left;

@@ -3,6 +3,7 @@
     <div class="container" v-loading="loading">
       <div class="title-article" style="text-align: left">
         <h1 class="title" id="sharetitle">
+          <el-tag v-if="discussion.resolved" type="success" size="small" effect="dark" style="margin-right:8px;vertical-align:middle;">已解决</el-tag>
           <span>{{ discussion.title }}</span>
           <el-button
             type="primary"
@@ -208,7 +209,12 @@
         }}</el-button>
       </span>
     </el-dialog>
-    <comment :did="$route.params.discussionID"></comment>
+    <comment
+      :did="Number($route.params.discussionID)"
+      :accepted-comment-id="discussion.acceptedCommentId"
+      :can-accept="Boolean(isAuthenticated && (userInfo.uid === discussion.uid || isAdminRole))"
+      @accept="handleAcceptComment"
+    ></comment>
   </div>
 </template>
 
@@ -253,6 +259,14 @@ export default {
     this.init();
   },
   methods: {
+    handleAcceptComment(commentId) {
+      const nextId = this.discussion.acceptedCommentId === commentId ? null : commentId;
+      api.acceptDiscussionComment(this.discussion.id, nextId).then(() => {
+        this.$set(this.discussion, 'acceptedCommentId', nextId);
+        this.$set(this.discussion, 'resolved', nextId != null);
+        myMessage.success(nextId ? '已采纳为最佳回答' : '已取消采纳');
+      }).catch(() => {});
+    },
     ...mapActions(['changeDomTitle']),
     init() {
       this.routeName = this.$route.name;

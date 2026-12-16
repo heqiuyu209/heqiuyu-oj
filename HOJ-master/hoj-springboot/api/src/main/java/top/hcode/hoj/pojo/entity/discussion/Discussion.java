@@ -70,6 +70,12 @@ public class Discussion {
     @ApiModelProperty(value = "团队ID")
     private Long gid;
 
+    @ApiModelProperty(value = "是否已解决")
+    private Boolean resolved;
+
+    @ApiModelProperty(value = "采纳的回复ID")
+    private Integer acceptedCommentId;
+
     @TableField(fill = FieldFill.INSERT)
     private Date gmtCreate;
 

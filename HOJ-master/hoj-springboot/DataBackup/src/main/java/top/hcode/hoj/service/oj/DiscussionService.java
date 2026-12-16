@@ -35,4 +35,6 @@ public interface DiscussionService {
 
     public CommonResult<Void>  addDiscussionReport(DiscussionReport discussionReport);
 
+    public CommonResult<Void>  acceptComment(Integer did, Integer commentId);
+
 }

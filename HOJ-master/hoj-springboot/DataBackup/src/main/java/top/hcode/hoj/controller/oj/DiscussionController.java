@@ -103,4 +103,11 @@ public class DiscussionController {
         return discussionService.addDiscussionReport(discussionReport);
     }
 
+    @PutMapping("/discussion/accept")
+    @RequiresAuthentication
+    public CommonResult<Void> acceptComment(@RequestParam("did") Integer did,
+                                            @RequestParam(value = "commentId", required = false) Integer commentId) {
+        return discussionService.acceptComment(did, commentId);
+    }
+
 }

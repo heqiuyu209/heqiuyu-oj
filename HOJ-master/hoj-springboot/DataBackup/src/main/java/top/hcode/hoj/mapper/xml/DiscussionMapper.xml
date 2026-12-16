@@ -21,6 +21,8 @@
         <result column="has_like" property="hasLike"></result>
         <result column="top_priority" property="topPriority"></result>
         <result column="gid" property="gid"></result>
+        <result column="resolved" property="resolved"></result>
+        <result column="accepted_comment_id" property="acceptedCommentId"></result>
         <result column="status" property="status"></result>
         <result column="gmt_modified" property="gmtModified"></result>
         <result column="gmt_create" property="gmtCreate"></result>

@@ -221,14 +221,16 @@ public class DiscussionManager {
             }
         }
 
-        // 除管理员外 其它用户需要AC20道题目以上才可发帖，同时限制一天只能发帖5次
         if (!isRoot && !isProblemAdmin && !isAdmin) {
-            QueryWrapper<UserAcproblem> queryWrapper = new QueryWrapper<>();
-            queryWrapper.eq("uid", userRolesVo.getUid()).select("distinct pid");
-            int userAcProblemCount = userAcproblemEntityService.count(queryWrapper);
             SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
-            if (userAcProblemCount < switchConfig.getDefaultCreateDiscussionACInitValue()) {
-                throw new StatusForbiddenException("对不起，您暂时不能评论！请先去提交题目通过" + switchConfig.getDefaultCreateDiscussionACInitValue() + "道以上!");
+            boolean isHelpCategory = Integer.valueOf(3).equals(discussion.getCategoryId());
+            if (!isHelpCategory) {
+                QueryWrapper<UserAcproblem> queryWrapper = new QueryWrapper<>();
+                queryWrapper.eq("uid", userRolesVo.getUid()).select("distinct pid");
+                int userAcProblemCount = userAcproblemEntityService.count(queryWrapper);
+                if (userAcProblemCount < switchConfig.getDefaultCreateDiscussionACInitValue()) {
+                    throw new StatusForbiddenException("对不起，您暂时不能发布该分类讨论！请先去提交题目通过" + switchConfig.getDefaultCreateDiscussionACInitValue() + "道以上，或选择「求助」分类提问。");
+                }
             }
 
             String lockKey = Constants.Account.DISCUSSION_ADD_NUM_LOCK.getCode() + userRolesVo.getUid();
@@ -259,6 +261,29 @@ public class DiscussionManager {
         boolean isOk = discussionEntityService.saveOrUpdate(discussion);
         if (!isOk) {
             throw new StatusFailException("发布失败，请重新尝试！");
+        }
+    }
+
+    public void acceptComment(Integer did, Integer commentId) throws StatusForbiddenException, StatusNotFoundException, StatusFailException {
+        if (did == null) {
+            throw new StatusFailException("缺少讨论 ID");
+        }
+        Discussion discussion = discussionEntityService.getById(did);
+        if (discussion == null) {
+            throw new StatusNotFoundException("该求助帖子不存在");
+        }
+        AccountProfile user = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        boolean isRoot = SecurityUtils.getSubject().hasRole("root");
+        boolean isAdmin = SecurityUtils.getSubject().hasRole("admin") || SecurityUtils.getSubject().hasRole("problem_admin");
+        if (!isRoot && !isAdmin && !user.getUid().equals(discussion.getUid())) {
+            throw new StatusForbiddenException("仅提问者本人或管理员可以标记最佳回答");
+        }
+        UpdateWrapper<Discussion> update = new UpdateWrapper<>();
+        update.eq("id", did)
+                .set("resolved", commentId != null)
+                .set("accepted_comment_id", commentId);
+        if (!discussionEntityService.update(update)) {
+            throw new StatusFailException("更新采纳状态失败");
         }
     }
 

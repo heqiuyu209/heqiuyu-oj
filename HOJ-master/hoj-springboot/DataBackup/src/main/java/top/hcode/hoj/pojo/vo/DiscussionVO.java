@@ -69,6 +69,12 @@ public class DiscussionVO {
     @ApiModelProperty(value = "团队ID")
     private Long gid;
 
+    @ApiModelProperty(value = "是否已解决")
+    private Boolean resolved;
+
+    @ApiModelProperty(value = "采纳的回复ID")
+    private Integer acceptedCommentId;
+
     @ApiModelProperty(value = "是否封禁 0正常，1封禁")
     @TableLogic
     private Integer status;
