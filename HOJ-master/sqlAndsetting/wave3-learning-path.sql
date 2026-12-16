@@ -1,3 +1,5 @@
+USE hoj;
+
 -- Wave 3: Admin-editable knowledge learning path config
 CREATE TABLE IF NOT EXISTS knowledge_learning_path_config (
   id INT NOT NULL PRIMARY KEY,

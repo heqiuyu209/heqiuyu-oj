@@ -1,3 +1,5 @@
+USE hoj;
+
 -- Wave 1: Contest/Training remote submission policy & Contest CF browser submit columns
 SET @db := DATABASE();
 

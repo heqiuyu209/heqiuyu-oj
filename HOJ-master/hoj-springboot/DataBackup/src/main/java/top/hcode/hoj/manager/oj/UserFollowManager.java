@@ -108,15 +108,16 @@ public class UserFollowManager {
                         + "    COUNT(DISTINCT CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) THEN j.pid END) AS recent7dAc, "
                         + "    COUNT(DISTINCT CASE WHEN j.status = 0 THEN j.pid END) AS totalAc, "
                         + "    MAX(j.submit_time) AS lastActiveTime "
-                        + "  FROM judge j "
+                        + "  FROM user_follow uf "
+                        + "  JOIN judge j ON j.uid = uf.followee_uid "
                         + "  JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
-                        + "  WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
+                        + "  WHERE uf.follower_uid = ? AND j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
                         + "  GROUP BY j.uid"
                         + ") st ON st.uid = u.uuid "
                         + "WHERE f.follower_uid = ? "
                         + "ORDER BY st.lastActiveTime DESC, f.gmt_create DESC "
                         + "LIMIT ?",
-                followerUid, MAX_FOLLOWING);
+                followerUid, followerUid, MAX_FOLLOWING);
     }
 
     public List<Map<String, Object>> followingFeed(String followerUid, Integer limit) {

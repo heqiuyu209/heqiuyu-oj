@@ -1,3 +1,5 @@
+USE hoj;
+
 -- Contest Proctoring & Anti-Cheat (L1 Web Behavior + L2 HOJKit Extension)
 -- Idempotent incremental migration for existing HOJ databases.
 

@@ -1,3 +1,5 @@
+USE hoj;
+
 -- Wave 2: Student Q&A resolution fields on discussion
 SET @db := DATABASE();
 

@@ -26,6 +26,8 @@ public class AdminGroupProblemController {
     private AdminGroupProblemService adminGroupProblemService;
 
     @GetMapping("/list")
+    @RequiresAuthentication
+    @RequiresRoles(value = {"root", "problem_admin"}, logical = Logical.OR)
     public CommonResult<IPage<Problem>> getProblemList(@RequestParam(value = "currentPage", defaultValue = "1") Integer currentPage,
                                                        @RequestParam(value = "limit", defaultValue = "10") Integer limit,
                                                        @RequestParam(value = "keyword", required = false) String keyword,
@@ -34,6 +36,8 @@ public class AdminGroupProblemController {
     }
 
     @PutMapping("/change-progress")
+    @RequiresAuthentication
+    @RequiresRoles(value = {"root", "problem_admin"}, logical = Logical.OR)
     public CommonResult<Void> changeProgress(@RequestBody ChangeGroupProblemProgressDTO changeGroupProblemProgressDto) {
         return adminGroupProblemService.changeProgress(changeGroupProblemProgressDto);
     }

@@ -43,6 +43,9 @@ public class AdminGroupProblemManager {
     }
 
     public void changeProgress(ChangeGroupProblemProgressDTO changeGroupProblemProgressDto) throws StatusFailException {
+        if (changeGroupProblemProgressDto == null) {
+            throw new StatusFailException("请求参数pid或者progress不能为空！");
+        }
         Long pid = changeGroupProblemProgressDto.getPid();
         Integer progress = changeGroupProblemProgressDto.getProgress();
         if (pid == null || progress == null) {
@@ -53,6 +56,9 @@ public class AdminGroupProblemManager {
         Problem problem = problemEntityService.getOne(problemQueryWrapper);
         if (problem == null) {
             throw new StatusFailException("错误：当前题目已不存在！");
+        }
+        if (problem.getGid() == null) {
+            throw new StatusFailException("错误：当前题目不是团队题目！");
         }
         problem.setApplyPublicProgress(progress);
         switch (progress) {

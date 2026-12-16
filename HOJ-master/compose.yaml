@@ -132,6 +132,10 @@ services:
       - ./sqlAndsetting/user-algorithm-title.sql:/docker-entrypoint-initdb.d/22-user-algorithm-title.sql:ro
       - ./sqlAndsetting/user-grade-follow.sql:/docker-entrypoint-initdb.d/23-user-grade-follow.sql:ro
       - ./sqlAndsetting/learning-code-habit.sql:/docker-entrypoint-initdb.d/24-learning-code-habit.sql:ro
+      - ./sqlAndsetting/contest-proctor.sql:/docker-entrypoint-initdb.d/25-contest-proctor.sql:ro
+      - ./sqlAndsetting/wave1-remote-policy.sql:/docker-entrypoint-initdb.d/26-wave1-remote-policy.sql:ro
+      - ./sqlAndsetting/wave2-qa-discussion.sql:/docker-entrypoint-initdb.d/27-wave2-qa-discussion.sql:ro
+      - ./sqlAndsetting/wave3-learning-path.sql:/docker-entrypoint-initdb.d/28-wave3-learning-path.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

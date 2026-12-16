@@ -25,6 +25,7 @@ REPEATABLE = [
     'learning-training-plan.sql', 'knowledge-pdf-capacity.sql',
     'memory-semantic.sql', 'judge-manual-receipt.sql',
     'codeforces-browser-submit-scope.sql', 'ai-shared-quota.sql', 'user-algorithm-title.sql', 'user-grade-follow.sql', 'learning-code-habit.sql',
+    'contest-proctor.sql', 'wave1-remote-policy.sql', 'wave2-qa-discussion.sql', 'wave3-learning-path.sql',
 ]
 ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
 
