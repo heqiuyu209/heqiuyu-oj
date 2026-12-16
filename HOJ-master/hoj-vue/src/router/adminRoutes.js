@@ -20,12 +20,19 @@ const TrainingList= ()=>import('@/views/admin/training/TrainingList')
 const TrainingProblemList= ()=>import('@/views/admin/training/TrainingProblemList')
 const TrainingCategory= ()=>import('@/views/admin/training/Category')
 const DiscussionList= ()=>import('@/views/admin/discussion/Discussion')
+const DataScreen= ()=>import('@/views/admin/DataScreen')
 const adminRoutes= [
     {
       path: '/admin/login',
       name: 'admin-login',
       component: Login,
       meta: { title: 'Login' }
+    },
+    {
+      path: '/admin/data-screen',
+      name: 'admin-data-screen',
+      component: DataScreen,
+      meta: { title: 'Data Screen', requireAuth: true, requireAdmin: true }
     },
     {
       path: '/admin/',

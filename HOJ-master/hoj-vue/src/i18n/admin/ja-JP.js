@@ -12,6 +12,7 @@ export const m = {
 
   // /views/admin/Home.vue
   Dashboard: 'ダッシュボード',
+  Data_Screen: 'データスクリーン',
   General: '一般設定',
   User_Admin: 'ユーザー管理',
   Auth_Admin: '権限管理',

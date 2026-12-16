@@ -26,6 +26,8 @@
               <el-tag v-if="profile.nickname" effect="plain" size="mini" :type="nicknameColor(profile.nickname)">
                 {{ profile.nickname }}
               </el-tag>
+              <!-- 算法方向称号：仅在该用户有过 AC 后由后端返回数据，无 AC 时不渲染 -->
+              <span v-if="algorithmTitle" class="algo-title-tag">{{ algorithmTitle }}</span>
             </div>
             <div class="profile-sub-row">
               <span class="default-info" v-if="profile.school">
@@ -192,6 +194,7 @@ export default {
       loading:false,
       profileRequest: 0,
       PROBLEM_LEVEL: {},
+      algorithmTitle: '',
     };
   },
   computed: {
@@ -263,10 +266,17 @@ export default {
       const uid = this.$route.query.uid;
       const username = this.$route.query.username;
       this.loading = true;
+      // 切换查看其他用户时先清掉上一位的称号，避免加载完成前残留
+      this.algorithmTitle = '';
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
         this.profile = res.data.data;
+        // 算法称号：仅当该用户有 AC 记录时后端才返回数据
+        api.getUserAlgorithmTitle(this.profile.uid).then((res2) => {
+          if (request !== this.profileRequest) return;
+          this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
+        }).catch(() => {});
         this.$nextTick((_) => {
           addCodeBtn();
         });
@@ -475,6 +485,18 @@ export default {
 }
 .title-icon {
   color: var(--accent, #217c9e);
+}
+/* 算法方向称号：靛紫→青绿渐变胶囊，跟随 OJ 主题变量 */
+.algo-title-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(105deg, #6366f1, #06b6d4);
+  box-shadow: 0 0 8px rgba(99, 102, 241, .35);
 }
 .signature-body {
   background: transparent;
