@@ -2,6 +2,7 @@ package top.hcode.hoj.judge.learning;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,8 @@ public class VerdictOutboxConsumer {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    @Autowired(required = false)
+    private CodeHabitMemoryService codeHabitMemory;
 
     public VerdictOutboxConsumer(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
@@ -63,7 +66,7 @@ public class VerdictOutboxConsumer {
     }
 
     void consumeOne(long outboxId, long submitId, long revision) {
-        tx.execute(status -> {
+        Boolean newlyConsumed = tx.execute(status -> {
             int inserted = jdbc.update(
                     "INSERT IGNORE INTO memory_event_consumed(submit_id, verdict_revision, outbox_id, consumed_at) "
                             + "VALUES (?, ?, ?, NOW())",
@@ -89,8 +92,15 @@ public class VerdictOutboxConsumer {
                 }
             }
             jdbc.update("UPDATE verdict_change_outbox SET status = 2, processed_at = NOW() WHERE id = ?", outboxId);
-            return null;
+            return inserted > 0;
         });
+        if (Boolean.TRUE.equals(newlyConsumed) && codeHabitMemory != null) {
+            try {
+                codeHabitMemory.processSubmission(submitId, revision);
+            } catch (Exception e) {
+                LOG.debug("Code habit processing skipped for submit {}: {}", submitId, e.getMessage());
+            }
+        }
     }
 
     private void markRetryOrDead(long outboxId, int nextRetries) {
