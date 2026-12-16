@@ -18,7 +18,7 @@
       </template>
       <span v-else-if="loading" role="status">正在读取关联账号</span>
       <el-button v-else-if="error" size="small" @click="refresh()">重新读取账号</el-button>
-      <router-link v-else :to="{ name: 'Setting' }" class="cf-bind-guide">未绑定已验证 CF 账号，点击前往「设置 → 跨平台账号关联」</router-link>
+      <router-link v-else :to="{ name: 'Setting', query: { tab: 'Platforms' } }" class="cf-bind-guide">未绑定已验证 CF 账号，点击前往「设置 → 跨平台账号关联」</router-link>
     </div>
     <p v-if="error" class="cf-sync-error" role="alert">{{ error }}</p>
     <p v-else-if="status" role="status">{{ status }}</p>
@@ -51,7 +51,6 @@ export default {
   },
   data: () => ({ accounts: [], accountId: null, browserReceiptId: null, manualSyncAccountId: null, loading: false, requesting: false, error: '', timer: null, disposed: false }),
   computed: {
-    userHome() { return { name: 'UserHome', query: { username: this.$store.getters.userInfo.username } }; },
     selected() { return this.accounts.find(account => account.id === this.accountId); },
     latest() {
       const submission = !this.scope && this.selected && this.selected.latestSubmission;
@@ -113,7 +112,7 @@ export default {
         if (this.current(authEpoch)) {
           this.loading = false;
           this.requesting = false;
-          if (this.manualSyncAccountId === this.accountId && !this.waiting && this.selected?.syncState !== 'BACKOFF') {
+          if (this.manualSyncAccountId === this.accountId && !this.waiting && (!this.selected || this.selected.syncState !== 'BACKOFF')) {
             this.manualSyncAccountId = null;
           }
           this.schedule();

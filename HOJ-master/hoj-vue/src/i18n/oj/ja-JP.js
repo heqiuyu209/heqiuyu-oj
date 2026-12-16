@@ -1,6 +1,7 @@
 export const m = {
   Knowledge: 'ナレッジベース',
   Knowledge_Admin: 'ナレッジ資料',
+  Learning_Path_Admin: '学習ルート管理',
   Objective_Practice: '客観式問題の練習',
   Objective_Admin: '客観式問題と問題集',
 

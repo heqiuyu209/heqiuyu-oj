@@ -102,6 +102,13 @@ export default {
       this.activeName = tab;
     }
   },
+  watch: {
+    '$route.query.tab'(tab) {
+      if (tab && VALID_KEYS.includes(tab) && this.activeName !== tab) {
+        this.activeName = tab;
+      }
+    },
+  },
   methods: {
     selectSection(key) {
       this.activeName = key;

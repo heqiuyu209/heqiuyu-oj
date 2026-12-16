@@ -1,6 +1,7 @@
 export const m = {
   Knowledge: 'Knowledge base',
   Knowledge_Admin: 'Knowledge documents',
+  Learning_Path_Admin: 'Learning Path',
   Paper_Practice: 'Paper Practice',
   Paper_Admin: 'Mixed Papers',
   Objective_Practice: 'Objective Practice',

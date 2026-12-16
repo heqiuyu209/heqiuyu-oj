@@ -38,6 +38,23 @@
               <a :href="profile.blog" v-if="profile.blog" class="profile-ext-link" target="_blank" rel="noopener">
                 <i class="fa fa-share-alt-square"></i> {{ $t('m.Blog') }}
               </a>
+              <a
+                v-for="acc in verifiedExternalAccounts"
+                :key="acc.id || (acc.platform + ':' + acc.handle)"
+                :href="externalProfileUrl(acc)"
+                class="profile-platform-badge"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ externalPlatformShort(acc.platform) }} · {{ acc.handle }}
+              </a>
+              <router-link
+                v-if="isOwnProfile"
+                :to="{ name: 'Setting', query: { tab: 'Platforms' } }"
+                class="profile-ext-link"
+              >
+                <i class="el-icon-connection"></i> 管理关联
+              </router-link>
             </div>
           </div>
         </div>
@@ -76,10 +93,6 @@
         </div>
       </div>
     </el-card>
-
-    <div v-if="!loading && profile.uid" class="profile-section">
-      <ExternalAccounts :uid="profile.uid" />
-    </div>
 
     <div v-if="!loading && profile.uid" class="profile-section">
       <AbilityProfile :uid="profile.uid" />
@@ -150,7 +163,7 @@
 </template>
 <script>
 import AbilityProfile from '@/components/oj/learning/AbilityProfile';
-import ExternalAccounts from '@/components/oj/learning/ExternalAccounts';
+import { responseData } from '@/common/objective';
 import { appearanceRuntime } from '@/common/appearance';
 import { mapActions } from 'vuex';
 import api from '@/common/api';
@@ -159,13 +172,10 @@ import { addCodeBtn } from '@/common/codeblock';
 import Avatar from 'vue-avatar';
 import 'vue-calendar-heatmap/dist/vue-calendar-heatmap.css'
 import { CalendarHeatmap } from 'vue-calendar-heatmap'
-import { PROBLEM_LEVEL } from '@/common/constants';
-import utils from '@/common/utils';
 import Markdown from '@/components/oj/common/Markdown';
 export default {
   components: {
     AbilityProfile,
-    ExternalAccounts,
     Avatar,
     CalendarHeatmap,
     Markdown
@@ -183,7 +193,6 @@ export default {
         rating: 0,
         score: 0,
         solvedList: [],
-        solvedGroupByDifficulty:null,
       },
       calendarHeatLocale:null,
       calendarHeatmapValue:[],
@@ -191,7 +200,7 @@ export default {
       loadingCalendarHeatmap:false,
       loading:false,
       profileRequest: 0,
-      PROBLEM_LEVEL: {},
+      externalAccounts: [],
     };
   },
   computed: {
@@ -208,6 +217,9 @@ export default {
     contestRatingText() {
       return Number.isFinite(this.profile.contestRating) ? this.profile.contestRating : '未定级';
     },
+    verifiedExternalAccounts() {
+      return (this.externalAccounts || []).filter(acc => acc && acc.verified && acc.handle);
+    },
     heatmapRangeColor() {
       return appearanceRuntime.dark
         ? ['#223c4a', '#1f5468', '#24738f', '#3ea0bf', '#7acbe5']
@@ -222,7 +234,6 @@ export default {
       this.calendarHeatmapEndDate = res.data.data.endDate;
       this.loadingCalendarHeatmap = true
     });
-    this.PROBLEM_LEVEL = Object.assign({}, PROBLEM_LEVEL);
   },
   mounted() {
     this.calendarHeatLocale = {
@@ -263,10 +274,18 @@ export default {
       const uid = this.$route.query.uid;
       const username = this.$route.query.username;
       this.loading = true;
+      this.externalAccounts = [];
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
         this.profile = res.data.data;
+        if (this.profile && this.profile.uid) {
+          api.externalProfile(this.profile.uid).then((extRes) => {
+            if (request !== this.profileRequest) return;
+            const snap = responseData(extRes);
+            this.externalAccounts = (snap && Array.isArray(snap.accounts)) ? snap.accounts : [];
+          }).catch(() => {});
+        }
         this.$nextTick((_) => {
           addCodeBtn();
         });
@@ -275,7 +294,15 @@ export default {
         if (request !== this.profileRequest) return;
         this.loading = false;
       });
-
+    },
+    externalPlatformShort(platform) {
+      return ({ CODEFORCES: 'CF', ATCODER: 'AC', NOWCODER: '牛客' })[platform] || platform;
+    },
+    externalProfileUrl(account) {
+      const h = encodeURIComponent(account.handle || '');
+      if (account.platform === 'ATCODER') return 'https://atcoder.jp/users/' + h;
+      if (account.platform === 'NOWCODER') return 'https://ac.nowcoder.com/acm/contest/profile/' + h;
+      return 'https://codeforces.com/profile/' + h;
     },
     goProblem(problemID) {
       this.$router.push({
@@ -301,19 +328,6 @@ export default {
       let index = nickname.length % 5;
       return typeArr[index];
     },
-    getLevelColor(difficulty) {
-      return utils.getLevelColor(difficulty);
-    },
-    getLevelName(difficulty) {
-      return utils.getLevelName(difficulty);
-    },
-    getProblemListCount(list){
-      if(!list){
-        return 0;
-      }else{
-        return list.length;
-      }
-    }
   },
   watch: {
     $route(newVal, oldVal) {
@@ -414,6 +428,21 @@ export default {
 }
 .profile-ext-link:hover {
   text-decoration: underline;
+}
+.profile-platform-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent, #217c9e);
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+  text-decoration: none;
+}
+.profile-platform-badge:hover {
+  border-color: var(--accent, #217c9e);
 }
 .profile-actions {
   display: flex;

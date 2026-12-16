@@ -57,7 +57,7 @@
           <div class="remote-tools">
             <el-button size="small" :loading="loadingLanguages" :disabled="busy || !selected || !selected.authorized" @click="loadLanguages">读取源站语言</el-button>
             <RemoteCredentialSettings v-if="selected && selected.ownershipVerified" :key="selected.id" :account="selected" @changed="refreshAccounts" />
-            <router-link :to="{ name: 'UserHome', query: { username: $store.getters.userInfo.username } }">关联与验证账号</router-link>
+            <router-link :to="{ name: 'Setting', query: { tab: 'Platforms' } }">关联与验证账号</router-link>
             <el-button v-if="!accounts.length && !loadingAccounts" type="text" size="small" @click="refreshAccounts">刷新</el-button>
           </div>
           <el-button type="primary" size="small" :loading="busy" :disabled="!canSubmit" @click="submit">{{ submissionSupported === false ? '提交暂未开放' : pending && !submitId ? '按原请求重试' : '提交代码到 ' + platformName }}</el-button>
