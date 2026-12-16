@@ -1,16 +1,19 @@
 <template>
   <div class="msg-wrap" v-loading="loading">
-    <h3 class="msg-list-header">
-      <span class="ft">{{ $t('m.' + route_name) }}</span>
-      <span class="fr"
-        >{{ $t('m.Msg_Total') + ' ' + total + ' ' + $t('m.Msg_Messages') }}
-        <span class="clear-all" @click="deleteMsg()">{{
-          $t('m.Clean_All')
-        }}</span></span
-      >
-    </h3>
+    <div class="msg-list-header">
+      <h2 class="msg-list-title">{{ $t('m.' + route_name) }}</h2>
+      <div class="msg-list-meta">
+        <span>{{ $t('m.Msg_Total') + ' ' + total + ' ' + $t('m.Msg_Messages') }}</span>
+        <button
+          v-if="total > 0"
+          type="button"
+          class="clear-all"
+          @click="deleteMsg()"
+        >{{ $t('m.Clean_All') }}</button>
+      </div>
+    </div>
     <template v-if="dataList.length > 0">
-      <el-card class="box-card" v-for="(item, index) in dataList" :key="index">
+      <el-card shadow="never" class="box-card" v-for="(item, index) in dataList" :key="item.id || index">
         <div class="msg-list-item">
           <span class="svg-lt" v-if="!item.state">
             <svg
@@ -132,11 +135,11 @@ export default {
         cancelButtonText: this.$i18n.t('m.Cancel'),
         type: 'warning',
       }).then(() => {
-        api.cleanMsg(this.route_name, id).then((res) => {
+        api.cleanMsg(this.route_name, id).then(() => {
           myMessage.success(this.$i18n.t('m.Delete_successfully'));
           this.getMsgList();
         });
-      });
+      }).catch(() => {});
     },
     substractUnreadMsgNum() {
       let countName;
@@ -159,68 +162,86 @@ export default {
 </script>
 <style scoped>
 .box-card {
-  margin-bottom: 15px;
+  margin-bottom: 12px;
   position: relative;
+  border-radius: 10px;
+  border: 1px solid var(--line, #d8e5eb);
+  background: var(--soft, #f4f8fa);
+  transition: border-color 180ms ease;
 }
-.clear-all {
-  cursor: pointer;
-  color: #409eff;
+.box-card:hover {
+  border-color: rgba(33, 124, 158, 0.35);
 }
-.clear-all:hover {
-  color: red;
-  font-weight: bolder;
+.box-card /deep/ .el-card__body {
+  padding: 14px 16px;
 }
 .msg-wrap {
-  padding: 20px;
-  padding-top: 0px;
-  overflow: hidden;
-}
-@media only screen and (max-width: 767px) {
-  .msg-wrap {
-    padding: 0px;
-  }
+  min-width: 0;
 }
 .msg-list-header {
-  height: 35px;
-  border-bottom: 3px solid #eff3f5;
-  position: relative;
-  top: -10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line, #d8e5eb);
+}
+.msg-list-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text, #233e4c);
+}
+.msg-list-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--muted, #657c88);
+}
+.clear-all {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent, #217c9e);
+}
+.clear-all:hover {
+  color: #cf524e;
 }
 .svg-lt {
   position: absolute;
-  top: 0px;
-  right: 0px;
-}
-.fl {
-  float: left;
-}
-.fr {
-  float: right;
+  top: 4px;
+  right: 4px;
 }
 .msg-list-item {
-  line-height: 30px;
+  line-height: 24px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 .title {
-  color: #333;
-  font-weight: 700;
-  font-size: 14px;
+  color: var(--text, #233e4c);
+  font-weight: 600;
+  font-size: 15px;
 }
 .extra {
-  color: #999;
+  color: var(--muted, #657c88);
   font-size: 12px;
-  line-height: 22px;
-  margin: 0 8px;
 }
 .bottom {
-  color: #666;
-  padding-left: 8px;
-}
-.text {
-  word-break: break-word;
+  color: var(--text, #233e4c);
 }
 .delete:hover {
   cursor: pointer;
-  color: red;
-  font-weight: bolder;
+  color: #cf524e;
 }
 </style>
