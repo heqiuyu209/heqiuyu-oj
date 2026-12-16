@@ -30,6 +30,7 @@ import top.hcode.hoj.pojo.vo.*;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
 import top.hcode.hoj.utils.RedisUtils;
+import top.hcode.hoj.utils.UserGradeUtils;
 import top.hcode.hoj.validator.CommonValidator;
 
 import java.text.SimpleDateFormat;
@@ -478,6 +479,8 @@ public class AccountManager {
         commonValidator.validateContentLength(userInfoVo.getNumber(), "学号", 200);
         commonValidator.validateContentLength(userInfoVo.getCfUsername(), "Codeforces用户名", 255);
 
+        Integer resolvedGrade = UserGradeUtils.resolveAndValidateGrade(userInfoVo.getGrade(), userInfoVo.getNumber());
+
         // 获取当前登录的用户
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
 
@@ -491,7 +494,8 @@ public class AccountManager {
                 .set("gender", userInfoVo.getGender())
                 .set("github", userInfoVo.getGithub())
                 .set("school", userInfoVo.getSchool())
-                .set("number", userInfoVo.getNumber());
+                .set("number", userInfoVo.getNumber())
+                .set("grade", resolvedGrade);
 
         boolean isOk = userInfoEntityService.update(updateWrapper);
 

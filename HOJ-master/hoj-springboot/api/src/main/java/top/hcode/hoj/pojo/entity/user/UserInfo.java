@@ -57,6 +57,10 @@ public class UserInfo implements Serializable {
     private String number;
 
     @TableField(updateStrategy = FieldStrategy.IGNORED)
+    @ApiModelProperty(value = "入学年级，如 2024")
+    private Integer grade;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     @ApiModelProperty(value = "性别")
     private String gender;
 

@@ -411,6 +411,26 @@
             </el-form-item>
           </el-col>
           <el-col :span="24">
+            <el-form-item :label="$t('m.Student_Number')" prop="number">
+              <el-input v-model="selectUser.number" size="small" placeholder="10 位学号可自动识别年级"></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="入学年级" prop="grade">
+              <el-input-number
+                v-model="selectUser.grade"
+                :min="2000"
+                :max="2099"
+                :step="1"
+                :precision="0"
+                size="small"
+                controls-position="right"
+                placeholder="如 2024"
+                style="width: 100%;"
+              ></el-input-number>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
             <el-form-item :label="$t('m.Set_New_PWD')">
               <el-switch
                 :active-value="true"

@@ -140,7 +140,19 @@
             <el-input v-model="formProfile.school" :maxlength="50" />
           </el-form-item>
           <el-form-item :label="$t('m.Student_Number')">
-            <el-input v-model="formProfile.number" :maxlength="20" />
+            <el-input v-model="formProfile.number" :maxlength="20" placeholder="10 位学号可自动识别年级" />
+          </el-form-item>
+          <el-form-item label="入学年级">
+            <el-input-number
+              v-model="formProfile.grade"
+              :min="2000"
+              :max="2099"
+              :step="1"
+              :precision="0"
+              controls-position="right"
+              placeholder="如 2024，留空则按学号自动识别"
+              style="width: 100%;"
+            />
           </el-form-item>
         </el-col>
         <el-col :md="4" :lg="4">
@@ -230,6 +242,7 @@ export default {
         nickname: '',
         signature: '',
         number: '',
+        grade: undefined,
         blog: '',
         school: '',
         github: '',

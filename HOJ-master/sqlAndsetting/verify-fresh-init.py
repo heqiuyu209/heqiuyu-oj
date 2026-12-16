@@ -24,7 +24,7 @@ REPEATABLE = [
     'mixed-virtual-contest.sql', 'knowledge-base.sql', 'knowledge-ocr.sql', 'knowledge-video.sql',
     'learning-training-plan.sql', 'knowledge-pdf-capacity.sql',
     'memory-semantic.sql', 'judge-manual-receipt.sql',
-    'codeforces-browser-submit-scope.sql', 'ai-shared-quota.sql', 'user-algorithm-title.sql',
+    'codeforces-browser-submit-scope.sql', 'ai-shared-quota.sql', 'user-algorithm-title.sql', 'user-grade-follow.sql',
 ]
 ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
 

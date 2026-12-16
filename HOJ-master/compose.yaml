@@ -130,6 +130,7 @@ services:
       - ./sqlAndsetting/learning-claim.sql:/docker-entrypoint-initdb.d/20-learning-claim.sql:ro
       - ./sqlAndsetting/diag-replay.sql:/docker-entrypoint-initdb.d/21-diag-replay.sql:ro
       - ./sqlAndsetting/user-algorithm-title.sql:/docker-entrypoint-initdb.d/22-user-algorithm-title.sql:ro
+      - ./sqlAndsetting/user-grade-follow.sql:/docker-entrypoint-initdb.d/23-user-grade-follow.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

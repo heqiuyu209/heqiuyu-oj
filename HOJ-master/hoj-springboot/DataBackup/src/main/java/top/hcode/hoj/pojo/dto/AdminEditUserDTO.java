@@ -33,4 +33,8 @@ public class AdminEditUserDTO {
     private String titleName;
 
     private String titleColor;
+
+    private String number;
+
+    private Integer grade;
 }

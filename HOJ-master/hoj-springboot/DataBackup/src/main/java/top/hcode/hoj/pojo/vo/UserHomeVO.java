@@ -26,6 +26,9 @@ public class UserHomeVO {
     @ApiModelProperty(value = "学校")
     private String school;
 
+    @ApiModelProperty(value = "入学年级")
+    private Integer grade;
+
     @ApiModelProperty(value = "个性签名")
     private String signature;
 

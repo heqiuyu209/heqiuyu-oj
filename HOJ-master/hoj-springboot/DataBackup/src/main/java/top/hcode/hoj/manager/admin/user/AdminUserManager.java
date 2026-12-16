@@ -30,6 +30,7 @@ import top.hcode.hoj.pojo.vo.UserRolesVO;
 import top.hcode.hoj.shiro.AccountProfile;
 import top.hcode.hoj.utils.Constants;
 import top.hcode.hoj.utils.RedisUtils;
+import top.hcode.hoj.utils.UserGradeUtils;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -83,6 +84,8 @@ public class AdminUserManager {
 
         String titleName = adminEditUserDto.getTitleName();
         String titleColor = adminEditUserDto.getTitleColor();
+        String number = adminEditUserDto.getNumber();
+        Integer grade = UserGradeUtils.resolveAndValidateGrade(adminEditUserDto.getGrade(), number);
 
         if (!StringUtils.isEmpty(realname) && realname.length() > 50) {
             throw new StatusFailException("真实姓名的长度不能超过50位");
@@ -121,6 +124,12 @@ public class AdminUserManager {
                 .set("title_name", titleName)
                 .set("title_color", titleColor)
                 .set("status", status);
+        if (number != null) {
+            userInfoUpdateWrapper.set("number", StrUtil.isBlank(number) ? null : number.trim());
+        }
+        if (adminEditUserDto.getGrade() != null || number != null) {
+            userInfoUpdateWrapper.set("grade", grade);
+        }
         if (setNewPwd) {
             userInfoUpdateWrapper.setSql("credential_version = credential_version + 1");
         }
@@ -245,6 +254,23 @@ public class AdminUserManager {
                 userInfo.setSchool(school);
             }
         }
+
+        Integer explicitGrade = null;
+        if (user.size() >= 8 && StringUtils.hasText(user.get(7))) {
+            String col8 = user.get(7).trim();
+            if (user.size() == 8 && col8.matches("^(?:20)?[0-9]{2}级?$")) {
+                explicitGrade = UserGradeUtils.parseGradeText(col8);
+            } else {
+                userInfo.setNumber(col8);
+            }
+        }
+        if (user.size() >= 9 && StringUtils.hasText(user.get(8))) {
+            explicitGrade = UserGradeUtils.parseGradeText(user.get(8));
+        }
+        String numberForGrade = StringUtils.hasText(userInfo.getNumber())
+                ? userInfo.getNumber()
+                : (UserGradeUtils.parseGradeFromNumber(userInfo.getUsername()) != null ? userInfo.getUsername() : null);
+        userInfo.setGrade(UserGradeUtils.resolveAndValidateGrade(explicitGrade, numberForGrade));
 
 
         UserRole userRole = new UserRole()

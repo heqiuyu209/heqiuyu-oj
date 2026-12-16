@@ -37,6 +37,9 @@ public class UserInfoVO {
     @ApiModelProperty(value = "学号")
     private String number;
 
+    @ApiModelProperty(value = "入学年级")
+    private Integer grade;
+
     @ApiModelProperty(value = "性别")
     private String gender;
 
