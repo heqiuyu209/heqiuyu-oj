@@ -55,7 +55,7 @@ public class KnowledgeJobManager {
         tx(()->{
             Map<String,Object> current=leased(job);if(current==null)return null;
             if("INGEST".equals(current.get("operation"))){
-                if(chunks<1||chunks>400)throw new ObjectiveException(502,"入库回执无效");
+                if(chunks<1||chunks>KnowledgeLimits.PDF_CHUNKS)throw new ObjectiveException(502,"入库回执无效");
                 List<Map<String,Object>> docs=jdbc.queryForList("SELECT state FROM knowledge_document WHERE id=?",current.get("document_id"));
                 if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state")))return null;
                 jdbc.update("UPDATE knowledge_version SET state='INDEXED',chunks=?,indexed_at=? WHERE document_id=? AND version=? AND state<>'DELETED'",chunks,time(),current.get("document_id"),current.get("version"));
