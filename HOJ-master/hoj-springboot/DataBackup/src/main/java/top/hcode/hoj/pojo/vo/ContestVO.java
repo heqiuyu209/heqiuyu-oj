@@ -85,4 +85,10 @@ public class ContestVO implements Serializable {
 
     @ApiModelProperty(value = "赛后补题天数")
     private Integer upsolveDays;
+
+    @ApiModelProperty(value = "监考模式：0关闭，1 L1网页取证，2 L2插件监考")
+    private Integer proctorMode;
+
+    @ApiModelProperty(value = "是否允许本地IDE")
+    private Boolean allowLocalIde;
 }

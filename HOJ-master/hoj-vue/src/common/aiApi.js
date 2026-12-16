@@ -128,4 +128,10 @@ export default {
   adminAiAuthorRepair: data => axios.post('/api/admin/ai/author/repair', data, { ...inline, timeout: 90000 }),
   adminAiAuthorStress: data => axios.post('/api/admin/ai/author/stress', data, { ...inline, timeout: 65000 }),
   adminAiAuthorGenerateCases: data => axios.post('/api/admin/ai/author/generate-cases', data, { ...inline, timeout: 65000 }),
+  contestProctorSession: data => axios.post('/api/contest/proctor/session', data, inline),
+  contestProctorEvents: data => axios.post('/api/contest/proctor/events', data, inline),
+  contestProctorSnapshot: data => axios.post('/api/contest/proctor/snapshot', data, inline),
+  contestProctorAdminSummary: cid => axios.get('/api/contest/proctor/admin/summary', { params: { cid }, ...inline }),
+  contestProctorAdminDetail: (cid, uid) => axios.get('/api/contest/proctor/admin/detail', { params: { cid, uid }, ...inline }),
+  contestProctorAdminReview: data => axios.put('/api/contest/proctor/admin/review', data, inline),
 };

@@ -47,6 +47,9 @@ public class ContestManager {
     @Autowired
     private AiAccessGuard aiAccessGuard;
 
+    @Autowired(required = false)
+    private ContestProctorManager contestProctorManager;
+
     @Autowired
     private ContestEntityService contestEntityService;
 
@@ -396,6 +399,9 @@ public class ContestManager {
         // Coaches inspecting their own contest remain spectators unless registered or actually submitting.
         if (!isRoot && !Objects.equals(contest.getUid(), userRolesVo.getUid())
                 && !(Boolean.TRUE.equals(contest.getIsGroup()) && groupValidator.isGroupRoot(userRolesVo.getUid(), contest.getGid()))) {
+            if (contestProctorManager != null) {
+                contestProctorManager.requireL2HeartbeatIfNeeded(contest, userRolesVo.getUid(), "查看题目");
+            }
             aiAccessGuard.recordPublicContestEntry(userRolesVo.getUid(), cid);
         }
 

@@ -13,6 +13,7 @@ import java.util.Collections;
 public class AiAccessGuard {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private StringRedisTemplate redis;
+    @Autowired(required = false) private top.hcode.hoj.manager.oj.ContestProctorManager proctorManager;
     protected long now() { return System.currentTimeMillis(); }
     public void requireActiveUser(String uid) {
         if (uid == null || jdbc.queryForObject("SELECT COUNT(*) FROM user_info WHERE uuid=? AND status=0", Integer.class, uid) != 1)
@@ -40,7 +41,10 @@ public class AiAccessGuard {
     }
     public void requireChat(String uid) {
         requireActiveUser(uid);
-        if (contestBlocked(uid)) throw new ObjectiveException(403, "你正在参赛，所有 AI 助教入口暂时停用，比赛结束后恢复");
+        if (contestBlocked(uid)) {
+            if (proctorManager != null) proctorManager.recordInternalAiAttempt(uid, "AI_CHAT");
+            throw new ObjectiveException(403, "你正在参赛，所有 AI 助教入口暂时停用，比赛结束后恢复");
+        }
     }
     void fenceContestMode() {
         if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1 FOR SHARE", Boolean.class)))

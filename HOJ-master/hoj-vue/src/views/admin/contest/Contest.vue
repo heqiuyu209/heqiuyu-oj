@@ -273,6 +273,27 @@
           </el-col>
         </el-row>
 
+        <el-row :gutter="20">
+          <el-col :md="14" :xs="24">
+            <el-form-item label="比赛监考与防作弊模式">
+              <el-radio-group v-model="contest.proctorMode" size="small">
+                <el-radio-button :label="0">关闭 (L0)</el-radio-button>
+                <el-radio-button :label="1">网页行为取证 (L1)</el-radio-button>
+                <el-radio-button :label="2">HOJKit 插件强监考 (L2)</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="contest.proctorMode > 0" :md="10" :xs="24">
+            <el-form-item label="本地 IDE 策略">
+              <el-switch
+                v-model="contest.allowLocalIde"
+                active-text="允许本地 IDE（不计切屏/粘贴）"
+                inactive-text="强制网页编码"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
         <el-row>
           <el-col :span="24">
             <el-form-item
@@ -682,6 +703,8 @@ export default {
         openAccountLimit: false,
         allowEndSubmit: true,
         upsolveDays: 7,
+        proctorMode: 0,
+        allowLocalIde: false,
         accountLimitRule: "",
         starAccount: [],
         oiRankScoreType: "Recent",

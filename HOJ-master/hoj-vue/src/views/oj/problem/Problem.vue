@@ -516,6 +516,8 @@
               :showPassedCode="!virtualRunId"
               :isRemoteJudge="problemData.problem.isRemote"
               :submitDisabled="submitDisabled"
+              :proctoring="isProctoredContest"
+              @proctor-paste="onProctorPaste"
             ></CodeMirror>
             <div id="js-right-bottom">
               <el-row>
@@ -893,13 +895,45 @@ export default {
         this.$store.commit('nowAdd1s');
       }
     }, 1000);
+    this.proctorSnapshotTimer = setInterval(() => {
+      this.captureProctorSnapshot('TIMER');
+    }, 25000);
   },
-  beforeDestroy() { clearInterval(this.virtualTimer); },
+  beforeDestroy() {
+    clearInterval(this.virtualTimer);
+    clearInterval(this.proctorSnapshotTimer);
+  },
   methods: {
     readProblemEditor() {
       const component = this.$refs.codeEditor;
       const editor = component && component.editor;
       return { code: editor ? editor.getValue() : this.code, language: this.language };
+    },
+    onProctorPaste({ charCount, origin }) {
+      if (!this.isProctoredContest || !this.contestID) return;
+      if (this.contest && this.contest.allowLocalIde) return;
+      api.contestProctorEvents({
+        cid: Number(this.contestID),
+        events: [{ displayId: String(this.problemID || ''), eventType: origin || 'PASTE', charCount: Number(charCount) || 0 }],
+      }).catch(() => {});
+      this.captureProctorSnapshot('PASTE');
+    },
+    captureProctorSnapshot(triggerType) {
+      if (!this.isProctoredContest || !this.contestID || !this.problemID) return;
+      if (this.contest && this.contest.allowLocalIde && triggerType !== 'SUBMIT') return;
+      const currentCode = this.readProblemEditor().code || '';
+      const lastLen = this._lastProctorSnapLen || 0;
+      const delta = currentCode.length - lastLen;
+      if (triggerType === 'TIMER' && Math.abs(delta) < 30) return;
+      this._lastProctorSnapLen = currentCode.length;
+      api.contestProctorSnapshot({
+        cid: Number(this.contestID),
+        displayId: String(this.problemID),
+        language: this.language || '',
+        triggerType,
+        deltaChars: delta,
+        codeText: currentCode,
+      }).catch(() => {});
     },
     changeRemoteLanguage({ pid, language, content }) {
       if (this.contestID || this.groupID || !this.remoteBaseProblem || this.remoteBaseProblem.id !== pid || this.problemData.problem.id !== pid) return;
@@ -1422,6 +1456,7 @@ export default {
         api.submitCode(data).then(
           (res) => {
             if (this._isDestroyed || context !== this.draftIdentity) return;
+            this.captureProctorSnapshot('SUBMIT');
             this.submissionId = res.data.data && res.data.data.submitId;
             // 定时检查状态
             this.submitting = false;
@@ -1657,6 +1692,12 @@ export default {
     ]),
     contest() {
       return this.$store.state.contest.contest;
+    },
+    isProctoredContest() {
+      const c = this.contest || {};
+      const isAdmin = this.$store.getters.isContestAdmin;
+      return Boolean(this.contestID) && !this.virtualRunId && !this.contestEnded
+        && c.status === 0 && Number(c.proctorMode) > 0 && !isAdmin;
     },
     contestEnded() {
       return this.contestStatus === CONTEST_STATUS.ENDED;

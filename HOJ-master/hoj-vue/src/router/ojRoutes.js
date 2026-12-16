@@ -21,6 +21,7 @@ import ContestPrint from "@/views/oj/contest/children/ContestPrint.vue"
 import ContestAdminPrint from "@/views/oj/contest/children/ContestAdminPrint.vue"
 import ScrollBoard from "@/views/oj/contest/children/ScrollBoard.vue"
 import ContestRejudgeAdmin from "@/views/oj/contest/children/ContestRejudgeAdmin.vue"
+import ContestProctorAdmin from "@/views/oj/contest/children/ContestProctorAdmin.vue"
 import DiscussionList from "@/views/oj/discussion/discussionList.vue"
 import Discussion from "@/views/oj/discussion/discussion.vue"
 import Introduction from "@/views/oj/about/Introduction.vue"
@@ -207,6 +208,12 @@ const ojRoutes = [
         path:'rejudge',
         component:ContestRejudgeAdmin,
         meta: { title: 'Contest Rejudge',requireSuperAdmin:true }
+      },
+      {
+        name: 'ContestProctorAdmin',
+        path: 'proctor',
+        component: ContestProctorAdmin,
+        meta: { title: 'Contest Proctor' }
       },
       {
         name: 'ContestComment',

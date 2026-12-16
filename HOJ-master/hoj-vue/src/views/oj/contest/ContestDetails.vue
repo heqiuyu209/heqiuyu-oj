@@ -93,6 +93,14 @@
             </el-row>
           </div>
           <el-alert v-if="contest.auth === 0 && contest.status === 0" title="公开赛进行期间，打开比赛题目即进入参赛，AI 助教暂停至比赛结束；仅查看首页和榜单不受影响。" type="info" :closable="false" show-icon />
+          <ContestProctorGuard
+            v-if="contest.proctorMode > 0 && contest.status === 0 && !isContestAdmin"
+            :cid="$route.params.contestID"
+            :proctor-mode="contest.proctorMode || 0"
+            :allow-local-ide="!!contest.allowLocalIde"
+            :active="contest.proctorMode > 0 && contest.status === 0 && !isContestAdmin && !$route.query.vp"
+            :display-id="$route.params.problemID || ''"
+          />
           <ProgrammingVirtualEntry v-if="!contest.mixedPaperId" kind="contest" :target-id="$route.params.contestID"
             :eligible="contest.status === 0 || contest.status === 1" />
           <div class="slider">
@@ -322,6 +330,22 @@
           </transition>
         </el-tab-pane>
 
+        <el-tab-pane key="ContestProctorAdmin"
+          name="ContestProctorAdmin"
+          lazy
+          :disabled="contestMenuDisabled"
+          v-if="isContestAdmin && contest.proctorMode > 0"
+        >
+          <span slot="label"
+            ><i class="el-icon-view" aria-hidden="true"></i>&nbsp;监考风控</span
+          >
+          <transition name="el-zoom-in-bottom">
+            <router-view
+              v-if="route_name === 'ContestProctorAdmin'"
+            ></router-view>
+          </transition>
+        </el-tab-pane>
+
         <el-tab-pane key="ScrollBoard"
           name="ScrollBoard"
           lazy
@@ -361,10 +385,11 @@ import myMessage from '@/common/message';
 import storage from '@/common/storage';
 import Markdown from "@/components/oj/common/Markdown";
 import ProgrammingVirtualEntry from '@/components/oj/contest/ProgrammingVirtualEntry';
+import ContestProctorGuard from '@/components/oj/contest/ContestProctorGuard';
 export default {
   name: 'ContestDetails',
   components: {
-    Markdown, ProgrammingVirtualEntry
+    Markdown, ProgrammingVirtualEntry, ContestProctorGuard
   },
   data() {
     return {

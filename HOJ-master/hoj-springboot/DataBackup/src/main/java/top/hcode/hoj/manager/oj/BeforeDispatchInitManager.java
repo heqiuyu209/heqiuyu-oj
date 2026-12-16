@@ -81,6 +81,9 @@ public class BeforeDispatchInitManager {
     @Autowired
     private GroupValidator groupValidator;
 
+    @Autowired(required = false)
+    private ContestProctorManager contestProctorManager;
+
     public void initCommonSubmission(String problemId, Long gid, Judge judge) throws StatusForbiddenException {
         prepareCommonSubmission(problemId, gid, judge);
         judgeEntityService.save(judge);
@@ -163,6 +166,10 @@ public class BeforeDispatchInitManager {
             if (contest.getOpenAccountLimit()
                     && !contestValidator.validateAccountRule(contest.getAccountLimitRule(), userRolesVo.getUsername())) {
                 throw new StatusForbiddenException("对不起！本次比赛只允许符合特定账号规则的用户参赛！");
+            }
+
+            if (!resultSync && contestProctorManager != null) {
+                contestProctorManager.requireL2HeartbeatIfNeeded(contest, userRolesVo.getUid(), "提交代码");
             }
         }
 

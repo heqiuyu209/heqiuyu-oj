@@ -603,6 +603,10 @@ export default {
       type: Boolean,
       default: false,
     },
+    proctoring: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
@@ -687,6 +691,14 @@ export default {
       //   });
       // }
     });
+    this.editor.on("change", (instance, changeObj) => {
+      if (this.proctoring && changeObj && changeObj.origin === "paste" && Array.isArray(changeObj.text)) {
+        const pastedLen = changeObj.text.join("\n").length;
+        if (pastedLen >= 60) {
+          this.$emit("proctor-paste", { charCount: pastedLen, origin: "PASTE" });
+        }
+      }
+    });
     this.$nextTick(() => {
       this.editor.refresh();
     })
@@ -729,6 +741,9 @@ export default {
       fileReader.onload = function (e) {
         var text = e.target.result;
         self.editor.setValue(text);
+        if (self.proctoring && text && text.length >= 60) {
+          self.$emit("proctor-paste", { charCount: text.length, origin: "FILE_IMPORT" });
+        }
         document.getElementById("file-uploader").value = "";
       };
       fileReader.readAsText(f, "UTF-8");
