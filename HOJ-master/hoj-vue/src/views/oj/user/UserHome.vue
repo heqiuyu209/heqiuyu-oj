@@ -26,6 +26,7 @@
               <el-tag v-if="profile.nickname" effect="plain" size="mini" :type="nicknameColor(profile.nickname)">
                 {{ profile.nickname }}
               </el-tag>
+              <span v-if="algorithmTitle" class="algo-title-tag">{{ algorithmTitle }}</span>
             </div>
             <div class="profile-sub-row">
               <span class="default-info" v-if="profile.school">
@@ -201,6 +202,7 @@ export default {
       loading:false,
       profileRequest: 0,
       externalAccounts: [],
+      algorithmTitle: '',
     };
   },
   computed: {
@@ -275,6 +277,7 @@ export default {
       const username = this.$route.query.username;
       this.loading = true;
       this.externalAccounts = [];
+      this.algorithmTitle = '';
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
@@ -284,6 +287,10 @@ export default {
             if (request !== this.profileRequest) return;
             const snap = responseData(extRes);
             this.externalAccounts = (snap && Array.isArray(snap.accounts)) ? snap.accounts : [];
+          }).catch(() => {});
+          api.getUserAlgorithmTitle(this.profile.uid).then((res2) => {
+            if (request !== this.profileRequest) return;
+            this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
           }).catch(() => {});
         }
         this.$nextTick((_) => {
@@ -504,6 +511,18 @@ export default {
 }
 .title-icon {
   color: var(--accent, #217c9e);
+}
+.algo-title-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 5px 11px;
+  border-radius: 999px;
+  color: var(--accent, #217c9e);
+  background: var(--primary-soft, rgba(33, 124, 158, 0.12));
+  border: 1px solid rgba(33, 124, 158, 0.3);
 }
 .signature-body {
   background: transparent;

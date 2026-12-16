@@ -2,6 +2,8 @@
 
 训练题单内浏览器远程提交扩展与团队公共 AI 模型池需要依次执行可重复迁移 [codeforces-browser-submit-scope.sql](codeforces-browser-submit-scope.sql)（为 `codeforces_browser_submit` 增加可空 `tid`、`gid`）和 [ai-shared-quota.sql](ai-shared-quota.sql)（新增 `ai_shared_model` 与 `ai_shared_quota_usage`）。基础 Compose 空库启动自动加载编号 18、19 两份脚本。
 
+2026-12-16 用户算法方向称号：已有库执行可重复的 `user-algorithm-title.sql`（自带 `USE hoj`），只新增 `user_algorithm_title` 一表，周一凌晨 `UserTitleJob` 全量重建，不改题目 / 提交 / 排名数据；空库由 Compose 的 `20-user-algorithm-title.sql` 挂载加载同一 DDL。演示灌数脚本 `demo-data.sql` 含硬编码演示账号与 `SET FOREIGN_KEY_CHECKS=0`，为防误入正式库已移出版本库，仅本地保留。
+
 人工改判与取消功能要求先执行 [memory-semantic.sql](memory-semantic.sql)，再执行 [judge-manual-receipt.sql](judge-manual-receipt.sql)。两份脚本均指定 `hoj` 库，适用于已备份的旧库，可重复运行。基础 Compose 空库启动按顺序自动加载 16、17 两份脚本。升级后核对 `judge_verdict_state`、`verdict_change_outbox`、`judge_manual_receipt` 和改判弹窗，复核改判后榜单。已有卷仅执行对应增量。
 
 2026-12-12 在隔离 MySQL 8.0 验证了空库 139 张表、94 个关联知识点及 25 份可重复迁移的两轮重放。复验入口为 `python sqlAndsetting/verify-fresh-init.py --output <新报告目录>`。云端引导和恢复流程见[部署说明](../hoj-deploy/README.md#云服务器部署方案)。
