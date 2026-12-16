@@ -123,6 +123,7 @@ router.beforeEach((to, from, next) => {
               path: '/home' 
             })
             mMessage.error(i18n.t('m.No_Access_There_is_no_open_discussion_area_on_the_website'))
+            return
           }
           break;
         case 'groupDiscussion':
@@ -131,6 +132,7 @@ router.beforeEach((to, from, next) => {
               path: '/home' 
             })
             mMessage.error(i18n.t('m.No_Access_There_is_no_open_group_discussion_area_on_the_website'))
+            return
           }
           break;
         case 'contestComment':
@@ -139,6 +141,7 @@ router.beforeEach((to, from, next) => {
               path: '/home' 
             })
             mMessage.error(i18n.t('m.No_Access_There_is_no_open_contest_comment_area_on_the_website'))
+            return
           }
           break;
       }

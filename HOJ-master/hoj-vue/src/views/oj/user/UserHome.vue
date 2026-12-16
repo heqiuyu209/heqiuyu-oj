@@ -246,15 +246,6 @@ export default {
         : ['#e6eff3', '#b8dce8', '#78bdd4', '#3896b7', '#1a6884'];
     },
   },
-  created(){
-    const uid = this.$route.query.uid;
-    const username = this.$route.query.username;
-    api.getUserCalendarHeatmap(uid, username).then((res) => {
-      this.calendarHeatmapValue = res.data.data.dataList;
-      this.calendarHeatmapEndDate = res.data.data.endDate;
-      this.loadingCalendarHeatmap = true
-    });
-  },
   mounted() {
     this.calendarHeatLocale = {
           months: [
@@ -294,9 +285,20 @@ export default {
       const uid = this.$route.query.uid;
       const username = this.$route.query.username;
       this.loading = true;
+      this.loadingCalendarHeatmap = false;
+      this.calendarHeatmapValue = [];
       this.externalAccounts = [];
       this.algorithmTitle = '';
       this.followState = { following: false, followerCount: 0, followingCount: 0 };
+      api.getUserCalendarHeatmap(uid, username).then((res) => {
+        if (request !== this.profileRequest) return;
+        const heatmap = res && res.data && res.data.data;
+        if (heatmap) {
+          this.calendarHeatmapValue = heatmap.dataList || [];
+          this.calendarHeatmapEndDate = heatmap.endDate || '';
+          this.loadingCalendarHeatmap = true;
+        }
+      }).catch(() => {});
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         this.changeDomTitle({ title: res.data.data.username });
@@ -335,7 +337,7 @@ export default {
     toggleFollow() {
       if (!this.profile || !this.profile.uid || this.followLoading) return;
       if (!this.$store.getters.isAuthenticated) {
-        this.$store.dispatch('changeModalStatus', { mode: 'login', visible: true });
+        this.$store.dispatch('changeModalStatus', { mode: 'Login', visible: true });
         return;
       }
       this.followLoading = true;

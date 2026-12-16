@@ -672,11 +672,25 @@ export default {
         this.refreshing = false
       })
     },
+    scheduleNextRefresh() {
+      this.countdown = this.REFRESH_INTERVAL / 1000
+      clearInterval(this.timer)
+      this.timer = null
+      if (!this._isDestroyed && this.viewMode === 'single') {
+        this.timer = setInterval(() => {
+          this.countdown--
+          if (this.countdown <= 0) this.fetchData()
+        }, 1000)
+      }
+    },
     fetchData() {
+      clearInterval(this.timer)
+      this.timer = null
       this.refreshing = true
       const params = { days: this.days }
       if (this.selectedGrade != null && this.selectedGrade !== '') params.grade = this.selectedGrade
       api.admin_getDataScreenInfo(params).then(res => {
+        if (this._isDestroyed) return
         const data = res.data.data || {}
         this.overview = data.overview || {}
         this.availableGrades = Array.isArray(data.availableGrades) ? data.availableGrades : []
@@ -691,17 +705,12 @@ export default {
         }
         this.loading = false
         this.refreshing = false
-        this.countdown = this.REFRESH_INTERVAL / 1000
-        clearInterval(this.timer)
-        if (this.viewMode === 'single') {
-          this.timer = setInterval(() => {
-            this.countdown--
-            if (this.countdown <= 0) this.fetchData()
-          }, 1000)
-        }
+        this.scheduleNextRefresh()
       }).catch(() => {
+        if (this._isDestroyed) return
         this.loading = false
         this.refreshing = false
+        this.scheduleNextRefresh()
       })
     }
   }

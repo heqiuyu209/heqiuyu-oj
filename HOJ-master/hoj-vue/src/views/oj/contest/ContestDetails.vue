@@ -417,16 +417,19 @@ export default {
     this.CONTEST_STATUS_REVERSE = Object.assign({}, CONTEST_STATUS_REVERSE);
     this.RULE_TYPE = Object.assign({}, RULE_TYPE);
     this.$store.dispatch('getContest').then((res) => {
+      if (this._isDestroyed) return;
       this.changeDomTitle({ title: res.data.data.title });
       let data = res.data.data;
       let endTime = moment(data.endTime);
       const beforeEnd = endTime.isAfter(moment(data.now));
+      clearInterval(this.timer);
       if (beforeEnd || this.contestUpsolveOpen) {
         this.timer = setInterval(() => {
           this.$store.commit('nowAdd1s');
         }, 1000);
       }
 
+      clearInterval(this.announceTimer);
       if (beforeEnd) {
         // 每分钟获取一次是否存在未阅读的公告
         this.announceTimer = setInterval(() => {
