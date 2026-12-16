@@ -117,9 +117,13 @@ public class LearningRankManager {
             for (Map<String, Object> member : members) {
                 member.put("rank", memberRank++);
             }
+            long totalSolved = users.values().stream()
+                    .mapToLong(item -> number(item.get("solved")))
+                    .sum();
             Map<String, Object> groupRow = new LinkedHashMap<>();
             groupRow.put("groupCode", group.getKey());
             groupRow.put("groupName", group.getValue());
+            groupRow.put("totalSolved", totalSolved);
             groupRow.put("top", topRows);
             groupRow.put("members", members);
             result.add(groupRow);

@@ -63,6 +63,19 @@ public class DataScreenManager {
                 }
             }
     );
+    private final Object[] keyLocks = initLocks(32);
+
+    private static Object[] initLocks(int size) {
+        Object[] locks = new Object[size];
+        for (int i = 0; i < size; i++) {
+            locks[i] = new Object();
+        }
+        return locks;
+    }
+
+    private Object lockFor(String key) {
+        return keyLocks[Math.floorMod(key.hashCode(), keyLocks.length)];
+    }
 
     public Map<String, Object> getDataScreenInfo() {
         return getDataScreenInfo(null, null);
@@ -77,9 +90,16 @@ public class DataScreenManager {
         if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
             return cached.data;
         }
-        Map<String, Object> fresh = loadDataScreenInfo(days, grade);
-        cache.put(key, new Snapshot(fresh, now));
-        return fresh;
+        synchronized (lockFor(key)) {
+            cached = cache.get(key);
+            now = System.currentTimeMillis();
+            if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
+                return cached.data;
+            }
+            Map<String, Object> fresh = loadDataScreenInfo(days, grade);
+            cache.put(key, new Snapshot(fresh, System.currentTimeMillis()));
+            return fresh;
+        }
     }
 
     public Map<String, Object> compareGrades(String gradesParam, Integer gradeA, Integer gradeB,
@@ -99,25 +119,31 @@ public class DataScreenManager {
         if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
             return cached.data;
         }
+        synchronized (lockFor(key)) {
+            cached = cache.get(key);
+            now = System.currentTimeMillis();
+            if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
+                return cached.data;
+            }
+            List<Map<String, Object>> cohorts = new ArrayList<>();
+            for (Integer grade : grades) {
+                cohorts.add(loadCohortSummary(grade, days));
+            }
+            if (includeSiteAvg) {
+                cohorts.add(loadCohortSummary(null, days));
+            }
 
-        List<Map<String, Object>> cohorts = new ArrayList<>();
-        for (Integer grade : grades) {
-            cohorts.add(loadCohortSummary(grade, days));
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("days", days);
+            result.put("includeSiteAvg", includeSiteAvg);
+            result.put("cohorts", cohorts);
+            if (cohorts.size() >= 2) {
+                result.put("left", cohorts.get(0));
+                result.put("right", cohorts.get(1));
+            }
+            cache.put(key, new Snapshot(result, System.currentTimeMillis()));
+            return result;
         }
-        if (includeSiteAvg) {
-            cohorts.add(loadCohortSummary(null, days));
-        }
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("days", days);
-        result.put("includeSiteAvg", includeSiteAvg);
-        result.put("cohorts", cohorts);
-        if (cohorts.size() >= 2) {
-            result.put("left", cohorts.get(0));
-            result.put("right", cohorts.get(1));
-        }
-        cache.put(key, new Snapshot(result, now));
-        return result;
     }
 
     public List<Integer> availableGrades() {
@@ -356,12 +382,17 @@ public class DataScreenManager {
         Map<String, Long> totalByGroup = new HashMap<>();
         for (Map<String, Object> board : boards) {
             String code = (String) board.get("groupCode");
-            Object membersObj = board.get("members");
-            long sum = 0;
-            if (membersObj instanceof List) {
-                for (Object item : (List<?>) membersObj) {
-                    if (item instanceof Map) {
-                        sum += longVal(((Map<?, ?>) item).get("solved"));
+            long sum;
+            if (board.get("totalSolved") instanceof Number) {
+                sum = ((Number) board.get("totalSolved")).longValue();
+            } else {
+                sum = 0;
+                Object membersObj = board.get("members");
+                if (membersObj instanceof List) {
+                    for (Object item : (List<?>) membersObj) {
+                        if (item instanceof Map) {
+                            sum += longVal(((Map<?, ?>) item).get("solved"));
+                        }
                     }
                 }
             }

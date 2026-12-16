@@ -406,40 +406,18 @@ public class JudgeRun {
 
     private JSONObject SubmitTask2ThreadPool(FutureTask<JSONObject> futureTask)
             throws InterruptedException, ExecutionException {
-        // 提交到线程池进行执行
         ThreadPoolUtils.getInstance().getThreadPool().submit(futureTask);
-        while (true) {
-            if (futureTask.isDone() && !futureTask.isCancelled()) {
-                // 获取线程返回结果
-                return futureTask.get();
-            } else {
-                Thread.sleep(10); // 避免CPU高速运转，这里休息10毫秒
-            }
-        }
+        return futureTask.get();
     }
 
     private List<JSONObject> SubmitBatchTask2ThreadPool(List<FutureTask<JSONObject>> futureTasks)
             throws InterruptedException, ExecutionException {
-        // 提交到线程池进行执行
         for (FutureTask<JSONObject> futureTask : futureTasks) {
             ThreadPoolUtils.getInstance().getThreadPool().submit(futureTask);
         }
         List<JSONObject> result = new LinkedList<>();
-        while (futureTasks.size() > 0) {
-            Iterator<FutureTask<JSONObject>> iterable = futureTasks.iterator();
-            //遍历一遍
-            while (iterable.hasNext()) {
-                FutureTask<JSONObject> future = iterable.next();
-                if (future.isDone() && !future.isCancelled()) {
-                    // 获取线程返回结果
-                    JSONObject tmp = future.get();
-                    result.add(tmp);
-                    // 任务完成移除任务
-                    iterable.remove();
-                } else {
-                    Thread.sleep(10); // 避免CPU高速运转，这里休息10毫秒
-                }
-            }
+        for (FutureTask<JSONObject> future : futureTasks) {
+            result.add(future.get());
         }
         return result;
     }
