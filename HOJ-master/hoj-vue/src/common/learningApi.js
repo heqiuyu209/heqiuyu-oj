@@ -19,6 +19,7 @@ export default {
   // 语义记忆（learning_claim 正式表）：证据、分组、合并提案。
   memoryUpgradeSubmission: submitId => axios.post('/api/learning/memory/submission/' + encodeURIComponent(submitId) + '/upgrade'),
   memoryClaims: params => axios.get('/api/learning/memory/claims', { params }),
+  memoryCreateClaim: data => axios.post('/api/learning/memory/claims', data, { hojInlineError: true }),
   memoryClaim: claimId => axios.get('/api/learning/memory/claims/' + encodeURIComponent(claimId)),
   memoryAttachEvidence: (claimId, data) => axios.post('/api/learning/memory/claims/' + encodeURIComponent(claimId) + '/evidence', data),
   memoryResolveClaim: claimId => axios.post('/api/learning/memory/claims/' + encodeURIComponent(claimId) + '/resolve'),

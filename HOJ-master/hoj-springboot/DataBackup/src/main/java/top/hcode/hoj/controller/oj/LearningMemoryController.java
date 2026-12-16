@@ -63,6 +63,19 @@ public class LearningMemoryController {
         return execute(() -> store.list(ShiroUtils.getProfile().getUid(), status, limit));
     }
 
+    @PostMapping("/claims")
+    @RequiresAuthentication
+    @RequiresPermissions("submit")
+    public ResponseEntity<CommonResult<Map<String, Object>>> createClaim(@RequestBody CreateClaimRequest request) {
+        return execute(() -> {
+            if (request == null || request.title == null || request.title.trim().isEmpty()) {
+                throw new ObjectiveException(400, "请填写学习卡点内容");
+            }
+            return store.createManual(ShiroUtils.getProfile().getUid(),
+                    request.title, request.scopeKind, request.scopeRef, request.scopeNote, request.sourceRef);
+        });
+    }
+
     /** 单条卡点详情，含全部证据 */
     @GetMapping("/claims/{claimId}")
     @RequiresAuthentication
@@ -184,5 +197,13 @@ public class LearningMemoryController {
     public static final class ReviewRequest {
         public Boolean accept;
         public String note;
+    }
+
+    public static final class CreateClaimRequest {
+        public String title;
+        public Integer scopeKind;
+        public Long scopeRef;
+        public String scopeNote;
+        public String sourceRef;
     }
 }

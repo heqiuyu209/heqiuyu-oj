@@ -24,9 +24,6 @@ import java.util.Map;
  *   v0 用 VARCHAR(32)（Java 侧 uid 是 String），正式表按 schema.sql 用 BIGINT UNSIGNED。
  *   跨表查询必须显式 CAST，否则 MySQL 会把两侧都转成浮点比较，索引失效。
  *   本类统一用 uidOf() 转换，拒绝非法输入。
- *
- * verdict_revision：
- *   第 4 批（outbox）引入判题侧统一修订号后才会填充，本阶段允许为 null。
  */
 @Service
 public class SemanticClaimStore {
@@ -145,6 +142,54 @@ public class SemanticClaimStore {
             LOG.info("Learning claim {} flipped evidence direction on ref {}", claimId, ref);
         }
         return response;
+    }
+
+    @Transactional
+    public Map<String, Object> createManual(String uid, String title, Integer scopeKind, Long scopeRef,
+                                            String scopeNote, String sourceRef) {
+        long owner = uidOf(jdbc, uid);
+        String cleanTitle = title == null ? "" : title.trim();
+        if (cleanTitle.isEmpty()) {
+            throw new ObjectiveException(400, "请填写学习卡点内容");
+        }
+        cleanTitle = truncate(cleanTitle, 200);
+        int kind = (scopeKind != null && scopeKind >= 1 && scopeKind <= 3) ? scopeKind : 1;
+        String cleanNote = scopeNote == null || scopeNote.trim().isEmpty() ? null : truncate(scopeNote.trim(), 200);
+        String ref = sourceRef != null && !sourceRef.trim().isEmpty()
+                ? truncate(sourceRef.trim(), 64)
+                : "manual:" + System.currentTimeMillis();
+
+        long claimId = upsert(owner, 1, cleanTitle, kind, scopeRef, cleanNote);
+        attach(claimId, EVIDENCE_ACTION, ref, null, SUPPORTS, cleanNote);
+        bumpVersion(claimId);
+        return detail(uid, claimId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> recentActiveSummary(String uid, int limit) {
+        if (uid == null || uid.trim().isEmpty() || limit <= 0) {
+            return new ArrayList<>();
+        }
+        int size = Math.min(limit, 20);
+        try {
+            long owner = uidOf(jdbc, uid);
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT c.id,c.title,c.scope_kind,c.scope_ref,c.status,"
+                            + "(SELECT e.scope_note FROM learning_claim_evidence e "
+                            + "WHERE e.claim_id=c.id AND e.scope_note IS NOT NULL AND e.scope_note<>'' "
+                            + "ORDER BY e.recorded_at DESC LIMIT 1) AS scope_note "
+                            + "FROM learning_claim c WHERE c.uid=? AND c.status<? "
+                            + "ORDER BY c.event_at DESC, c.id DESC LIMIT ?",
+                    owner, RESOLVED, size);
+            List<Map<String, Object>> decorated = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                decorated.add(decorate(row));
+            }
+            return decorated;
+        } catch (Exception e) {
+            LOG.debug("Skipping learning claim summary for uid {}: {}", uid, e.getMessage());
+            return new ArrayList<>();
+        }
     }
 
     @Transactional(readOnly = true)

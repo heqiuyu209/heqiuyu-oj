@@ -193,6 +193,20 @@
                       <pre v-if="run.stderr" class="ai-sample-stderr">{{ '诊断:\n' + run.stderr }}</pre>
                     </div>
                   </details>
+                  <div v-if="canSaveClaim(message)" class="ai-memory-action">
+                    <small v-if="message.claimSaved" class="ai-claim-saved">
+                      <i class="el-icon-check" aria-hidden="true" /> 已记入学习卡点
+                    </small>
+                    <form v-else-if="savingClaimIndex === index" class="ai-claim-form" @submit.prevent="confirmSaveClaim(message)">
+                      <el-input v-model="claimDraft" size="mini" :maxlength="200" :disabled="savingClaim"
+                        placeholder="提炼这条错因或卡点…" />
+                      <el-button native-type="submit" size="mini" type="primary" :loading="savingClaim"
+                        :disabled="!claimDraft.trim()">保存</el-button>
+                      <button type="button" class="ai-text-button" :disabled="savingClaim" @click="cancelSaveClaim">取消</button>
+                    </form>
+                    <button v-else type="button" class="ai-text-button ai-claim-btn" :disabled="savingClaim"
+                      @click="startSaveClaim(message, index)">记为学习卡点</button>
+                  </div>
                 </template>
               </article>
               <p v-if="pending && !testing" class="ai-pending" role="status">
@@ -301,6 +315,7 @@ export default {
     knowledgeDocumentIds: [],
     problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
     saving: false, testing: false, fetchingModels: false, availableModels: [], diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
+    savingClaimIndex: null, claimDraft: '', savingClaim: false,
   }),
   computed: {
     modelOptions() {
@@ -490,6 +505,45 @@ export default {
     refreshPolicy() { this.epoch++; this.settingsRequest++; this.clearChat(); this.form.apiKey=''; this.saving=false; this.ready=false; if (this.open && this.authenticated) this.loadSettings(true); },
     reset() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.knowledgeDocumentIds=[]; this.clearChat(); this.ready=false; this.settings=emptySettings(); this.form={baseUrl:'',model:'',apiKey:''}; this.error=''; this.saving=false; this.tab='chat'; },
     clearError() { this.error = ''; this.modelSettingsError = false; },
+    canSaveClaim(message) {
+      return !this.pending && !this.blocked && !this.knowledgeOnly
+        && message && message.role === 'assistant' && !!message.content
+        && !(message.knowledge && message.knowledge.generationFailed);
+    },
+    startSaveClaim(message, index) {
+      const prevUser = index > 0 && this.messages[index - 1] && this.messages[index - 1].role === 'user'
+        ? this.messages[index - 1].content : '';
+      const raw = (prevUser || message.content || '')
+        .replace(/[`#>*_\[\]]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      this.claimDraft = raw.slice(0, 80);
+      this.savingClaimIndex = index;
+    },
+    cancelSaveClaim() {
+      this.savingClaimIndex = null;
+      this.claimDraft = '';
+    },
+    async confirmSaveClaim(message) {
+      const title = this.claimDraft.trim();
+      if (!title || this.savingClaim) return;
+      this.savingClaim = true;
+      try {
+        await api.memoryCreateClaim({
+          title,
+          scopeKind: this.availableProblem ? 2 : 1,
+          scopeNote: this.availableProblem ? this.problemTitle : '来自 AI 助教对话',
+          sourceRef: 'ai-chat:' + Date.now(),
+        });
+        this.$set(message, 'claimSaved', true);
+        this.cancelSaveClaim();
+        if (this.$message) this.$message.success('已记入我的学习卡点');
+      } catch (e) {
+        this.error = errorMessage(e) || '保存学习卡点失败';
+      } finally {
+        this.savingClaim = false;
+      }
+    },
     stopStream() {
       if (this.streamAbort) {
         this.streamAbort.abort();
@@ -498,6 +552,8 @@ export default {
     },
     clearChat(keepDraft = false) {
       this.stopStream();
+      this.savingClaimIndex = null;
+      this.claimDraft = '';
       this.forgetHistory();
       this.lastTodoRunId = null;
       this.todoAttempt = null;
@@ -1175,4 +1231,8 @@ export default {
 .ai-admin-pool-link { margin-left: 6px; color: var(--accent, #409eff); text-decoration: none; }
 .ai-admin-pool-link:hover { text-decoration: underline; }
 .ai-knowledge-guide { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 24px 16px; }
+.ai-memory-action { margin-top: 6px; }
+.ai-claim-btn { padding: 2px 6px; font-size: 12px; }
+.ai-claim-saved { color: #67c23a; font-size: 12px; }
+.ai-claim-form { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 </style>

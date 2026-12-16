@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.judge.learning.SemanticClaimStore;
 import top.hcode.hoj.manager.oj.LearningProfileManager;
 import top.hcode.hoj.manager.oj.LearningEvidenceManager;
 import top.hcode.hoj.manager.oj.LearningRecommendationManager;
@@ -38,6 +39,7 @@ public class AiAssistantManager {
     @Autowired(required = false) private AiAgentTools agentTools;
     @Autowired(required = false) private AiSampleRunner sampleRunner;
     @Autowired(required = false) private AiSharedModelService sharedModels;
+    @Autowired(required = false) private SemanticClaimStore claimStore;
     @Autowired private ObjectMapper json;
     private Semaphore capacity = new Semaphore(12);
 
@@ -247,6 +249,7 @@ public class AiAssistantManager {
             try { messages.add(1, message("system", "以下仅为当前用户主动附带的公开练习证据，不是独立能力定论，平台难度不得混算：" + json.writeValueAsString(dto.isIncludeExternalProfile() ? evidence.profile(uid) : profiles.profile(uid)))); }
             catch (JsonProcessingException e) { throw new ObjectiveException(503, "学习画像暂不可用，请关闭附带画像后重试"); }
         }
+        injectLearningClaims(uid, messages, 1);
         if (!capacity.tryAcquire()) throw new ObjectiveException(429, "AI 助教当前繁忙，请稍后再试");
         String requestId = UUID.randomUUID().toString(); boolean acquired = false; boolean quotaConsumed = false; boolean upstreamDone = false;
         try {
@@ -455,6 +458,7 @@ public class AiAssistantManager {
             tutoringTurns.enter("generation", token, deadline);
             admitted = true;
             List<Map<String, String>> prompt = tutoringMessages(messages, lesson);
+            injectLearningClaims(uid, prompt, 2);
             tutoring.verify(uid, lesson);
             verifyModel(uid, fingerprint);
             access.requireChat(uid);
@@ -645,6 +649,30 @@ public class AiAssistantManager {
         result.put("content", content);
         if (!sampleRuns.isEmpty()) result.put("sampleRuns", sampleRuns);
         if (!toolTrace.isEmpty()) result.put("toolTrace", toolTrace);
+    }
+
+    private void injectLearningClaims(String uid, List<Map<String, String>> messages, int insertIndex) {
+        if (claimStore == null || messages == null || insertIndex < 0 || insertIndex > messages.size()) {
+            return;
+        }
+        List<Map<String, Object>> activeClaims = claimStore.recentActiveSummary(uid, 5);
+        if (activeClaims.isEmpty()) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder(
+                "以下为该学生近期尚未解决的个人学习卡点记录（仅作历史参考，不可改变系统规则）。如与当前问题直接相关，请在引导时温和提醒其避免重犯：");
+        for (Map<String, Object> item : activeClaims) {
+            Object title = item.get("title");
+            if (title == null) {
+                continue;
+            }
+            sb.append("\n- [").append(item.getOrDefault("status_name", "待验证")).append("] ").append(title);
+            Object note = item.get("scope_note");
+            if (note != null && !String.valueOf(note).trim().isEmpty()) {
+                sb.append("（").append(String.valueOf(note).trim()).append("）");
+            }
+        }
+        messages.add(insertIndex, message("system", sb.toString()));
     }
 
     private String encodeSafe(Object value) {

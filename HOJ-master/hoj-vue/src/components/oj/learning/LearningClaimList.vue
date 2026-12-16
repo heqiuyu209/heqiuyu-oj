@@ -7,6 +7,9 @@
         <el-option v-for="item in filters" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
       <el-button size="mini" :disabled="!signedIn" :loading="loading" @click="load">刷新</el-button>
+      <el-button size="mini" type="primary" plain :disabled="!signedIn || loading" @click="toggleCreate">
+        {{ creating ? '取消' : '记一条卡点' }}
+      </el-button>
     </div>
 
     <p v-if="!signedIn" class="hint">
@@ -17,10 +20,27 @@
     <template v-else>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
 
-      <!-- 单条卡点详情：只读展示，不提供任何推进状态的入口 -->
+      <form v-if="creating" class="create-form" @submit.prevent="submitClaim">
+        <el-input v-model="draft.title" size="mini" :maxlength="200" :disabled="submitting"
+          placeholder="记录本次错因或卡点，例如：二分边界漏判空区间 / 未开 long long" />
+        <div class="create-row">
+          <el-select v-model="draft.scopeKind" size="mini" class="scope-select" :disabled="submitting">
+            <el-option :value="1" label="知识点" />
+            <el-option :value="2" label="单题" />
+            <el-option :value="3" label="专题" />
+          </el-select>
+          <el-input v-model="draft.scopeNote" size="mini" :maxlength="200" :disabled="submitting"
+            placeholder="补充细节或题号（可选）" />
+          <el-button native-type="submit" size="mini" type="primary" :loading="submitting"
+            :disabled="!draft.title.trim()">保存</el-button>
+        </div>
+      </form>
+
       <div v-if="detail && detail.claim" class="detail">
         <div class="detail-head">
           <el-button type="text" size="mini" @click="close">返回列表</el-button>
+          <el-button v-if="detail.claim.status !== 60" size="mini" type="success" plain
+            :loading="resolving" @click="resolveClaim">标记已解决</el-button>
         </div>
         <div class="head">
           <span class="title">{{ detail.claim.title }}</span>
@@ -74,13 +94,6 @@
 </template>
 
 <script>
-/**
- * 学习卡点（语义记忆）只读视图。
- *
- * 只调用 memoryClaims / memoryClaim 两个读接口：列当前账号的卡点、看单条卡点的证据。
- * 首版不提供状态推进、证据挂载、合并归组等写入口，避免页面替学生做诊断判断（D3/D19）。
- * 本地没有卡点时也要能正常打开，空列表只给说明，不回退到续学状态。
- */
 import api from '@/common/api';
 import { responseData, errorMessage } from '@/common/objective';
 
@@ -110,7 +123,19 @@ function timeText(value) {
 
 export default {
   props: { active: Boolean },
-  data: () => ({ claims: [], detail: null, total: 0, status: null, loading: false, error: '', loaded: false }),
+  data: () => ({
+    claims: [],
+    detail: null,
+    total: 0,
+    status: null,
+    loading: false,
+    error: '',
+    loaded: false,
+    creating: false,
+    submitting: false,
+    resolving: false,
+    draft: { title: '', scopeKind: 1, scopeNote: '' },
+  }),
   computed: {
     filters: () => STATUS_FILTERS,
     signedIn() {
@@ -165,6 +190,52 @@ export default {
     close() {
       this.detail = null;
       this.error = '';
+    },
+    toggleCreate() {
+      this.creating = !this.creating;
+      this.error = '';
+      if (this.creating) {
+        this.detail = null;
+        this.draft = { title: '', scopeKind: 1, scopeNote: '' };
+      }
+    },
+    async submitClaim() {
+      const title = this.draft.title.trim();
+      if (!title || this.submitting) return;
+      this.submitting = true;
+      this.error = '';
+      try {
+        await api.memoryCreateClaim({
+          title,
+          scopeKind: this.draft.scopeKind,
+          scopeNote: this.draft.scopeNote.trim() || null,
+        });
+        this.creating = false;
+        this.draft = { title: '', scopeKind: 1, scopeNote: '' };
+        if (this.status !== null && this.status !== 10) this.status = null;
+        await this.load();
+      } catch (e) {
+        this.error = errorMessage(e) || '保存学习卡点失败';
+      } finally {
+        this.submitting = false;
+      }
+    },
+    async resolveClaim() {
+      if (!this.detail || !this.detail.claim || this.resolving) return;
+      this.resolving = true;
+      this.error = '';
+      try {
+        const data = responseData(await api.memoryResolveClaim(this.detail.claim.id));
+        if (data && data.claim) {
+          this.detail = data;
+          const idx = this.claims.findIndex(item => item.id === data.claim.id);
+          if (idx >= 0) this.$set(this.claims, idx, data.claim);
+        }
+      } catch (e) {
+        this.error = errorMessage(e) || '标记已解决失败';
+      } finally {
+        this.resolving = false;
+      }
     },
     isId(value) {
       return ID_PATTERN.test(String(value == null ? '' : value));
@@ -223,7 +294,10 @@ export default {
 .status.purple { color: #676fc1; }
 .meta { margin: 4px 0 0; font-size: 12px; color: #606266; word-break: break-all; }
 .detail { padding: 0; }
-.detail-head { margin-bottom: 2px; }
+.detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.create-form { margin-bottom: 10px; padding: 8px; border: 1px solid #ebeef5; border-radius: 4px; background: #fafcff; }
+.create-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.scope-select { width: 92px; flex-shrink: 0; }
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .evidence { list-style: none; margin: 6px 0 0; padding: 0; }
 .evidence-item {
