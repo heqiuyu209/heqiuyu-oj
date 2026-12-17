@@ -57,14 +57,6 @@ class KnowledgeAuthorizationTest {
             assertThrows(UnauthorizedException.class, () -> admin.lectureDraft("fixture", 1, null));
         }
     }
-
-    @Test void onlySiteAdministratorsCanImportPublicSubtitles() {
-        assertThrows(UnauthenticatedException.class, () -> admin.bilibiliSubtitles(java.util.Collections.emptyMap()));
-        for (String actor : new String[]{"user","team_admin","problem_admin"}) {
-            login(actor);
-            assertThrows(UnauthorizedException.class, () -> admin.bilibiliSubtitles(java.util.Collections.emptyMap()));
-        }
-    }
     @Test void anonymousCannotSearchReadAskOrMaintain(){
         assertThrows(UnauthenticatedException.class,()->user.directory(1,null));
         assertThrows(UnauthenticatedException.class,()->user.search(null));assertThrows(UnauthenticatedException.class,()->user.answer(null));assertThrows(UnauthenticatedException.class,()->user.read("a",1));assertThrows(UnauthenticatedException.class,()->admin.list(1,null));verifyNoInteractions(manager,assistant);

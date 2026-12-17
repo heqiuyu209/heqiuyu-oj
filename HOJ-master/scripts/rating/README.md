@@ -1,5 +1,7 @@
 # Rating 第一版：题目难度训练与比赛参数校准
 
+> 注：本文涉及的 `data/` 与 `artifacts/` 目录均已列入 `.gitignore`（仓库内不预存训练数据或冻结模型），执行下列训练/导出命令后会在本地生成。
+
 ## Div.2 / Div.3 题目难度混合重训与新人机制验证（2026-11-25）
 
 1. **Div.2 + Div.3 混合题目难度模型（`codeforces_mixed_tasks.py`）**：
@@ -23,7 +25,7 @@ python HOJ-master/scripts/rating/codeforces_mixed_tasks.py `
    - 从本地缓存读取包含 `oldRating=0` 首次参赛者的全部 `contest.ratingChanges`（`precision-40`、`replication-16`、`div3-22`），在固定 `scale=1000`、Div.2/Div.3 等权下对比 `initial_rating`、`base_rate`、`newcomer_multiplier` 与 `newcomer_contests`。
    - 无论初分设为 1200 还是 1400，启用新人加速（在 `base_rate * newcomer_multiplier <= 1` 约束下，例如 `base_rate=0.5, newcomer_multiplier=2, newcomer_contests=5` 或 `base_rate=0.75, newcomer_multiplier=1.3333, newcomer_contests=3`）均在验证集同时改善全员平衡 Log Loss 与回访新人 Log Loss。
    - 验证选定 `initial_rating=1200, base_rate=0.5, newcomer_multiplier=2, newcomer_contests=5`；相比 `init=1400, base_rate=0.75, mult=1`，主测试（12/12 场改善）和独立复核（8/8 场改善）全员平衡 Log Loss 分别降低 **0.0298** / **0.0353**，回访新人 Log Loss 分别降低 **0.0253** / **0.0368**。报告保存在 `artifacts/codeforces/newcomer-div23/`。
-   - Python 回归覆盖 63 项（17 项按环境条件跳过）；Codeforces 离线结果不等同校内验证，校内参数仍须通过本站时间留出回测后才能采用。
+   - Python 回归覆盖 63 项（17 项按环境条件跳过；截至当前仓库，12 个 `test_*.py` 共含 89 个测试方法，另附 `test_browser_exporter.cjs`）。Codeforces 离线结果不等同校内验证，校内参数仍须通过本站时间留出回测后才能采用。
 
 ## 当前主训练源：Codeforces（2026-11-24）
 
@@ -58,7 +60,7 @@ python HOJ-master/scripts/rating/codeforces_mixed.py `
   --replication-test-start 2025-07-01T14:35:00Z
 ```
 
-输出 `mixed-evaluation.json`、`frozen-replication.json`、`adoption-decision.json`、`mixed-contest-parameters.json`、`summary.json` 与 `review.md`。本次没有改生产Java配置、网站积分或v1冻结模型；题目模型混合重训与首次参赛新人机制未执行。
+输出 `mixed-evaluation.json`、`frozen-replication.json`、`adoption-decision.json`、`mixed-contest-parameters.json`、`summary.json` 与 `review.md`。该次实验没有改生产 Java 配置、网站积分或 v1 冻结模型（后续已于 2026-11-25 完成题目模型混合重训与新人机制验证，见上方记录）。
 
 精确化 v1 已停训并冻结：本轮新增 55 场有效比赛、1,869,106 条独立作答、163,004 名不同选手、372 题。39 场主批次的23/8/8时间划分与独立16场的8/8固定复核，均通过全部12项预设门槛。两批各53道测试题的 MAE 为43.40/58.49分，误差均在200分内；两批各8场比赛的Log Loss比默认积分参数低12.04%/12.40%，均8/8场改善。50项回归通过。
 
@@ -151,7 +153,7 @@ CF 产物在 `artifacts/codeforces/batch-5/`：`summary.json`、`problem-model.j
 
 脚本只访问当前同站的已有读取接口。它使用当前登录令牌完成站内请求，输出不包含令牌、提交代码、IP、真名、头像或请求头，不修改题目、比赛、积分或权限。正式截止尚未到达或超过配置结束时间时停止导出；如果比赛延长用于补题，输入原时长，保留补题记录交给本地截止重建。接口配置显示封榜可能隐藏正赛数据时，不把该快照当作完整数据。部分服务器的比赛详情不公开赛后自动解封状态；此时需使用可确认完整性的服务端数据。导出期间分页总数或比赛配置变化会报错；后续本地导入仍做完整提交重放与榜单核对。
 
-网页导出脚本已有语法检查和本地模拟验证；真实网站执行尚未进行。原先手动复制响应的路径仍可用。
+网页导出脚本已有语法检查、本地模拟验证，并已在后续校内比赛导入中完成实测（见下方 1250 / 1251 / 1258 / 1263 导入记录）。原先手动复制响应的路径仍可用。
 
 收到文件后，本地命令为：
 
@@ -194,6 +196,9 @@ python .\HOJ-master\scripts\rating\train_series.py `
 按时间切分后，只用 1251 选择的候选参数为 1400 / 500 / 0.25 / 1 / 5；在未参与选择的 1258、1263 留出比赛上，候选参数场均 Log Loss 为 **0.63632**，默认参数为 **0.59769**。因此候选参数未采用，Java 默认配置保持不变。单独看 1263，默认参数 Log Loss 为 **0.59229**、Brier 为 **0.19444**；候选参数分别为 **0.62949** 和 **0.21006**。
 
 题目模型对 262 条作答进行全量拟合，未留出题目测试样本，`problem_evaluation` 为 `NOT_EVALUATED`；31 道题仍不能据此宣称已验证准确。1263 的 10 道题均为 `PROVISIONAL_ASSUMED_ABILITY`，没有题目被判为可发布。本轮产物标记 `publishable=false`，仅作为实验结果与后台观察材料，不代表正式评分验证通过。
+
+## 算法原理与实现范围
+
 本目录提供可运行的轻量模型：题目使用固定选手能力的 IRT / Rasch（1PL）模型；比赛沿用项目现有 CF 风格多人 Elo，通过时间回测选择参数。训练、回测、模拟数据和 Python 测试只依赖 Python 3.10+ 标准库；MySQL 只读导出另外需要 PyMySQL。
 
 本版本默认评定个人编程题的完整 AC 难度与个人比赛积分。客观题猜测、OI 部分分、混合卷小题和团队赛需要各自的观测模型，当前数据库导出只选择已结算的个人 ACM 编程题。比赛校准可读取现有已结算站内比赛排名，包括混合赛；若目标赛制差异明显，应分别导出和回测。
@@ -418,18 +423,18 @@ site.rating.newcomer-contests=5
 
 Python 回归覆盖已知难度恢复、极端概率、全过/全错、去重、跨截止会话剔除、并列名次、新人系数、重叠比赛与验证/测试隔离；若有 JDK，额外编译 Java 8 目标的真实 `SiteRatingCalculator`，随机比较 Python/Java 输出。
 
-Java 定向回归：
+Java 定向回归（共 16 项：`SiteRatingCalculatorTest` 6 项、`SiteRatingManagerTest` 6 项、`SiteRatingPredictionManagerTest` 4 项）：
 
 ```powershell
 mvn -f .\HOJ-master\hoj-springboot\pom.xml -pl DataBackup -am test `
   '-DskipTests=false' `
-  '-Dtest=SiteRatingCalculatorTest,SiteRatingManagerTest' `
+  '-Dtest=SiteRatingCalculatorTest,SiteRatingManagerTest,SiteRatingPredictionManagerTest' `
   '-Dsurefire.failIfNoSpecifiedTests=false'
 ```
 
 使用现代 JDK 且旧 Lombok 不兼容时，可在这条测试命令追加 `'-Dlombok.version=1.18.46' '-Dmaven.compiler.release=8'`，不会修改项目依赖默认值。
 
-本次在 JDK 26 上实测需要显式启用注解处理并临时调用新版编译插件，下面的完整命令已执行通过：
+在现代 JDK 上需要显式启用注解处理并临时调用新版编译插件的完整命令示例：
 
 ```powershell
 mvn -f .\HOJ-master\hoj-springboot\pom.xml -pl DataBackup -am `
@@ -437,18 +442,18 @@ mvn -f .\HOJ-master\hoj-springboot\pom.xml -pl DataBackup -am `
   org.apache.maven.plugins:maven-resources-plugin:3.3.1:testResources `
   org.apache.maven.plugins:maven-compiler-plugin:3.14.1:testCompile `
   org.apache.maven.plugins:maven-surefire-plugin:3.0.0-M6:test `
-  '-DskipTests=false' '-Dtest=SiteRatingCalculatorTest,SiteRatingManagerTest' `
+  '-DskipTests=false' '-Dtest=SiteRatingCalculatorTest,SiteRatingManagerTest,SiteRatingPredictionManagerTest' `
   '-Dsurefire.failIfNoSpecifiedTests=false' '-Dlombok.version=1.18.46' `
   '-Dmaven.compiler.release=8' '-Dmaven.compiler.proc=full'
 ```
 
 ## 本次原型验证（2026-11-23）
 
-- Python 10 项回归通过，其中包含真实 Java 8 目标编译和 12 组随机参数输出对照。
-- Java `SiteRatingCalculatorTest` 5 项、`SiteRatingManagerTest` 6 项，共 11 项通过；失败、错误和跳过均为 0。业务后端与共享 API 编译通过。
+- 当时 Python 10 项回归通过，其中包含真实 Java 8 目标编译和 12 组随机参数输出对照（当前已扩展至 12 个 `test_*.py` 共 89 个测试方法）。
+- 当时 Java `SiteRatingCalculatorTest` 5 项、`SiteRatingManagerTest` 6 项，共 11 项通过（当前已扩展至含 `SiteRatingPredictionManagerTest` 在内的 16 项）。
 - 固定种子模拟数据：16 题、120 名模拟选手、1920 条题目观测，题目训练 1280 条、时间留出测试 640 条；30 场模拟比赛按 10/10/10 划分预热、验证、测试。
 - 题目模拟测试 Log Loss：统一先验 0.73099，训练模型 0.33462；Brier：0.25738 → 0.10436。
 - 比赛模拟测试平均 Log Loss：现有默认参数 0.43742，验证选择参数 0.41807。选择为 scale=500、learning-rate=0.5、newcomer-multiplier=1.5、newcomer-contests=5。
 - 这些数值证明模拟流程能执行，未验证本站用户数据上的效果。真实数据训练、MySQL 导出、服务部署和题目评级写回：未执行。
 
-后续可基于真实回测加入题面/标签回归作为新题先验、按赛制区分模型，以及保存算法版本与历史快照。首版没有训练文本模型，也没有更改判题器或前端。
+后续已补充赛中 Rating 变动预测接口（`SiteRatingPredictionManager` / `GET /api/rating/contests/{cid}/predict`）以及前端统一比赛榜（`/rank/contest`、`SiteRank.vue`、`ContestRatingBanner.vue`）；仍可基于真实回测扩展题面/标签回归作为新题先验、按赛制区分模型，以及保存算法版本与历史快照。

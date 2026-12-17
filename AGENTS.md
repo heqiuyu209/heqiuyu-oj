@@ -8,7 +8,7 @@ The Git root wraps the application in `HOJ-master/`. Read the local handoff docu
 - `HOJ-master/hoj-vue/`: Vue 2 frontend; application code and assets live under `src/`.
 - `HOJ-master/hoj-scrollBoard/`: separate scoreboard assets.
 - `HOJ-master/hoj-deploy/` and `HOJ-master/compose.yaml`: image definitions, Nginx configuration, and local services.
-- `HOJ-master/sqlAndsetting/`: database initialization; `HOJ-master/docs/docs/ai/`: design documents, not implementation evidence.
+- `HOJ-master/sqlAndsetting/`: database initialization and idempotent schema migrations.
 
 ## Build, Test, and Development Commands
 
@@ -45,6 +45,6 @@ History uses `docs:` and `chore:` prefixes; follow `type: concise description`. 
 
 ## Security & Agent Collaboration
 
-Teach first; modify business code/configuration only with explicit authorization. Use separate worktrees for parallel contributors. Coordinate shared contracts and Compose edits. Never commit real credentials, delete persistent volumes casually, or expose model keys to browsers. Enforce contest AI restrictions server-side. The root ignore rule `docs` excludes new documentation there; check tracking before committing.
+Teach first; modify business code/configuration only with explicit authorization. Use separate worktrees for parallel contributors. Coordinate shared contracts and Compose edits. Never commit real credentials, delete persistent volumes casually, or expose model keys to browsers. Enforce contest AI restrictions server-side. Check `git status` before committing.
 
 Put Shiro authentication, role, and permission annotations on each protected controller method. Class annotations alone failed the repository's actual-advisor proxy tests; verify protected routes with Shiro authorization tests.

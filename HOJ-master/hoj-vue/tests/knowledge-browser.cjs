@@ -440,16 +440,11 @@ blocked=true;await ev(`${vm('KnowledgeDocument')}.loadKnowledgeAccess()`);assert
 {
   await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
   await actorChange('teacher','root');await route('/admin/knowledge');
-  const editor=vm('KnowledgeAdmin'),link=vm('KnowledgeVideoLink');
+  const editor=vm('KnowledgeAdmin');
   await wait(`!!${editor} && ${editor}.canMaintain`,'admin lecture import');
   await ev(`${editor}.newDocument()`);
-  await ev(`[...document.querySelectorAll('.knowledge-editor-options button')].find(b=>b.textContent.includes('视频链接转讲义')).click();true`);
-  await wait(`!!${link}`,'Bilibili import');
-  await ev(`${link}.url='https://www.bilibili.com/video/BV1UG4y1B7ur?t=7.6';${link}.file=new File(['1\\n00:00:01,000 --> 00:00:04,000\\n原始字幕。'], '课程.srt');${link}.generate()`);
-  await wait(`${editor}.form.format==='markdown' && ${editor}.form.content.includes('原始字幕。')`,'editable lecture');
-  assert(await ev(`${editor}.dirty && ${editor}.form.content.includes('BV1UG4y1B7ur') && ${editor}.form.visibility==='ADMIN'`));
   assert(await ev(`!!document.querySelector('.admin-account-trigger') && [...document.querySelectorAll('.el-dropdown-menu__item')].some(i=>i.textContent.includes('返回前台'))`));
-  checks.push('A local subtitle and Bilibili URL produce an editable private Markdown draft with playback links; the admin account menu contains the frontend return action.');
+  checks.push('The admin account menu contains the frontend return action.');
 }
 
 {

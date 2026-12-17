@@ -26,7 +26,6 @@ export default {
   knowledgeUploadPdf: (id, file, metadata, onUploadProgress) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
     onUploadProgress, params: { async: true, ...metadata }, headers: { 'Content-Type': 'application/pdf' }, timeout: 300000,
   }),
-  knowledgeVideoLink: url => axios.post(admin + '/bilibili-subtitles', { url }, { timeout: 45000 }),
   knowledgeVideoImports: () => axios.get(admin + '/video-imports'),
   knowledgeVideoImport: id => axios.get(admin + '/video-imports/' + encodeURIComponent(id)),
   knowledgeUploadVideo: (file, metadata, options = {}) => axios.post(admin + '/video-imports', file, {

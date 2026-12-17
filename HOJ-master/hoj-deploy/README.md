@@ -2,7 +2,7 @@
 
 目标：在真实的本地 HOJ 数据和接口上修改 UI，保存前端代码即可看到变化。入口为 **http://localhost:8080/home**。
 
-开发入口使用 `compose.yaml` + `compose.dev.yaml`，并从已有本地容器识别、保留已启用的 RAG / 视频 / 重排 / 上下文覆盖文件。原 `compose.yaml` 仍负责生产镜像构建。开发配置启用前端热更新，并让题目助教连接宿主机上的意图模型。
+开发入口使用 `compose.yaml` + `compose.dev.yaml`，并从已有本地容器识别、保留已启用的 RAG / 视频 / 重排 / 上下文覆盖文件（`compose.learning-replay.yaml` 仅在显式传入 `-AllowLearningReplay` 时加载，`update.ps1` 会传递而 `dev.ps1` 默认不加载）。原 `compose.yaml` 仍负责生产镜像构建。开发配置启用前端热更新，并让题目助教连接宿主机上的意图模型。
 
 云上办赛或开放题目助教时，见 [云服务器部署方案](#云服务器部署方案)。
 
@@ -16,11 +16,14 @@
 # 启动现有 OJ 配置（已启用 RAG 时一并保留），等待前端与网站接口就绪
 .\HOJ-master\hoj-deploy\dev.ps1 up
 
+# 仅启动已有容器（不重建容器配置，保留现有容器 ID/镜像）
+.\HOJ-master\hoj-deploy\dev.ps1 start
+
 # 查看状态 / 查看前端日志（Ctrl+C 退出日志查看，不停止服务）
 .\HOJ-master\hoj-deploy\dev.ps1 status
 .\HOJ-master\hoj-deploy\dev.ps1 logs
 
-# 停止 OJ，保留容器、数据库和依赖缓存
+# 停止核心服务（hoj-mysql/redis/nacos/rag/backend/judgeserver/frontend），保留容器与数据卷（不含 hoj-planning-worker）
 .\HOJ-master\hoj-deploy\dev.ps1 stop
 ```
 
@@ -65,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\HOJ-master\hoj-deploy\dev.ps1 up
 | MySQL | `127.0.0.1:13306`，沿用原本地配置 |
 | Redis / 判题 / 沙箱 | Docker 内部访问，不增加宿主机端口 |
 
-这里显示的是原数据库中的真实本地数据，空列表保留空态。按用户要求保留的蓝桥杯风格演示题、套卷与混合比赛，以及客观题、混合卷和站内 Rating 的实现与验证状态，统一见 [任务记录](../docs/docs/ai/TODO.md)。真实集成检查会创建随机临时账号并清理自己的数据，不重置原账号密码；AI 助教与知识库的实际实现和验收边界见上述任务记录。已有数据库需先执行相应 [增量迁移](../sqlAndsetting/README.md)，再更新后端镜像。
+这里显示的是原数据库中的真实本地数据，空列表保留空态。按需保留的演示题、客观题/混合卷、站内 Rating 与 AI 助教/知识库均通过当前后端接口与数据库迁移驱动。真实集成检查会创建随机临时账号并清理自己的数据，不重置原账号密码。已有数据库需先执行相应 [增量迁移](../sqlAndsetting/README.md)，再更新后端镜像。
 
 ## 节省内存的镜像更新
 
@@ -117,12 +120,13 @@ powershell -ExecutionPolicy Bypass -File .\HOJ-master\hoj-deploy\dev.ps1 up
 
 此入口更新源码镜像；若环境变量或命名卷配置改变，预检会拒绝，须单独审查配置变更。构建可能在依赖缺失时访问软件仓库，但启动阶段使用 `--no-build --pull never`，不会隐式构建或拉取镜像。
 
-RAG 更新使用 `-Service hoj-rag`，脚本实际构建共享镜像的 `hoj-rag-identity` 定义，仅替换 RAG 服务，保留身份容器及凭据卷。运行前须完成对应源码版本的质量和性能验收；本命令本身不代表未部署的 ONNX 候选已获资格。普通 `restart` 不会加载新镜像。
+RAG 更新使用 `-Service hoj-rag`，脚本实际构建共享镜像的 `hoj-rag-identity` 定义，仅替换 RAG 服务，保留身份容器及凭据卷。`compose.rag-context.yaml` 已将默认重排引擎设为 `HOJ_RAG_RERANK_ENGINE: onnx`；普通 `restart` 不会加载新镜像。
 
-无需真实 Docker 的故障回归：
+无需真实 Docker 的脚本故障回归：
 
 ```powershell
 .\HOJ-master\hoj-deploy\tests\update.Tests.ps1
+.\HOJ-master\hoj-deploy\tests\dev.Tests.ps1
 ```
 
 ## 切回生产构建预览
@@ -139,7 +143,7 @@ docker compose -p hoj-master -f .\HOJ-master\compose.yaml up -d --no-deps --no-b
 
 ## 验证与接续
 
-2026-10-16：客观题及混合卷增量迁移、Java 8 后端和判题镜像更新已完成，前端保留开发模式。当前测试、真实账号联调、匿名 HTTP 与页面检查结果，以及待完成的用户验收，统一记录在 [任务记录](../docs/docs/ai/TODO.md)。以下表格保留 2026-10-14 的环境检查点。
+2026-10-16 历史验证记录：客观题及混合卷增量迁移、Java 8 后端和判题镜像更新已完成，前端保留开发模式；以下表格保留 2026-10-14 的环境检查点。
 
 2026-10-14：开发环境已启动，待用户实际登录验收。前端、后端、MySQL、Redis、Nacos、判题六个服务均运行；有健康探测的五个服务均为 healthy，后端以真实 API 响应核验。一键启动脚本退出码为 0。Git 提交由用户自行完成。
 
@@ -152,7 +156,7 @@ docker compose -p hoj-master -f .\HOJ-master\compose.yaml up -d --no-deps --no-b
 | 判题服务连接与登记 | 后端容器请求判题 `/version` 返回 200；本次动态地址为 `172.18.0.6:8088`，与 Nacos 健康实例及数据库新登记一致；未把该地址写入配置 |
 | 持久化与范围 | 复用原数据卷，没有删除卷或创建样例业务数据；Java 服务使用原有本地镜像；未重建/发布生产前端 |
 
-真实页面与热更新的结构化证据见 [dev-review.json](dev-review.json)。数据库中此前的 `127.0.0.1:8088` 和 `172.18.0.7:8088` 登记仍保留，未擅自删除；失效记录清理属于后续部署维护工作。没有把登记一致性当作本轮 AC/WA/TLE 已重新验证。
+数据库中此前的 `127.0.0.1:8088` 和 `172.18.0.7:8088` 登记仍保留，未擅自删除；失效记录清理属于后续部署维护工作。没有把登记一致性当作本轮 AC/WA/TLE 已重新验证。
 
 本轮排查经验：Vue 开发服务对 `/home` 的页面回退依赖请求头，Node 健康探测应检查实际生成的 `/index.html`；滚榜静态资源通过当前 webpack-dev-server 的 `contentBase` 配置提供，不依赖项目未直接安装的 Express 包。
 
@@ -205,7 +209,7 @@ npm run test:dev -- --hmr
 
 ### 4. 部署到云端 HOJ 并导入
 
-1. 云上初次安装 HOJ 时，从 [HOJ 部署入口](../README.md#二部署) 准备 Linux 基础服务，并按 [数据库初始化与升级说明](../sqlAndsetting/README.md) 初始化数据库。采集扩展和采集文件留在管理员电脑上。
+1. 云上初次安装 HOJ 时，从 [仓库总览与部署说明](../../README.md) 准备 Linux 基础服务，并按 [数据库初始化与升级说明](../sqlAndsetting/README.md) 初始化数据库。采集扩展和采集文件留在管理员电脑上。
 2. 给云端部署同一版本的 HOJ 前端和后端，版本应包含 `5010557`（网页 HTML 导入）和 `b4ca1be`（CPOS 批量导入）。云端从 Git 更新时，先把这些提交发布到部署分支。CPOS 沿用现有题面表。对于已经运行、且从本仓库 Compose 构建前后端的站点，在云端包含 `compose.yaml` 的目录执行下列命令。站点使用了项目名、环境文件或生产覆盖文件时，在两条命令上沿用原来的 `-p`、`--env-file` 和 `-f` 参数。 [Docker Compose 更新说明](https://docs.docker.com/reference/cli/docker/compose/up/)
 
    ```bash
@@ -227,11 +231,11 @@ npm run test:dev -- --hmr
 | HOJ 的「获取题面」显示 HTTP 403 | 从本机浏览器打开英文题面，等正文正常显示后采集，回 HOJ 使用「从 CPOS 批量导入」。这条路径使用采集文件，目标 HOJ 的 CF 目录仍需有该题。 |
 | 找不到「从 CPOS 批量导入」 | 确认当前登录的是管理员账号，进入远程题目的 Codeforces 标签页，并核对前后端部署版本。 |
 
-本地浏览器和 HTTP/MySQL 导入已用合成采集文件验证。真实 CF 采集和云端部署待按上述步骤验收。 [验证记录](../docs/docs/ai/TODO.md#codeforces-题面获取与-cpos-导入)
+本地浏览器和 HTTP/MySQL 导入已用合成采集文件验证，真实 CF 采集与云端部署按上述步骤验收即可。
 
 ## 浏览器自动采集题面
 
-1. 新站随 MySQL 初始化建表。已有站在各自 HOJ 数据库执行 [remote-capture.sql](../sqlAndsetting/remote-capture.sql)，然后部署包含浏览器采集队列的前后端版本。
+1. 新站随 MySQL 初始化（`hoj.sql`）自动建表，然后部署包含浏览器采集队列的前后端版本。
 2. 超管进入「后台 → 远程题目 → 浏览器采集队列」，打开自动导入。功能默认暂停。比赛开始前可在同一处暂停，待导入题面会留在队列里。
 3. Chrome 或 Edge 加载 HOJKit 浏览器扩展。已有解压扩展可在扩展管理页重新加载。登录目标 HOJ，在「我的设置 → 浏览器题面采集」生成并复制完整密钥。打开扩展右上角的「设置」，将密钥粘贴到「连接 HOJ」，扩展会识别站点并显示连接状态。语言和本地采集文件夹也在同一个设置页。
 4. 打开公开的 Codeforces 题面或带英文原文的 AtCoder 题面。HOJ 通过源站目录确认题号，并按 `CF-4A` 或 `AC-abc086_a` 检查题库。同题只接受一份待导入原文与样例。
@@ -245,10 +249,10 @@ npm run test:dev -- --hmr
 
 ## 使用 HOJKit 提交 Codeforces 练习
 
-1. 已有 HOJ 数据库先依次执行 [codeforces-sync.sql](../sqlAndsetting/codeforces-sync.sql)、[codeforces-browser-submit.sql](../sqlAndsetting/codeforces-browser-submit.sql) 和 [codeforces-browser-submit-scope.sql](../sqlAndsetting/codeforces-browser-submit-scope.sql)，再更新后端和前端。新库由 Compose 初始化自动建表。从早期同步版本升级也需要重跑 `codeforces-sync.sql`，该脚本会补齐提交语言、运行时间和内存字段，旧记录在同步到对应提交后补全。
+1. 已有 HOJ 数据库先依次执行 [codeforces-sync.sql](../sqlAndsetting/codeforces-sync.sql)、[codeforces-browser-submit-scope.sql](../sqlAndsetting/codeforces-browser-submit-scope.sql) 和 [wave1-remote-policy.sql](../sqlAndsetting/wave1-remote-policy.sql)，再更新后端和前端。新库由 Compose 初始化自动建表（`codeforces_browser_submit` 已包含在 `hoj.sql`）。从早期同步版本升级也需要重跑 `codeforces-sync.sql`，该脚本会补齐提交语言、运行时间和内存字段，旧记录在同步到对应提交后补全。
 2. 更新并重新加载 HOJKit，在扩展设置里确认连接的是当前 HOJ。云端 HTTPS 站点需要在同一页点击「启用 Codeforces 桥接（提交 / 整场导入）」，允许访问该站点后刷新 HOJ。
-3. 在 HOJ 的「跨平台账号关联」验证个人 Codeforces 账号。在同一浏览器登录相同的 Codeforces 账号。
-4. 打开 HOJ 的公开或训练题单内的 CF 练习题，在编辑器选 C++17、C++20 或 C++23，写好代码后点击「远程提交」。扩展会在后台打开 Codeforces 标签页并提交。可以留在 HOJ 题页查看状态，结果确认后会出现在「我的提交」并自动同步训练完成状态。
+3. 在 HOJ 的「个人设置 → 跨平台账号关联」验证个人 Codeforces 账号。在同一浏览器登录相同的 Codeforces 账号。
+4. 打开 HOJ 的公开题库、训练或允许 `ALLOW_PLUGIN_SUBMIT` 策略的比赛 CF 题目（赛中与训练远程提交方式由管理员通过 `remote_submit_methods` 的 `ALLOW_SYNC` / `ALLOW_PLUGIN_SUBMIT` / `ALLOW_PERSONAL_COOKIE` / `ALLOW_PUBLIC_POOL` 控制，全站公共池默认关闭），在编辑器选 C++17、C++20 或 C++23，写好代码后点击「远程提交」。扩展会在后台打开 Codeforces 标签页并提交；结果确认后会出现在「我的提交」并自动同步状态。
 5. 如果扩展尚未领取任务，点击「重新连接 HOJKit」可以继续交接同一条任务。若提示「提交待核对」，按题页链接检查 Codeforces 的提交历史。手动在 Codeforces 提交后，也可以回到 HOJ 点击「同步 CF 记录」。
 
 ## 云服务器部署方案
@@ -257,7 +261,7 @@ npm run test:dev -- --hmr
 
 业务机运行前端、后端、规划 Worker、MySQL、Redis 和 Nacos。判题机运行独立的特权 JudgeServer。以下命令从包含 `compose.yaml` 的目录执行，使用支持 `!override` 的 Docker Compose。示例私网地址分别为 `10.5.0.2` 和 `10.5.0.3`。
 
-1. 两台 Linux 主机挂载同一个可读写的测试数据目录，确认目录和权限，建议将 `HOJ_CASES_DIR` 指向独立数据盘挂载点下的子目录（如 `/mnt/data/hoj-cases`），避免直接使用包含 `lost+found` 的文件系统根目录。ZIP 导入的题目需要原始测试文件。限制业务机的 3306、6379、8848 端口仅对判题机开放，判题机的 8088 仅对业务机开放。业务机用 HTTPS 反向代理转发到本机 `127.0.0.1:8080`，对流式聊天路径关闭代理缓冲。
+1. 两台 Linux 主机挂载同一个可读写的测试数据目录，确认目录和权限，建议将 `HOJ_CASES_DIR` 指向独立数据盘挂载点下的子目录（如 `/mnt/data/hoj-cases`），避免直接使用包含 `lost+found` 的文件系统根目录。ZIP 导入的题目需要原始测试文件。限制业务机的 3306、6379、8848 端口仅对判题机开放，判题机的 8088 仅对业务机开放。业务机用 HTTPS 反向代理转发到本机 `127.0.0.1:8080`：需透传 `X-Forwarded-For` / `X-Real-IP`（配合内层 `nginx.conf` 的私网可信代理 `set_real_ip_from`），对流式聊天路径关闭代理缓冲，并同步放开大文件请求体与超时限制（视频上传 `/api/admin/knowledge/video-imports` 为 `1024m / 600s`、链接抓取 `/api/admin/knowledge/video-imports/url` 为 `600s`、PDF 上传 `/api/admin/knowledge/documents/*pdf*` 为 `128m`）。
 2. 在业务机用 Python 3.9+ 和 bcrypt 生成一次凭据。目标目录须位于仓库外且尚未创建。将 `judge.env` 安全复制到判题机的 `/etc/hoj/judge.env`。保管整套配置和 `initial-admin`，首次登录站点 root 账号后更换密码。MySQL 的业务用户和注册中心用户分别只授权到各自库。
 3. 两台主机使用同一版本代码。先启动业务机，确认后端已向 Nacos 发布配置，再启动判题机。云端覆盖默认关闭个人远程代提交，业务机不启动特权容器。
 
@@ -296,7 +300,13 @@ python3 hoj-deploy/volume-backup.py verify hoj-restore /secure/hoj-snapshot
 
 ### 学习与比赛验收
 
-学习站按需追加 [RAG 配置](../compose.rag.yaml)，在环境文件中设置 `HOJ_RAG_SOURCE_DIR` 和 `HOJ_RAG_MODEL_DIR`。可选的重排、上下文和视频分别见 [重排](../compose.rag-rerank.yaml)、[上下文](../compose.rag-context.yaml)、[视频](../compose.video.yaml)。有站内意图模型时配置 `HOJ_AI_INTENT_URL`，未配置或意图并发已满时使用本地规则。全站样例试跑并发 `HOJ_AI_SAMPLE_CONCURRENT` 默认 1，设为 0 可暂停试跑。模型回答并发 `HOJ_AI_TUTORING_CONCURRENT` 默认 12。根据目标机混合负载测试调整。
+学习站按需追加 [RAG 配置](../compose.rag.yaml)，在环境文件中设置 `HOJ_RAG_SOURCE_DIR` 和 `HOJ_RAG_MODEL_DIR`。可选覆盖及必填环境变量：
+- [重排](../compose.rag-rerank.yaml)：需设置 `HOJ_RAG_RERANK_MODEL_DIR`。
+- [上下文与 ONNX 重排](../compose.rag-context.yaml)：需设置 `HOJ_RAG_RERANK_ONNX_DIR`。
+- [视频转写](../compose.video.yaml)：需设置 `HOJ_VIDEO_MODEL_DIR`。
+- [判题回放](../compose.learning-replay.yaml)：仅在回放演练时按需开启（`update.ps1` 传 `-AllowLearningReplay`）。
+
+有站内意图模型时配置 `HOJ_AI_INTENT_URL`，未配置或意图并发已满时使用本地规则。全站样例试跑并发 `HOJ_AI_SAMPLE_CONCURRENT` 默认 1，设为 0 可暂停试跑。模型回答并发 `HOJ_AI_TUTORING_CONCURRENT` 默认 12。根据目标机混合负载测试调整。
 
 正式比赛可用现有全站比赛模式 `ai_site_policy.contest_mode`。同时检查普通选手和虚拟参赛账号的助教、试跑、知识库请求及开赛前已打开的流式对话，赛后复核恢复情况。上线前用普通账号完成登录、报名、已知 AC、WA、TLE、查榜、人工改判和取消操作。集中提交时同时发起查榜、检索和试跑，记录正式判题等待时间、模型及检索限流率和错误率。
 
