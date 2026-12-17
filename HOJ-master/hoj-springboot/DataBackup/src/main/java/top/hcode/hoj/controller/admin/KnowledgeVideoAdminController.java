@@ -51,6 +51,12 @@ public class KnowledgeVideoAdminController {
     }
 
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/video-imports/url")
+    public CommonResult<Map<String,Object>> importFromUrl(@RequestBody KnowledgeVideoDTO.UrlImport dto) {
+        return call(() -> imports.importFromUrl(dto));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @GetMapping("/video-imports/{id}")
     public CommonResult<Map<String,Object>> detail(@PathVariable String id) { return call(() -> imports.detail(id)); }
 

@@ -474,4 +474,35 @@ class KnowledgeVideoImportsTest {
         try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.list(directory)){assertEquals(0,paths.count());}
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_video_import",Integer.class));
     }
+
+    @Test void asyncUrlImportQueuesDownloadStageAndWorkerTransitionsToProbe(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        KnowledgeVideoAssets files = new KnowledgeVideoAssets();
+        ReflectionTestUtils.setField(files, "directory", directory.toString());
+        ReflectionTestUtils.setField(imports, "assets", files);
+        KnowledgeVideoUrlFetcher fetcher = mock(KnowledgeVideoUrlFetcher.class);
+        ReflectionTestUtils.setField(imports, "urlFetcher", fetcher);
+        byte[] payload = "\0\0\0 ftypisom-url-test".getBytes(StandardCharsets.US_ASCII);
+        when(fetcher.fetch(eq("https://example.com/lecture.mp4"), any())).thenAnswer(call -> {
+            KnowledgeVideoUrlFetcher.StreamConsumer<?> consumer = call.getArgument(1);
+            return consumer.accept(new KnowledgeVideoUrlFetcher.ResolvedStream(
+                    "自动抓取讲义", "lecture.mp4", new java.io.ByteArrayInputStream(payload), payload.length));
+        });
+
+        KnowledgeVideoDTO.UrlImport req = new KnowledgeVideoDTO.UrlImport();
+        req.setUrl("https://example.com/lecture.mp4");
+        req.setVisibility("ADMIN");
+        req.setRequestId("url_async_req_1");
+        Map<String,Object> queued = imports.importFromUrl(req);
+        String id = (String) queued.get("id");
+        assertEquals("QUEUED", queued.get("state"));
+        assertEquals("DOWNLOAD", queued.get("stage"));
+
+        assertTrue(imports.processOne());
+        Map<String,Object> after = row(id);
+        assertEquals("QUEUED", after.get("state"));
+        assertEquals("PROBE", after.get("stage"));
+        assertEquals("自动抓取讲义", after.get("title"));
+        String assetId = (String) after.get("asset_id");
+        assertArrayEquals(payload, java.nio.file.Files.readAllBytes(directory.resolve(assetId + ".bin")));
+    }
 }

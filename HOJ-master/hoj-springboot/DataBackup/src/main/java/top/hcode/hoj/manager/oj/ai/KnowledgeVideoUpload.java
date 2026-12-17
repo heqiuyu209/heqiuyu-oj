@@ -15,6 +15,6 @@ final class KnowledgeVideoUpload extends KnowledgeDTO.Upload {
         if(transcript.durationMs!=duration)throw new ObjectiveException(400,"校订必须保留原视频时长");
         mode=reviewed?"ASR_REVIEWED":"ASR";
         setTitle(metadata.getTitle());setVisibility(metadata.getVisibility());setRequestId(metadata.getRequestId());setExpectedRevision(metadata.getExpectedRevision());
-        setFormat("video");setContent(transcript.canonical());setReviewedVideo(reviewed);
+        setFormat("video");setContent(transcript.canonical());setReviewedVideo(reviewed);setReviewFirst(metadata.isReviewFirst());
     }
 }

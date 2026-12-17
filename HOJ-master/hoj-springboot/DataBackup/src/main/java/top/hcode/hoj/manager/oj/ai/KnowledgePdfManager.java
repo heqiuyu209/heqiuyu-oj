@@ -51,35 +51,44 @@ public class KnowledgePdfManager {
         KnowledgeDTO.PdfText value = new KnowledgeDTO.PdfText(); value.setPages(1); value.setContent(""); value.setEmptyPages(Collections.emptyList()); return value;
     }
     public Map<String,Object> upload(String id, KnowledgeDTO.Upload metadata, String name, InputStream input, long length) {
+        return upload(id, metadata, name, input, length, false);
+    }
+
+    public Map<String,Object> upload(String id, KnowledgeDTO.Upload metadata, String name, InputStream input, long length, boolean async) {
         String actor = knowledge.admin(); knowledge.validateMetadata(metadata); sourceName(name);
         if (!uploads.tryAcquire()) throw new ObjectiveException(429, "PDF 正在处理，请稍后再上传");
         try {
             Map<String,Object> detail = id == null ? null : knowledge.detail(id);
             if (detail != null && !"ACTIVE".equals(detail.get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
-            return persist(id, metadata, name, bytes(input, length), actor, detail);
+            return persist(id, metadata, name, bytes(input, length), actor, detail, async);
         } finally { uploads.release(); }
     }
 
     public Map<String,Object> reextract(String id, int version, KnowledgeDTO.Upload request) {
+        return reextract(id, version, request, false);
+    }
+
+    public Map<String,Object> reextract(String id, int version, KnowledgeDTO.Upload request, boolean async) {
         String actor = knowledge.admin();
         if (request == null) throw new ObjectiveException(400, "请选择要重新提取的 PDF 版本");
         if (!uploads.tryAcquire()) throw new ObjectiveException(429, "PDF 正在处理，请稍后再试");
         try {
             Map<String,Object> detail = knowledge.detail(id);
             if (!"ACTIVE".equals(detail.get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
-            Map<String,Object> source = load(id, version);
+            Map<String,Object> source = load(id, version, false);
             KnowledgeDTO.Upload metadata = new KnowledgeDTO.Upload();
             metadata.setTitle((String) source.get("title"));
             metadata.setVisibility((String) detail.get("visibility"));
             metadata.setRequestId(request.getRequestId());
             metadata.setExpectedRevision(request.getExpectedRevision());
+            metadata.setOcr(request.isOcr());
             knowledge.validateMetadata(metadata);
-            return persist(id, metadata, (String) source.get("source_name"), (byte[]) source.get("source_data"), actor, detail);
+            return persist(id, metadata, (String) source.get("source_name"), (byte[]) source.get("source_data"), actor, detail, async);
         } finally { uploads.release(); }
     }
 
     private Map<String,Object> persist(String id, KnowledgeDTO.Upload metadata, String name, byte[] data,
-                                       String actor, Map<String,Object> detail) {
+                                       String actor, Map<String,Object> detail, boolean async) {
             KnowledgePdfUpload identity = new KnowledgePdfUpload(metadata, data, name, unparsed());
             String hash = knowledge.fingerprint(identity);
             List<Map<String,Object>> duplicate = id == null
@@ -93,7 +102,18 @@ public class KnowledgePdfManager {
             if (detail != null && (metadata.getExpectedRevision() == null
                     || metadata.getExpectedRevision().longValue() != ((Number)detail.get("revision")).longValue()))
                 throw new ObjectiveException(409, "资料已更新，请刷新后重试");
-            KnowledgePdfUpload upload = new KnowledgePdfUpload(metadata, data, name, metadata.isOcr() ? parser.extractPdfOcr(data) : parser.extractPdf(data));
+            KnowledgePdfUpload upload;
+            if (async) {
+                upload = KnowledgePdfUpload.stagedAsync(metadata, data, name);
+            } else {
+                KnowledgeDTO.PdfText extracted = metadata.isOcr() ? parser.extractPdfOcr(data) : parser.extractPdf(data);
+                if (metadata.isAutoClean()) {
+                    KnowledgeTextCleaner.PdfCleanResult cleaned = KnowledgeTextCleaner.cleanPdfContent(extracted.getContent());
+                    extracted.setContent(cleaned.content);
+                    extracted.setEmptyPages(new ArrayList<>(cleaned.emptyPages));
+                }
+                upload = new KnowledgePdfUpload(metadata, data, name, extracted);
+            }
             return id == null ? knowledge.create(upload) : knowledge.upload(id, upload);
     }
 
@@ -143,7 +163,10 @@ public class KnowledgePdfManager {
         } catch (RuntimeException e) { throw new ObjectiveException(503, "PDF 原件信息校验失败，请联系管理员"); }
     }
     private Map<String,Object> load(String id, int version) {
-        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.*,v.content,v.format,v.title,l.layout_json FROM knowledge_source s JOIN knowledge_version v ON v.document_id=s.document_id AND v.version=s.version LEFT JOIN knowledge_pdf_layout l ON l.document_id=s.document_id AND l.version=s.version WHERE s.document_id=? AND s.version=?", id, version);
+        return load(id, version, true);
+    }
+    private Map<String,Object> load(String id, int version, boolean requireParsed) {
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.*,v.content,v.format,v.title,v.state,l.layout_json FROM knowledge_source s JOIN knowledge_version v ON v.document_id=s.document_id AND v.version=s.version LEFT JOIN knowledge_pdf_layout l ON l.document_id=s.document_id AND l.version=s.version WHERE s.document_id=? AND s.version=?", id, version);
         if (rows.isEmpty() || !"pdf".equals(rows.get(0).get("format"))) throw new ObjectiveException(404, "PDF 原件不存在或已撤回");
         Map<String,Object> row = rows.get(0); Object bytes = row.get("source_data");
         if (!Arrays.asList("NATIVE","NATIVE_REVIEWED","OCR","OCR_REVIEWED").contains(row.get("extraction_mode"))) throw new ObjectiveException(503, "PDF 提取方式无效，请联系管理员");
@@ -151,7 +174,12 @@ public class KnowledgePdfManager {
                 || ((byte[])bytes).length != ((Number)row.get("byte_length")).intValue()
                 || !RagServiceClient.hash((byte[])bytes).equals(row.get("source_hash"))) throw new ObjectiveException(503, "PDF 原件校验失败，请联系管理员");
         sourceName((String)row.get("source_name"));
-        String content = (String)row.get("content"); int count = ((Number)row.get("pages")).intValue();
+        int count = ((Number)row.get("pages")).intValue();
+        if ("EXTRACTING".equals(row.get("state")) || "FAILED".equals(row.get("state")) && count == 0) {
+            if (requireParsed) throw new ObjectiveException(409, "EXTRACTING".equals(row.get("state")) ? "PDF 正在后台提取文字，请稍候" : "PDF 提取失败，请重新提取或上传");
+            return row;
+        }
+        String content = (String)row.get("content");
         List<Integer> declared = emptyPages((String)row.get("empty_pages"), count), actual = new ArrayList<>();
         if (content == null || content.codePointCount(0, content.length()) > KnowledgeLimits.PDF_CHARACTERS || content.indexOf('\0') >= 0 || content.indexOf('\r') >= 0)
             throw new ObjectiveException(503, "PDF 正文校验失败，请联系管理员");
@@ -180,7 +208,7 @@ public class KnowledgePdfManager {
         if (!downloads.tryAcquire()) throw new ObjectiveException(429, "原件读取繁忙，请稍后再试");
         try {
             if (!"ACTIVE".equals(knowledge.detail(id).get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
-            Map<String,Object> row = load(id, version);
+            Map<String,Object> row = load(id, version, false);
             knowledge.admin(); if (!"ACTIVE".equals(knowledge.detail(id).get("state"))) throw new ObjectiveException(404, "资料不存在或已撤回");
             writer.write((String)row.get("source_name"), (byte[])row.get("source_data"));
         } finally { downloads.release(); }

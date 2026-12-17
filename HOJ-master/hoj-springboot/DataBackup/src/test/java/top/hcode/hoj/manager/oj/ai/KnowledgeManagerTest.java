@@ -307,4 +307,29 @@ class KnowledgeManagerTest {
         administrator=false;Map<String,Object> directory=manager.directory(1,null);assertEquals(1L,directory.get("total"));Map<?,?> row=(Map<?,?>)((List<?>)directory.get("items")).get(0);
         assertEquals("Alice",row.get("uploaderName"));assertEquals("Alice",manager.read(id,1).get("uploaderName"));assertEquals("算法讲义",row.get("title"));assertFalse(row.containsKey("content"));assertFalse(row.containsKey("revision"));assertEquals(0L,manager.directory(1,"尚未发布").get("total"));
     }
+
+    @Test void reviewFirstSkipsVectorQueueUntilExplicitlyApprovedAndCleanTextCleansContent() {
+        KnowledgeDTO.Upload dto = upload("# 标题\u200B  \n\n\n正文");
+        dto.setReviewFirst(true);
+        dto.setAutoClean(true);
+        Map<String,Object> created = manager.create(dto);
+        String id = (String) created.get("id");
+        assertEquals("PENDING_REVIEW", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_job WHERE document_id=?", Integer.class, id));
+        assertFalse(jobs.processOne());
+        Map<String,Object> queue = manager.reviewQueue();
+        assertEquals(1, ((Number) queue.get("pendingCount")).intValue());
+
+        manager.approveIndex(id, 1, change(id, 1));
+        assertEquals("QUEUED", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+        assertTrue(jobs.processOne());
+        assertEquals("INDEXED", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+
+        KnowledgeDTO.CleanText cleanReq = new KnowledgeDTO.CleanText();
+        cleanReq.setFormat("markdown");
+        cleanReq.setContent("测试\u200B  正文\n\n\n\n结尾");
+        Map<String,Object> cleaned = manager.cleanText(cleanReq);
+        assertEquals(true, cleaned.get("changed"));
+        assertEquals("测试 正文\n\n结尾", cleaned.get("content"));
+    }
 }

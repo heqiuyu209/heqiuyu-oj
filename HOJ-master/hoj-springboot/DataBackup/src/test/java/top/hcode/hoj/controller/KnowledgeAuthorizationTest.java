@@ -152,4 +152,26 @@ class KnowledgeAuthorizationTest {
         }
         verify(imports,times(2)).list();verify(imports,times(2)).save("a",null);verify(videos,times(2)).adminOriginal(eq("a"),eq(1),any());
     }
+
+    @Test void reviewQueueApproveIndexAndCleanTextRequireSiteAdministrator() {
+        assertThrows(UnauthenticatedException.class, () -> admin.reviewQueue());
+        assertThrows(UnauthenticatedException.class, () -> admin.approveIndex("a", 1, null));
+        assertThrows(UnauthenticatedException.class, () -> admin.cleanText(null));
+        for (String actor : new String[]{"user", "team_admin", "problem_admin", "restricted"}) {
+            login(actor);
+            assertThrows(UnauthorizedException.class, () -> admin.reviewQueue());
+            assertThrows(UnauthorizedException.class, () -> admin.approveIndex("a", 1, null));
+            assertThrows(UnauthorizedException.class, () -> admin.cleanText(null));
+        }
+        verifyNoInteractions(manager);
+        for (String actor : new String[]{"root", "admin"}) {
+            login(actor);
+            admin.reviewQueue();
+            admin.approveIndex("a", 1, null);
+            admin.cleanText(null);
+        }
+        verify(manager, times(2)).reviewQueue();
+        verify(manager, times(2)).approveIndex("a", 1, null);
+        verify(manager, times(2)).cleanText(null);
+    }
 }

@@ -1,0 +1,11 @@
+USE hoj;
+
+SET @db := DATABASE();
+
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=@db AND TABLE_NAME='knowledge_video_import') > 0
+  AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@db AND TABLE_NAME='knowledge_video_import' AND COLUMN_NAME='source_url') = 0,
+  'ALTER TABLE knowledge_video_import ADD COLUMN source_url VARCHAR(2048) DEFAULT NULL AFTER source_name, ADD COLUMN downloaded_bytes BIGINT NOT NULL DEFAULT 0 AFTER byte_length',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

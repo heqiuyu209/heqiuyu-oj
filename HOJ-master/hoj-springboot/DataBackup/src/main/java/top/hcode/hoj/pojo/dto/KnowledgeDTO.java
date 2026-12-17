@@ -23,6 +23,13 @@ public final class KnowledgeDTO {
         private boolean reviewedOcr;
         private boolean reviewedPdf;
         private boolean reviewedVideo;
+        private boolean reviewFirst;
+        private boolean autoClean;
+        private boolean async;
+    }
+    @Getter @Setter public static class CleanText {
+        private String format;
+        private String content;
     }
     @Getter @Setter public static class Change {
         private Long expectedRevision;

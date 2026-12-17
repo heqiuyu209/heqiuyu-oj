@@ -63,14 +63,16 @@ public class KnowledgeAdminController {
     public CommonResult<Map<String,Object>> createPdf(@RequestParam String title,@RequestParam String visibility,@RequestParam String requestId,@RequestParam String fileName,@RequestParam(defaultValue="false") boolean ocr,HttpServletRequest request) throws IOException {
         KnowledgeDTO.Upload dto=pdfMetadata(title,visibility,requestId,null);
         dto.setOcr(ocr);
-        return call(()->pdf.upload(null,dto,fileName,input(request),request.getContentLengthLong()));
+        boolean async="true".equals(request.getParameter("async"));
+        return call(()->async?pdf.upload(null,dto,fileName,input(request),request.getContentLengthLong(),true):pdf.upload(null,dto,fileName,input(request),request.getContentLengthLong()));
     }
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @PostMapping(value="/documents/{id}/pdf-versions",consumes="application/pdf")
     public CommonResult<Map<String,Object>> uploadPdf(@PathVariable String id,@RequestParam String title,@RequestParam String visibility,@RequestParam String requestId,@RequestParam String fileName,@RequestParam Long expectedRevision,@RequestParam(defaultValue="false") boolean ocr,HttpServletRequest request) throws IOException {
         KnowledgeDTO.Upload dto=pdfMetadata(title,visibility,requestId,expectedRevision);
         dto.setOcr(ocr);
-        return call(()->pdf.upload(id,dto,fileName,input(request),request.getContentLengthLong()));
+        boolean async="true".equals(request.getParameter("async"));
+        return call(()->async?pdf.upload(id,dto,fileName,input(request),request.getContentLengthLong(),true):pdf.upload(id,dto,fileName,input(request),request.getContentLengthLong()));
     }
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @GetMapping("/documents/{id}/versions/{version}/index-progress")
@@ -82,7 +84,26 @@ public class KnowledgeAdminController {
     @PostMapping("/documents/{id}/versions/{version}/reextract")
     public CommonResult<Map<String,Object>> reextract(@PathVariable String id, @PathVariable int version,
                                                       @RequestBody KnowledgeDTO.Upload request) {
-        return call(() -> pdf.reextract(id, version, request));
+        return call(() -> request != null && request.isAsync() ? pdf.reextract(id, version, request, true) : pdf.reextract(id, version, request));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @GetMapping("/review-queue")
+    public CommonResult<Map<String,Object>> reviewQueue() {
+        return call(manager::reviewQueue);
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/documents/{id}/versions/{version}/approve-index")
+    public CommonResult<Map<String,Object>> approveIndex(@PathVariable String id, @PathVariable int version,
+                                                         @RequestBody KnowledgeDTO.Change dto) {
+        return call(() -> manager.approveIndex(id, version, dto));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/clean-text")
+    public CommonResult<Map<String,Object>> cleanText(@RequestBody KnowledgeDTO.CleanText dto) {
+        return call(() -> manager.cleanText(dto));
     }
 
     private KnowledgeDTO.Upload pdfMetadata(String title,String visibility,String requestId,Long expectedRevision){KnowledgeDTO.Upload dto=new KnowledgeDTO.Upload();dto.setTitle(title);dto.setVisibility(visibility);dto.setRequestId(requestId);dto.setExpectedRevision(expectedRevision);return dto;}

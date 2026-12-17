@@ -147,6 +147,7 @@ services:
       - ./sqlAndsetting/wave2-qa-discussion.sql:/docker-entrypoint-initdb.d/27-wave2-qa-discussion.sql:ro
       - ./sqlAndsetting/wave3-learning-path.sql:/docker-entrypoint-initdb.d/28-wave3-learning-path.sql:ro
       - ./sqlAndsetting/perf-indexes.sql:/docker-entrypoint-initdb.d/29-perf-indexes.sql:ro
+      - ./sqlAndsetting/knowledge-async-review.sql:/docker-entrypoint-initdb.d/30-knowledge-async-review.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

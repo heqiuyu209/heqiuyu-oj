@@ -34,7 +34,7 @@ public class KnowledgeJobManager {
         return tx(()->{
             List<Map<String,Object>> candidates=jdbc.queryForList("SELECT j.id,j.operation,v.format FROM knowledge_job j JOIN knowledge_version v ON v.document_id=j.document_id AND v.version=j.version WHERE (j.state='QUEUED' AND j.next_run_at<=?) OR (j.state='RUNNING' AND j.lease_until<=?) ORDER BY j.id LIMIT 8",time(),time());
             for(Map<String,Object> candidate:candidates){long id=number(candidate.get("id"));String token=UUID.randomUUID().toString();
-                long lease="INGEST".equals(candidate.get("operation"))&&"pdf".equals(candidate.get("format"))?KnowledgeLimits.PDF_JOB_LEASE_MS:180000;
+                long lease=("EXTRACT".equals(candidate.get("operation"))||"INGEST".equals(candidate.get("operation"))&&"pdf".equals(candidate.get("format")))?KnowledgeLimits.PDF_JOB_LEASE_MS:180000;
                 // UPDATE performs a current read even under MySQL REPEATABLE READ.
                 int won=jdbc.update("UPDATE knowledge_job SET state='RUNNING',lease_token=?,lease_until=?,attempts=attempts+1,updated_at=? WHERE id=? AND ((state='QUEUED' AND next_run_at<=?) OR (state='RUNNING' AND lease_until<=?))",
                         token,new Timestamp(now()+lease),time(),id,time(),time());
@@ -64,15 +64,39 @@ public class KnowledgeJobManager {
             return null;
         });
     }
+    public void extracted(Map<String,Object> job,String content,int pages,String emptyPages,String layoutJson){
+        tx(()->{
+            Map<String,Object> current=leased(job);if(current==null)return null;
+            if(!"EXTRACT".equals(current.get("operation")))return null;
+            List<Map<String,Object>> docs=jdbc.queryForList("SELECT state FROM knowledge_document WHERE id=?",current.get("document_id"));
+            if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state")))return null;
+            String docId=(String)current.get("document_id");
+            int version=((Number)current.get("version")).intValue();
+            List<Map<String,Object>> versions=jdbc.queryForList("SELECT state FROM knowledge_version WHERE document_id=? AND version=?",docId,version);
+            if(versions.isEmpty()||"DELETED".equals(versions.get(0).get("state")))return null;
+            jdbc.update("UPDATE knowledge_version SET content=?,content_hash=?,state='PENDING_REVIEW' WHERE document_id=? AND version=? AND state<>'DELETED'",
+                    content,RagServiceClient.hash(content),docId,version);
+            jdbc.update("UPDATE knowledge_source SET pages=?,empty_pages=? WHERE document_id=? AND version=?",pages,emptyPages,docId,version);
+            jdbc.update("DELETE FROM knowledge_pdf_layout WHERE document_id=? AND version=?",docId,version);
+            if(layoutJson!=null){
+                jdbc.update("INSERT INTO knowledge_pdf_layout(document_id,version,layout_json) VALUES(?,?,?)",docId,version,layoutJson);
+            }
+            jdbc.update("UPDATE knowledge_document SET revision=revision+1,updated_at=? WHERE id=?",time(),docId);
+            jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
+            return null;
+        });
+    }
     public void failed(Map<String,Object> job,String code){
         final String safe=Arrays.asList("INDEX_UNAVAILABLE","VERSION_CONFLICT","INVALID_CONTENT").contains(code)?code:"INDEX_UNAVAILABLE";
         tx(()->{
             Map<String,Object> current=leased(job);if(current==null)return null;
-            boolean ingest="INGEST".equals(current.get("operation"));long attempts=number(current.get("attempts"));
-            boolean terminal=ingest&&(attempts>=3||!"INDEX_UNAVAILABLE".equals(safe));
+            boolean ingest="INGEST".equals(current.get("operation"));
+            boolean extract="EXTRACT".equals(current.get("operation"));
+            long attempts=number(current.get("attempts"));
+            boolean terminal=(ingest||extract)&&(attempts>=3||!"INDEX_UNAVAILABLE".equals(safe));
             long backoff=Math.min(3600000L,10000L*(1L<<Math.min(9,attempts-1)));
             jdbc.update("UPDATE knowledge_job SET state=?,lease_token=NULL,lease_until=NULL,last_error=?,next_run_at=?,updated_at=? WHERE id=?",terminal?"FAILED":"QUEUED",safe,new Timestamp(now()+backoff),time(),current.get("id"));
-            if(ingest)jdbc.update("UPDATE knowledge_version SET state=? WHERE document_id=? AND version=? AND state NOT IN ('INDEXED','DELETED')",terminal?"FAILED":"QUEUED",current.get("document_id"),current.get("version"));
+            if(ingest||extract)jdbc.update("UPDATE knowledge_version SET state=? WHERE document_id=? AND version=? AND state NOT IN ('INDEXED','DELETED')",terminal?"FAILED":(extract?"EXTRACTING":"QUEUED"),current.get("document_id"),current.get("version"));
             return null;
         });
     }
@@ -83,6 +107,22 @@ public class KnowledgeJobManager {
             Map<String,Object> version=jdbc.queryForMap("SELECT title,format,content_hash,content,state FROM knowledge_version WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
             KnowledgeDTO.Ingest dto=new KnowledgeDTO.Ingest();dto.setDocumentId((String)job.get("document_id"));dto.setVersion(((Number)job.get("version")).intValue());dto.setContentHash((String)version.get("content_hash"));
             if("DELETE".equals(job.get("operation"))){index.delete(dto);if(!stopping)succeeded(job,0);}
+            else if("EXTRACT".equals(job.get("operation"))){
+                if("DELETED".equals(version.get("state")))return true;
+                Map<String,Object> source=jdbc.queryForMap("SELECT source_data,extraction_mode FROM knowledge_source WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
+                byte[] bytes=(byte[])source.get("source_data");
+                String mode=(String)source.get("extraction_mode");
+                KnowledgeDTO.PdfText parsed="OCR".equals(mode)?index.extractPdfOcr(bytes):index.extractPdf(bytes);
+                KnowledgeTextCleaner.PdfCleanResult cleaned=KnowledgeTextCleaner.cleanPdfContent(parsed.getContent());
+                if(cleaned.content.trim().isEmpty()||cleaned.content.codePointCount(0,cleaned.content.length())>KnowledgeLimits.PDF_CHARACTERS)
+                    throw new ObjectiveException(400,"PDF 提取正文超出长度限制或为空");
+                String layoutJson=null;
+                if(parsed.getLayout()!=null){
+                    PdfLayout.validate(parsed.getLayout(),parsed.getPages(),cleaned.emptyPages);
+                    layoutJson=parsed.getLayout().toString();
+                }
+                if(!stopping)extracted(job,cleaned.content,parsed.getPages(),cleaned.emptyPagesValue(),layoutJson);
+            }
             else{
                 // Revocation can happen after this read; the service tombstone and
                 // the fenced completion still prevent a deleted version publishing.

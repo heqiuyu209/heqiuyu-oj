@@ -268,4 +268,26 @@ class KnowledgePdfManagerTest {
         verify(index,times(1)).extractPdfOcr(any());
         String nativeId=create();KnowledgeDTO.Upload forged=metadata();forged.setSourceVersion(1);forged.setReviewedOcr(true);forged.setContent(corrected);forged.setExpectedRevision(revision(nativeId));fail(()->pdf.reuse(nativeId,forged),400);
     }
+
+    @Test void asyncPdfUploadQueuesExtractJobAndWorkerTransitionsToPendingReview() {
+        KnowledgeDTO.Upload dto = metadata();
+        Map<String,Object> staged = pdf.upload(null, dto, "异步教材.pdf", new ByteArrayInputStream(original), original.length, true);
+        String id = (String) staged.get("id");
+        verify(index, never()).extractPdf(any());
+        assertEquals("EXTRACTING", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+        assertEquals("EXTRACT", jdbc.queryForObject("SELECT operation FROM knowledge_job WHERE document_id=? AND version=1", String.class, id));
+        assertTrue((Boolean) ((Map<?,?>) manager.adminVersion(id, 1).get("source")).get("extracting"));
+
+        assertTrue(jobs.processOne());
+        verify(index, times(1)).extractPdf(any());
+        assertEquals("PENDING_REVIEW", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+        assertEquals(content, manager.adminVersion(id, 1).get("content"));
+        assertFalse(jobs.processOne());
+
+        KnowledgeDTO.Change approve = new KnowledgeDTO.Change();
+        approve.setExpectedRevision(((Number) manager.detail(id).get("revision")).longValue());
+        manager.approveIndex(id, 1, approve);
+        assertTrue(jobs.processOne());
+        assertEquals("INDEXED", jdbc.queryForObject("SELECT state FROM knowledge_version WHERE document_id=? AND version=1", String.class, id));
+    }
 }

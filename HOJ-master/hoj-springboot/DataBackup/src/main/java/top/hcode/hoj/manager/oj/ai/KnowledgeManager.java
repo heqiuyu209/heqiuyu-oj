@@ -1,5 +1,6 @@
 package top.hcode.hoj.manager.oj.ai;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +26,7 @@ public class KnowledgeManager {
     @Autowired private AiAccessGuard access;
     @Value("${hoj.knowledge.media-dir:}") private String mediaDirectory="";
     private final Semaphore capacity = new Semaphore(4);
+    private static final ObjectMapper CLEAN_JSON = new ObjectMapper();
 
     protected long now() { return System.currentTimeMillis(); }
     protected String uid() { if (ShiroUtils.getProfile() == null) throw new ObjectiveException(401, "请先登录"); return ShiroUtils.getProfile().getUid(); }
@@ -52,11 +54,23 @@ public class KnowledgeManager {
     private void validate(KnowledgeDTO.Upload dto) {
         validateMetadata(dto);
         boolean pdf = dto instanceof KnowledgePdfUpload && "pdf".equals(dto.getFormat());
+        boolean asyncPdf = pdf && ((KnowledgePdfUpload) dto).isAsyncStaging();
         boolean video = dto instanceof KnowledgeVideoUpload && "video".equals(dto.getFormat());
+        if (asyncPdf) {
+            if (dto.getContent() == null) dto.setContent("");
+            return;
+        }
         if (dto.getContent() == null || dto.getContent().trim().isEmpty() || length(dto.getContent()) > (pdf ? KnowledgeLimits.PDF_CHARACTERS : KnowledgeLimits.TEXT_CHARACTERS) || dto.getContent().indexOf('\0') >= 0
                 || !("markdown".equals(dto.getFormat()) || "text".equals(dto.getFormat()) || pdf || video))
             throw new ObjectiveException(400, "Markdown / TXT / 视频正文最多 20 万字；PDF 请上传文件，提取文字最多 100 万字");
         dto.setTitle(dto.getTitle().trim()); dto.setContent(dto.getContent().replace("\r\n", "\n").replace('\r', '\n'));
+        if (dto.isAutoClean() && ("markdown".equals(dto.getFormat()) || "text".equals(dto.getFormat()))) {
+            String cleaned = KnowledgeTextCleaner.cleanMarkdown(dto.getContent());
+            if (cleaned.trim().isEmpty()) {
+                throw new ObjectiveException(400, "正文清洗后为空，请检查内容");
+            }
+            dto.setContent(cleaned);
+        }
     }
     protected String fingerprint(KnowledgeDTO.Upload dto) {
         // Length prefixes avoid ambiguity; expectedRevision isn't part of content identity.
@@ -80,8 +94,10 @@ public class KnowledgeManager {
         jdbc.update("INSERT INTO knowledge_job(document_id,version,operation,state,next_run_at,updated_at) VALUES(?,?,?,'QUEUED',?,?)", id, version, operation, time(), time());
     }
     private void version(String id, int version, String actor, KnowledgeDTO.Upload dto) {
-        jdbc.update("INSERT INTO knowledge_version(document_id,version,title,format,content_hash,content,state,created_by,created_at) VALUES(?,?,?,?,?,?,'QUEUED',?,?)",
-                id, version, dto.getTitle(), dto.getFormat(), RagServiceClient.hash(dto.getContent()), dto.getContent(), actor, time());
+        boolean asyncPdf = dto instanceof KnowledgePdfUpload && ((KnowledgePdfUpload) dto).isAsyncStaging();
+        String initialState = asyncPdf ? "EXTRACTING" : (dto.isReviewFirst() ? "PENDING_REVIEW" : "QUEUED");
+        jdbc.update("INSERT INTO knowledge_version(document_id,version,title,format,content_hash,content,state,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                id, version, dto.getTitle(), dto.getFormat(), RagServiceClient.hash(dto.getContent()), dto.getContent(), initialState, actor, time());
         if (dto instanceof KnowledgePdfUpload) {
             KnowledgePdfUpload pdf = (KnowledgePdfUpload) dto;
             jdbc.update("INSERT INTO knowledge_source(document_id,version,source_name,source_hash,byte_length,pages,empty_pages,source_data,extraction_mode) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -95,7 +111,11 @@ public class KnowledgeManager {
             jdbc.update("INSERT INTO knowledge_video_source(document_id,version,asset_id,source_name,source_hash,byte_length,duration_ms,mime,language,engine,model_hash,extraction_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     id,version,video.assetId,video.sourceName,video.sourceHash,video.byteLength,video.duration,video.mime,video.language,video.engine,video.modelHash,video.mode);
         }
-        queue(id, version, "INGEST");
+        if (asyncPdf) {
+            queue(id, version, "EXTRACT");
+        } else if (!dto.isReviewFirst()) {
+            queue(id, version, "INGEST");
+        }
     }
     private void command(String id, String actor, KnowledgeDTO.Upload dto, int version) {
         jdbc.update("INSERT INTO knowledge_command(document_id,uid,request_id,input_hash,version) VALUES(?,?,?,?,?)", id, actor, dto.getRequestId(), fingerprint(dto), version);
@@ -210,8 +230,8 @@ public class KnowledgeManager {
                 Map<String,Object> result = detail(id); result.put("requestedVersion", duplicates.get(0).get("version")); return result;
             }
             revision(doc, dto.getExpectedRevision()); int latest = ((Number) doc.get("latest_version")).intValue();
-            Map<String,Object> previous = jdbc.queryForMap("SELECT title,format,content_hash FROM knowledge_version WHERE document_id=? AND version=?", id, latest);
-            boolean same = dto.getTitle().equals(previous.get("title")) && dto.getFormat().equals(previous.get("format")) && RagServiceClient.hash(dto.getContent()).equals(previous.get("content_hash"));
+            Map<String,Object> previous = jdbc.queryForMap("SELECT title,format,content_hash,state FROM knowledge_version WHERE document_id=? AND version=?", id, latest);
+            boolean same = !"FAILED".equals(previous.get("state")) && dto.getTitle().equals(previous.get("title")) && dto.getFormat().equals(previous.get("format")) && RagServiceClient.hash(dto.getContent()).equals(previous.get("content_hash"));
             if (dto instanceof KnowledgePdfUpload) {
                 KnowledgePdfUpload pdf = (KnowledgePdfUpload) dto;
                 List<Map<String,Object>> sources = jdbc.queryForList("SELECT s.source_name,s.source_hash,s.extraction_mode,l.layout_json FROM knowledge_source s LEFT JOIN knowledge_pdf_layout l USING(document_id,version) WHERE s.document_id=? AND s.version=?", id, latest);
@@ -268,19 +288,108 @@ public class KnowledgeManager {
         admin(); return tx(() -> { Map<String,Object> doc = document(id, true); active(doc); revision(doc, dto == null ? null : dto.getExpectedRevision());
             jdbc.update("UPDATE knowledge_document SET state='DELETED',published_version=NULL,revision=revision+1,updated_at=? WHERE id=?", time(), id);
             jdbc.update("UPDATE knowledge_version SET state='DELETED' WHERE document_id=?", id);
-            jdbc.update("UPDATE knowledge_job SET state='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=? WHERE document_id=? AND operation='INGEST' AND state IN ('QUEUED','RUNNING','FAILED')", time(), id);
+            jdbc.update("UPDATE knowledge_job SET state='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=? WHERE document_id=? AND operation IN ('EXTRACT','INGEST') AND state IN ('QUEUED','RUNNING','FAILED')", time(), id);
             for (Integer v : jdbc.queryForList("SELECT version FROM knowledge_version WHERE document_id=?", Integer.class, id)) queue(id, v, "DELETE");
             return detail(id); });
     }
     public Map<String,Object> retry(String id, int version, KnowledgeDTO.Change dto) {
         admin(); return tx(() -> { Map<String,Object> doc = document(id, true); active(doc); revision(doc, dto == null ? null : dto.getExpectedRevision());
+            String operation = "INGEST";
             List<Map<String,Object>> jobs = jdbc.queryForList("SELECT state,lease_until FROM knowledge_job WHERE document_id=? AND version=? AND operation='INGEST' FOR UPDATE", id, version);
+            if (jobs.isEmpty()) {
+                operation = "EXTRACT";
+                jobs = jdbc.queryForList("SELECT state,lease_until FROM knowledge_job WHERE document_id=? AND version=? AND operation='EXTRACT' FOR UPDATE", id, version);
+            }
             if (jobs.isEmpty()) throw new ObjectiveException(404, "资料版本不存在");
             Map<String,Object> job = jobs.get(0);
-            if ("RUNNING".equals(job.get("state")) && job.get("lease_until") != null && ((Timestamp)job.get("lease_until")).getTime() > now()) throw new ObjectiveException(409, "该版本正在入库，请稍后再试");
-            jdbc.update("UPDATE knowledge_job SET state='QUEUED',attempts=0,next_run_at=?,lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE document_id=? AND version=? AND operation='INGEST'", time(), time(), id, version);
-            jdbc.update("UPDATE knowledge_version SET state='QUEUED' WHERE document_id=? AND version=? AND state<>'INDEXED'", id, version);
+            if ("RUNNING".equals(job.get("state")) && job.get("lease_until") != null && ((Timestamp)job.get("lease_until")).getTime() > now()) throw new ObjectiveException(409, "该版本正在处理中，请稍后再试");
+            jdbc.update("UPDATE knowledge_job SET state='QUEUED',attempts=0,next_run_at=?,lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE document_id=? AND version=? AND operation=?", time(), time(), id, version, operation);
+            String targetState = "EXTRACT".equals(operation) ? "EXTRACTING" : "QUEUED";
+            jdbc.update("UPDATE knowledge_version SET state=? WHERE document_id=? AND version=? AND state<>'INDEXED'", targetState, id, version);
             jdbc.update("UPDATE knowledge_document SET revision=revision+1,updated_at=? WHERE id=?", time(), id); return detail(id); });
+    }
+    public Map<String,Object> approveIndex(String id, int version, KnowledgeDTO.Change dto) {
+        admin();
+        if (version < 1) throw new ObjectiveException(400, "请选择待入库的版本");
+        return tx(() -> {
+            Map<String,Object> doc = document(id, true); active(doc);
+            revision(doc, dto == null ? null : dto.getExpectedRevision());
+            List<Map<String,Object>> versions = jdbc.queryForList("SELECT state FROM knowledge_version WHERE document_id=? AND version=?", id, version);
+            if (versions.isEmpty()) throw new ObjectiveException(404, "资料版本不存在");
+            String vState = (String) versions.get(0).get("state");
+            if ("DELETED".equals(vState)) throw new ObjectiveException(404, "资料不存在或已撤回");
+            if ("EXTRACTING".equals(vState)) throw new ObjectiveException(409, "PDF 正在后台提取中，请等待提取完成后再入库");
+            if ("INDEXED".equals(vState)) throw new ObjectiveException(409, "该版本已完成向量化入库");
+            if ("QUEUED".equals(vState)) throw new ObjectiveException(409, "该版本已在向量化队列中");
+            jdbc.update("UPDATE knowledge_version SET state='QUEUED' WHERE document_id=? AND version=?", id, version);
+            List<Map<String,Object>> existing = jdbc.queryForList("SELECT id FROM knowledge_job WHERE document_id=? AND version=? AND operation='INGEST' FOR UPDATE", id, version);
+            if (existing.isEmpty()) {
+                queue(id, version, "INGEST");
+            } else {
+                jdbc.update("UPDATE knowledge_job SET state='QUEUED',attempts=0,next_run_at=?,lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE document_id=? AND version=? AND operation='INGEST'", time(), time(), id, version);
+            }
+            jdbc.update("UPDATE knowledge_document SET revision=revision+1,updated_at=? WHERE id=?", time(), id);
+            return detail(id);
+        });
+    }
+    public Map<String,Object> reviewQueue() {
+        admin();
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT d.id,d.title,d.visibility,d.revision,d.published_version AS publishedVersion,"
+                + "v.version,v.format,v.state AS versionState,v.created_at AS createdAt,"
+                + "COALESCE(ji.state,je.state) AS jobState,"
+                + "CASE WHEN ji.id IS NOT NULL THEN 'INGEST' WHEN je.id IS NOT NULL THEN 'EXTRACT' ELSE NULL END AS jobOperation,"
+                + "COALESCE(ji.attempts,je.attempts,0) AS attempts,"
+                + "COALESCE(ji.last_error,je.last_error) AS lastError,"
+                + "COALESCE(ji.updated_at,je.updated_at,v.created_at) AS updatedAt,"
+                + "u.username AS createdByName "
+                + "FROM knowledge_document d "
+                + "JOIN knowledge_version v ON v.document_id=d.id AND v.version=d.latest_version "
+                + "LEFT JOIN knowledge_job ji ON ji.document_id=v.document_id AND ji.version=v.version AND ji.operation='INGEST' "
+                + "LEFT JOIN knowledge_job je ON je.document_id=v.document_id AND je.version=v.version AND je.operation='EXTRACT' "
+                + "LEFT JOIN user_info u ON u.uuid=v.created_by "
+                + "WHERE d.state='ACTIVE' AND (v.state IN ('PENDING_REVIEW','EXTRACTING','QUEUED','FAILED') "
+                + "OR ji.state IN ('QUEUED','RUNNING','FAILED') OR je.state IN ('QUEUED','RUNNING','FAILED')) "
+                + "ORDER BY d.updated_at DESC,d.id LIMIT 100");
+        List<Map<String,Object>> pending = new ArrayList<>();
+        List<Map<String,Object>> processing = new ArrayList<>();
+        for (Map<String,Object> row : rows) {
+            if ("PENDING_REVIEW".equals(row.get("versionState"))) {
+                pending.add(row);
+            } else {
+                processing.add(row);
+            }
+        }
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("pendingDocuments", pending);
+        result.put("processingDocuments", processing);
+        result.put("pendingCount", pending.size());
+        return result;
+    }
+    public Map<String,Object> cleanText(KnowledgeDTO.CleanText dto) {
+        admin();
+        if (dto == null || dto.getContent() == null) throw new ObjectiveException(400, "请提供待清洗的正文内容");
+        String content = dto.getContent();
+        if (length(content) > KnowledgeLimits.PDF_CHARACTERS || content.indexOf('\0') >= 0) {
+            throw new ObjectiveException(400, "正文超出长度限制或包含无效字符");
+        }
+        String format = dto.getFormat() == null ? "markdown" : dto.getFormat().trim().toLowerCase(Locale.ROOT);
+        String cleaned;
+        if ("pdf".equals(format)) {
+            cleaned = KnowledgeTextCleaner.cleanPdfContent(content).content;
+        } else if ("video".equals(format)) {
+            try {
+                cleaned = KnowledgeTextCleaner.cleanVideoTranscriptJson(content, CLEAN_JSON);
+            } catch (IllegalArgumentException error) {
+                throw new ObjectiveException(400, "视频字幕时间轴无效，无法清洗");
+            }
+        } else {
+            cleaned = KnowledgeTextCleaner.cleanMarkdown(content);
+        }
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("content", cleaned);
+        result.put("changed", !content.equals(cleaned));
+        return result;
     }
     public Map<String,Object> list(int page, String keyword) {
         admin(); if (page < 1 || page > 100000 || keyword != null && length(keyword) > 200) throw new ObjectiveException(400, "分页或搜索条件无效");
@@ -293,29 +402,40 @@ public class KnowledgeManager {
         admin(); Map<String,Object> doc = document(id, false); Map<String,Object> result = new LinkedHashMap<>();
         result.put("id", id); for (String key : Arrays.asList("title", "visibility", "state", "revision")) result.put(key, doc.get(key));
         result.put("latestVersion", doc.get("latest_version")); result.put("publishedVersion", doc.get("published_version")); result.put("indexConfigured", index.configured());
-        result.put("versions", jdbc.queryForList("SELECT v.version,v.title,v.format,v.content_hash AS contentHash,v.state,v.chunks,v.created_at AS createdAt,v.indexed_at AS indexedAt,j.state AS jobState,j.attempts,j.next_run_at AS nextRunAt,j.last_error AS lastError FROM knowledge_version v LEFT JOIN knowledge_job j ON j.document_id=v.document_id AND j.version=v.version AND j.operation='INGEST' WHERE v.document_id=? ORDER BY v.version DESC LIMIT 100", id)); return result;
+        result.put("versions", jdbc.queryForList("SELECT v.version,v.title,v.format,v.content_hash AS contentHash,v.state,v.chunks,v.created_at AS createdAt,v.indexed_at AS indexedAt,COALESCE(ji.state,je.state) AS jobState,CASE WHEN ji.id IS NOT NULL THEN 'INGEST' WHEN je.id IS NOT NULL THEN 'EXTRACT' ELSE NULL END AS jobOperation,COALESCE(ji.attempts,je.attempts) AS attempts,COALESCE(ji.next_run_at,je.next_run_at) AS nextRunAt,COALESCE(ji.last_error,je.last_error) AS lastError FROM knowledge_version v LEFT JOIN knowledge_job ji ON ji.document_id=v.document_id AND ji.version=v.version AND ji.operation='INGEST' LEFT JOIN knowledge_job je ON je.document_id=v.document_id AND je.version=v.version AND je.operation='EXTRACT' WHERE v.document_id=? ORDER BY v.version DESC LIMIT 100", id)); return result;
     }
     public Map<String,Object> indexProgress(String id, int version) {
         admin();
         active(document(id, false));
         List<Map<String,Object>> rows = jdbc.queryForList(
-                "SELECT v.content_hash,j.state,j.updated_at FROM knowledge_job j "
+                "SELECT j.operation,v.content_hash,j.state,j.updated_at FROM knowledge_job j "
                 + "JOIN knowledge_version v ON v.document_id=j.document_id AND v.version=j.version "
                 + "WHERE j.document_id=? AND j.version=? AND j.operation='INGEST'", id, version);
+        if (rows.isEmpty()) {
+            rows = jdbc.queryForList(
+                    "SELECT j.operation,v.content_hash,j.state,j.updated_at FROM knowledge_job j "
+                    + "JOIN knowledge_version v ON v.document_id=j.document_id AND v.version=j.version "
+                    + "WHERE j.document_id=? AND j.version=? AND j.operation='EXTRACT'", id, version);
+        }
         if (rows.isEmpty()) throw new ObjectiveException(404, "入库任务不存在");
         Map<String,Object> job = rows.get(0);
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("state", job.get("state"));
-        if ("RUNNING".equals(job.get("state"))) {
-            KnowledgeDTO.VersionRef ref = new KnowledgeDTO.VersionRef();
-            ref.setDocumentId(id);
-            ref.setVersion(version);
-            ref.setContentHash((String) job.get("content_hash"));
+        result.put("operation", job.get("operation"));
+        if ("RUNNING".equals(job.get("state")) || "EXTRACT".equals(job.get("operation"))) {
             result.put("elapsedSeconds", Math.max(0, (now() - ((Timestamp) job.get("updated_at")).getTime()) / 1000));
-            try {
-                result.putAll(index.ingestProgress(ref));
-            } catch (ObjectiveException unavailable) {
-                result.put("stage", "WAITING");
+            if ("EXTRACT".equals(job.get("operation"))) {
+                result.put("stage", "EXTRACTING");
+            } else {
+                KnowledgeDTO.VersionRef ref = new KnowledgeDTO.VersionRef();
+                ref.setDocumentId(id);
+                ref.setVersion(version);
+                ref.setContentHash((String) job.get("content_hash"));
+                try {
+                    result.putAll(index.ingestProgress(ref));
+                } catch (ObjectiveException unavailable) {
+                    result.put("stage", "WAITING");
+                }
             }
         }
         admin();
@@ -335,10 +455,17 @@ public class KnowledgeManager {
     }
 
     private Map<String,Object> sourceMetadata(String id, int version) {
-        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.source_name AS name,s.source_hash AS hash,s.byte_length AS byteLength,s.pages,s.empty_pages AS emptyPages,s.extraction_mode AS extractionMode,l.layout_json AS layoutJson FROM knowledge_source s LEFT JOIN knowledge_pdf_layout l USING(document_id,version) WHERE s.document_id=? AND s.version=?", id, version);
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.source_name AS name,s.source_hash AS hash,s.byte_length AS byteLength,s.pages,s.empty_pages AS emptyPages,s.extraction_mode AS extractionMode,v.state AS versionState,l.layout_json AS layoutJson FROM knowledge_source s JOIN knowledge_version v USING(document_id,version) LEFT JOIN knowledge_pdf_layout l USING(document_id,version) WHERE s.document_id=? AND s.version=?", id, version);
         if (rows.isEmpty()) throw new ObjectiveException(503, "PDF 原件信息不可用，请联系管理员");
         Map<String,Object> result = rows.get(0);
+        Object versionState = result.remove("versionState");
         int pages = ((Number) result.get("pages")).intValue();
+        if ("EXTRACTING".equals(versionState) || "FAILED".equals(versionState) && pages == 0) {
+            result.put("emptyPages", Collections.emptyList());
+            result.put("extracting", "EXTRACTING".equals(versionState));
+            result.remove("layoutJson");
+            return result;
+        }
         result.put("emptyPages", KnowledgePdfManager.emptyPages((String) result.get("emptyPages"), pages));
         com.fasterxml.jackson.databind.JsonNode layout = PdfLayout.read((String) result.remove("layoutJson"), pages);
         if (layout != null) result.put("layout", layout);

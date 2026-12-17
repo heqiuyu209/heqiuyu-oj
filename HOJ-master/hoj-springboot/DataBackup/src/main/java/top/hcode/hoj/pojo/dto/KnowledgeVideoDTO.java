@@ -4,7 +4,6 @@ import lombok.Getter;
 import lombok.Setter;
 import java.util.List;
 
-/** Internal source identifiers are created by HOJ; no browser file paths. */
 public final class KnowledgeVideoDTO {
     private KnowledgeVideoDTO() {}
     @Getter @Setter public static class Save extends KnowledgeDTO.Upload {
@@ -14,6 +13,15 @@ public final class KnowledgeVideoDTO {
     @Getter @Setter public static class Change {
         private Long expectedRevision;
         private boolean restart;
+    }
+    @Getter @Setter public static class UrlImport {
+        private String url;
+        private String title;
+        private String visibility;
+        private String language = "auto";
+        private String requestId;
+        private String targetDocumentId;
+        private Long expectedRevision;
     }
     @Getter @Setter public static class Asset {
         private String assetId;
