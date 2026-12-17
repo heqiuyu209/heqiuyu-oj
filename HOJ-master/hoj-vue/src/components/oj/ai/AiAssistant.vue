@@ -40,7 +40,7 @@
           </div>
           <p class="ai-settings-intro">
             配置个人 OpenAI 兼容服务（可选，保存后优先于团队公共模型）。
-            <router-link v-if="isAdminRole" to="/admin/knowledge" class="ai-admin-pool-link" @click.native="close">管理员配置公共模型池</router-link>
+            <router-link v-if="isAdminRole" to="/admin/ai-model" class="ai-admin-pool-link" @click.native="close">管理员配置公共模型池</router-link>
           </p>
           <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
           <label for="ai-base-url">API 基础地址</label>

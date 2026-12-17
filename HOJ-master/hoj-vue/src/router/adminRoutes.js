@@ -82,6 +82,12 @@ const adminRoutes= [
           meta: { requireSuperAdmin: true,title:'System Switch'},
         },
         {
+          path: 'ai-model',
+          name: 'admin-ai-model',
+          component: () => import('@/views/admin/general/AiModelConfig'),
+          meta: { requireSuperAdmin: true, title: 'AI Model Pool' },
+        },
+        {
           path: 'problems',
           name: 'admin-problem-list',
           component: () => import('@/views/admin/problem/QuestionBank'),

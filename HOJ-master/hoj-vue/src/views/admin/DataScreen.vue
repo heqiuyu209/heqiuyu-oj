@@ -2,56 +2,56 @@
   <section class="admin-data-screen" v-loading="loading">
     <header class="screen-header">
       <div class="header-copy">
-        <h1>{{ $t('m.Data_Screen') || '数据大屏' }}</h1>
-        <p>实时统计站内练习提交趋势、题目通过情况与算法方向活跃排行。</p>
+        <h1>{{ $t('m.Data_Screen') }}</h1>
+        <p>{{ $t('m.DS_Subtitle') }}</p>
       </div>
       <div class="header-actions">
         <span class="refresh-chip" v-if="viewMode === 'single'">
           <i class="el-icon-refresh dot" aria-hidden="true" />
-          {{ countdown }}s 后自动刷新
+          {{ $t('m.DS_Auto_Refresh', { s: countdown }) }}
         </span>
         <span v-if="now" class="clock">{{ now }}</span>
-        <el-button size="mini" plain icon="el-icon-refresh" :loading="refreshing" @click="refreshActiveView">立即刷新</el-button>
+        <el-button size="mini" plain icon="el-icon-refresh" :loading="refreshing" @click="refreshActiveView">{{ $t('m.DS_Refresh_Now') }}</el-button>
       </div>
     </header>
 
     <div class="filter-bar">
       <div class="filter-group">
-        <span class="filter-label">视角</span>
+        <span class="filter-label">{{ $t('m.DS_Mode_Label') }}</span>
         <el-radio-group v-model="viewMode" size="mini" @change="onModeChange">
-          <el-radio-button label="single">单视图</el-radio-button>
-          <el-radio-button label="compare">多级对比</el-radio-button>
+          <el-radio-button label="single">{{ $t('m.DS_Mode_Single') }}</el-radio-button>
+          <el-radio-button label="compare">{{ $t('m.DS_Mode_Compare') }}</el-radio-button>
         </el-radio-group>
       </div>
       <div class="filter-group">
-        <span class="filter-label">时间范围</span>
+        <span class="filter-label">{{ $t('m.DS_Range_Label') }}</span>
         <el-radio-group v-model="days" size="mini" @change="onFilterChange">
-          <el-radio-button :label="7">近 7 天</el-radio-button>
-          <el-radio-button :label="30">近 30 天</el-radio-button>
-          <el-radio-button :label="90">近 90 天</el-radio-button>
+          <el-radio-button :label="7">{{ $t('m.DS_Days_7') }}</el-radio-button>
+          <el-radio-button :label="30">{{ $t('m.DS_Days_30') }}</el-radio-button>
+          <el-radio-button :label="90">{{ $t('m.DS_Days_90') }}</el-radio-button>
         </el-radio-group>
       </div>
       <div class="filter-group" v-if="viewMode === 'single'">
-        <span class="filter-label">年级</span>
-        <el-select v-model="selectedGrade" size="mini" clearable placeholder="全部年级" class="grade-select" @change="fetchData">
-          <el-option v-for="g in availableGrades" :key="g" :label="g + '级'" :value="g" />
+        <span class="filter-label">{{ $t('m.DS_Grade_Label') }}</span>
+        <el-select v-model="selectedGrade" size="mini" clearable :placeholder="$t('m.DS_All_Grades')" class="grade-select" @change="fetchData">
+          <el-option v-for="g in availableGrades" :key="g" :label="$t('m.DS_Grade_Suffix', { g })" :value="g" />
         </el-select>
       </div>
       <div class="filter-group" v-else>
-        <span class="filter-label">对比年级</span>
+        <span class="filter-label">{{ $t('m.DS_Compare_Grades_Label') }}</span>
         <el-select
           v-model="compareGrades"
           size="mini"
           multiple
           :multiple-limit="4"
           collapse-tags
-          placeholder="选 1-4 个年级"
+          :placeholder="$t('m.DS_Compare_Grades_PH')"
           class="grade-multi-select"
         >
-          <el-option v-for="g in availableGrades" :key="'m-' + g" :label="g + '级'" :value="g" />
+          <el-option v-for="g in availableGrades" :key="'m-' + g" :label="$t('m.DS_Grade_Suffix', { g })" :value="g" />
         </el-select>
-        <el-checkbox v-model="includeSiteAvg">叠加全站均值</el-checkbox>
-        <el-button size="mini" type="primary" :loading="compareLoading" :disabled="!canCompare" @click="fetchCompare">开始对比</el-button>
+        <el-checkbox v-model="includeSiteAvg">{{ $t('m.DS_Include_Site_Avg') }}</el-checkbox>
+        <el-button size="mini" type="primary" :loading="compareLoading" :disabled="!canCompare" @click="fetchCompare">{{ $t('m.DS_Start_Compare') }}</el-button>
       </div>
     </div>
 
@@ -59,35 +59,35 @@
       <el-alert v-if="compareError" :title="compareError" type="warning" :closable="false" show-icon />
       <div v-else-if="!availableGrades.length" class="chart-empty panel">
         <i class="el-icon-data-analysis" aria-hidden="true" />
-        <p>还没有带入学年级的账号数据</p>
-        <span>可在「用户管理」或个人资料中维护入学年级（10 位学号会自动识别）</span>
+        <p>{{ $t('m.DS_No_Grade_Data') }}</p>
+        <span>{{ $t('m.DS_No_Grade_Hint') }}</span>
       </div>
       <template v-else-if="compareCohorts.length">
         <div class="compare-kpi-grid" :style="{ gridTemplateColumns: 'repeat(' + Math.min(compareCohorts.length, 3) + ', minmax(0, 1fr))' }">
           <el-card shadow="never" class="panel" v-for="(cohort, idx) in compareCohorts" :key="cohort.label">
             <h3 class="panel-title">
               <span class="cohort-dot" :style="{ background: cohortColor(idx, cohort.isSiteAvg) }" />
-              {{ cohort.label }} · 近 {{ compareResult.days }} 天
-              <span class="title-badge">{{ fmt(cohort.totalUsers) }} 人</span>
+              {{ cohort.label }} · {{ $t('m.DS_Cohort_Days', { d: compareResult.days }) }}
+              <span class="title-badge">{{ $t('m.DS_Users_Unit', { n: fmt(cohort.totalUsers) }) }}</span>
             </h3>
             <div class="compare-metrics">
-              <div class="compare-metric"><span>活跃率</span><strong class="tone-primary">{{ cohort.activeRate }}%</strong></div>
-              <div class="compare-metric"><span>人均 AC</span><strong class="tone-success">{{ cohort.avgAcPerUser }}</strong></div>
-              <div class="compare-metric"><span>中位数 / P75</span><strong>{{ cohort.medianAc }} / {{ cohort.p75Ac }}</strong></div>
-              <div class="compare-metric"><span>活跃人均 AC</span><strong class="tone-success">{{ cohort.avgAcPerActive }}</strong></div>
-              <div class="compare-metric"><span>活跃人数</span><strong>{{ fmt(cohort.activeUsers) }}</strong></div>
-              <div class="compare-metric"><span>通过率</span><strong>{{ cohort.acRate }}%</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Active_Rate') }}</span><strong class="tone-primary">{{ cohort.activeRate }}%</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Avg_Ac') }}</span><strong class="tone-success">{{ cohort.avgAcPerUser }}</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Median_P75') }}</span><strong>{{ cohort.medianAc }} / {{ cohort.p75Ac }}</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Active_Avg_Ac') }}</span><strong class="tone-success">{{ cohort.avgAcPerActive }}</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Active_Users') }}</span><strong>{{ fmt(cohort.activeUsers) }}</strong></div>
+              <div class="compare-metric"><span>{{ $t('m.DS_Ac_Rate') }}</span><strong>{{ cohort.acRate }}%</strong></div>
             </div>
           </el-card>
         </div>
 
         <el-card shadow="never" class="panel">
           <div class="panel-title-row">
-            <h3 class="panel-title"><span class="title-accent" />趋势对比</h3>
+            <h3 class="panel-title"><span class="title-accent" />{{ $t('m.DS_Trend_Compare') }}</h3>
             <el-radio-group v-model="compareMetric" size="mini">
-              <el-radio-button label="avgAc">每日人均 AC</el-radio-button>
-              <el-radio-button label="activeRate">每日活跃率 (%)</el-radio-button>
-              <el-radio-button label="cumAvgAc">累计人均 AC</el-radio-button>
+              <el-radio-button label="avgAc">{{ $t('m.DS_Metric_Avg_Ac') }}</el-radio-button>
+              <el-radio-button label="activeRate">{{ $t('m.DS_Metric_Active_Rate') }}</el-radio-button>
+              <el-radio-button label="cumAvgAc">{{ $t('m.DS_Metric_Cum_Ac') }}</el-radio-button>
             </el-radio-group>
           </div>
           <ECharts :options="compareTrendOptions" :autoresize="true" class="chart" />
@@ -95,28 +95,28 @@
 
         <div class="screen-grid">
           <el-card shadow="never" class="panel">
-            <h3 class="panel-title"><span class="title-accent" />刷题量分层分布（看透平均数陷阱）</h3>
+            <h3 class="panel-title"><span class="title-accent" />{{ $t('m.DS_Tier_Dist') }}</h3>
             <ECharts :options="compareTierOptions" :autoresize="true" class="chart chart-problem" />
           </el-card>
           <el-card shadow="never" class="panel">
-            <h3 class="panel-title"><span class="title-accent" />算法方向人均能力雷达图</h3>
+            <h3 class="panel-title"><span class="title-accent" />{{ $t('m.DS_Direction_Radar') }}</h3>
             <ECharts :options="compareRadarOptions" :autoresize="true" class="chart chart-problem" />
           </el-card>
         </div>
 
         <div class="screen-grid" v-if="gradeCohorts.length">
           <el-card shadow="never" class="panel">
-            <h3 class="panel-title"><span class="title-accent" />近 7 天黑马榜 Top 5</h3>
+            <h3 class="panel-title"><span class="title-accent" />{{ $t('m.DS_Rising_Stars') }}</h3>
             <div class="insight-groups">
               <div v-for="cohort in gradeCohorts" :key="'star-' + cohort.grade" class="insight-block">
                 <div class="insight-grade">{{ cohort.label }}</div>
-                <p v-if="!cohort.risingStars || !cohort.risingStars.length" class="insight-empty">近 7 天暂无新增 AC</p>
+                <p v-if="!cohort.risingStars || !cohort.risingStars.length" class="insight-empty">{{ $t('m.DS_No_Rising') }}</p>
                 <div v-else v-for="u in cohort.risingStars" :key="u.uid" class="insight-row">
                   <a class="insight-user" @click="goUserHome(u.uid)">{{ u.nickname || u.username }}</a>
-                  <span class="insight-stat tone-success">+{{ u.recent7dAc }} 题</span>
-                  <span class="insight-sub">总 {{ u.totalAc }}</span>
+                  <span class="insight-stat tone-success">+{{ $t('m.DS_Solved_Unit', { n: u.recent7dAc }) }}</span>
+                  <span class="insight-sub">{{ $t('m.DS_Total_Short', { n: u.totalAc }) }}</span>
                   <el-button size="mini" type="text" :disabled="followedSet[u.uid]" @click="quickFollow(u.uid)">
-                    {{ followedSet[u.uid] ? '已关注' : '+ 关注' }}
+                    {{ followedSet[u.uid] ? $t('m.DS_Followed') : $t('m.DS_Follow_Btn') }}
                   </el-button>
                 </div>
               </div>
@@ -124,17 +124,17 @@
           </el-card>
 
           <el-card shadow="never" class="panel">
-            <h3 class="panel-title"><span class="title-accent" />14 天掉队预警（历史 AC ≥ 10）</h3>
+            <h3 class="panel-title"><span class="title-accent" />{{ $t('m.DS_At_Risk') }}</h3>
             <div class="insight-groups">
               <div v-for="cohort in gradeCohorts" :key="'risk-' + cohort.grade" class="insight-block">
                 <div class="insight-grade">{{ cohort.label }}</div>
-                <p v-if="!cohort.atRiskUsers || !cohort.atRiskUsers.length" class="insight-empty">暂无掉队预警队员</p>
+                <p v-if="!cohort.atRiskUsers || !cohort.atRiskUsers.length" class="insight-empty">{{ $t('m.DS_No_At_Risk') }}</p>
                 <div v-else v-for="u in cohort.atRiskUsers" :key="u.uid" class="insight-row">
                   <a class="insight-user" @click="goUserHome(u.uid)">{{ u.nickname || u.username }}</a>
-                  <span class="insight-stat tone-warn">{{ u.inactiveDays }} 天未交</span>
-                  <span class="insight-sub">历史 {{ u.totalAc }} 题</span>
+                  <span class="insight-stat tone-warn">{{ $t('m.DS_Inactive_Days', { d: u.inactiveDays }) }}</span>
+                  <span class="insight-sub">{{ $t('m.DS_Hist_Solved', { n: u.totalAc }) }}</span>
                   <el-button size="mini" type="text" :disabled="followedSet[u.uid]" @click="quickFollow(u.uid)">
-                    {{ followedSet[u.uid] ? '已关注' : '+ 关注' }}
+                    {{ followedSet[u.uid] ? $t('m.DS_Followed') : $t('m.DS_Follow_Btn') }}
                   </el-button>
                 </div>
               </div>
@@ -156,13 +156,13 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          近 24 小时提交趋势
-          <span class="title-badge" v-if="hourlyEmpty">今日暂无提交</span>
+          {{ $t('m.DS_Hourly_Title') }}
+          <span class="title-badge" v-if="hourlyEmpty">{{ $t('m.DS_Hourly_Empty_Badge') }}</span>
         </h3>
         <div v-if="hourlyEmpty" class="chart-empty">
           <i class="el-icon-time" aria-hidden="true" />
-          <p>今天还没有提交记录</p>
-          <span>右侧 7 天趋势展示了近期整体活跃度</span>
+          <p>{{ $t('m.DS_Hourly_Empty') }}</p>
+          <span>{{ $t('m.DS_Hourly_Empty_Hint') }}</span>
         </div>
         <ECharts v-else :options="hourlyOptions" :autoresize="true" class="chart" />
       </el-card>
@@ -170,7 +170,7 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          近 {{ days }} 天提交 / AC 趋势
+          {{ $t('m.DS_Daily_Title', { d: days }) }}
         </h3>
         <ECharts :options="dailyOptions" :autoresize="true" class="chart" />
       </el-card>
@@ -178,11 +178,11 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          题目通过情况 · Top {{ problemRank.length }}
+          {{ $t('m.DS_Problem_Rank', { n: problemRank.length }) }}
         </h3>
         <div v-if="!problemRank.length" class="chart-empty">
           <i class="el-icon-document" aria-hidden="true" />
-          <p>暂无公开题提交记录</p>
+          <p>{{ $t('m.DS_No_Problem_Submit') }}</p>
         </div>
         <ECharts v-else :options="problemOptions" :autoresize="true" class="chart chart-problem" />
       </el-card>
@@ -190,11 +190,11 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          算法方向王者榜
+          {{ $t('m.DS_Champion_Rank') }}
         </h3>
         <div v-if="!groupRanks.length" class="chart-empty">
           <i class="el-icon-trophy" aria-hidden="true" />
-          <p>暂无已上榜方向</p>
+          <p>{{ $t('m.DS_No_Groups') }}</p>
         </div>
         <template v-else>
           <div class="group-tabs scroll-thin">
@@ -213,7 +213,7 @@
             <div class="champion" v-for="user in currentGroup.top" :key="user.uid" :class="'champion-' + user.rank">
               <span class="champion-medal">{{ user.rank }}</span>
               <a class="champion-name link" @click="goUserHome(user.uid)">{{ user.nickname || user.username }}</a>
-              <span class="champion-solved">{{ user.solved }} 题</span>
+              <span class="champion-solved">{{ $t('m.DS_Solved_Unit', { n: user.solved }) }}</span>
               <span class="champion-title" v-if="user.title">{{ user.title }}</span>
             </div>
           </div>
@@ -223,7 +223,7 @@
               <img class="avatar" :src="m.avatar" onerror="this.style.display='none'" alt="">
               <span class="member-name">{{ m.nickname || m.username }}</span>
               <span class="member-username">{{ m.username }}</span>
-              <span class="member-solved">{{ m.solved }} 题</span>
+              <span class="member-solved">{{ $t('m.DS_Solved_Unit', { n: m.solved }) }}</span>
             </div>
           </div>
         </template>
@@ -232,16 +232,16 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          成员做题排行 · AC Top {{ userRank.length }}
+          {{ $t('m.DS_Member_Rank', { n: userRank.length }) }}
         </h3>
         <div v-if="!userRank.length" class="chart-empty">
           <i class="el-icon-user" aria-hidden="true" />
-          <p>暂无成员提交记录</p>
+          <p>{{ $t('m.DS_No_Member_Submit') }}</p>
         </div>
         <div v-else class="scroll-wrap scroll-thin">
           <table class="rank-table">
             <thead>
-              <tr><th>#</th><th>成员</th><th>AC</th><th>提交</th><th>通过率</th></tr>
+              <tr><th>#</th><th>{{ $t('m.DS_Col_Member') }}</th><th>AC</th><th>{{ $t('m.DS_Col_Submit') }}</th><th>{{ $t('m.DS_Ac_Rate') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="(item, idx) in userRank" :key="item.uid" class="clickable" @click="goUserHome(item.uid)">
@@ -265,11 +265,11 @@
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
-          最新提交
+          {{ $t('m.DS_Recent_Submissions') }}
         </h3>
         <div v-if="!recentSubmissions.length" class="chart-empty">
           <i class="el-icon-tickets" aria-hidden="true" />
-          <p>暂无最新提交</p>
+          <p>{{ $t('m.DS_No_Recent') }}</p>
         </div>
         <div v-else class="scroll-wrap scroll-thin feed-wrap">
           <div class="scroll-inner" :class="{ scrolling: recentSubmissions.length > 8 }">
@@ -338,12 +338,12 @@ export default {
     statCards() {
       const o = this.overview || {}
       return [
-        { label: '总提交数', value: this.fmt(o.totalSubmit), tone: 'primary' },
-        { label: '总 AC 数', value: this.fmt(o.totalAc), tone: 'success' },
-        { label: '总通过率', value: (o.acRate || 0) + '%', tone: 'primary' },
-        { label: '今日提交', value: this.fmt(o.todaySubmit), tone: 'primary' },
-        { label: '今日 AC', value: this.fmt(o.todayAc), tone: 'success' },
-        { label: '活跃成员', value: this.fmt(o.activeUser), tone: 'primary' }
+        { label: this.$t('m.DS_Card_Total_Submit'), value: this.fmt(o.totalSubmit), tone: 'primary' },
+        { label: this.$t('m.DS_Card_Total_Ac'), value: this.fmt(o.totalAc), tone: 'success' },
+        { label: this.$t('m.DS_Card_Ac_Rate'), value: (o.acRate || 0) + '%', tone: 'primary' },
+        { label: this.$t('m.DS_Card_Today_Submit'), value: this.fmt(o.todaySubmit), tone: 'primary' },
+        { label: this.$t('m.DS_Card_Today_Ac'), value: this.fmt(o.todayAc), tone: 'success' },
+        { label: this.$t('m.DS_Card_Active_Users'), value: this.fmt(o.activeUser), tone: 'primary' }
       ]
     },
     hourlyEmpty() {
@@ -375,10 +375,11 @@ export default {
       const c = this.colors
       const ink = this.chartInk
       const line = this.chartLine
+      const submitLabel = this.$t('m.DS_Series_Submit')
       return {
         tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
         grid: { left: 36, right: 12, top: 34, bottom: 22 },
-        legend: { data: ['提交', 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
+        legend: { data: [submitLabel, 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
         xAxis: {
           type: 'category',
           data: list.map(i => i.hour + ':00'),
@@ -390,7 +391,7 @@ export default {
         yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10 } },
         series: [
           {
-            name: '提交',
+            name: submitLabel,
             type: 'line',
             smooth: true,
             symbol: 'circle',
@@ -431,10 +432,11 @@ export default {
       const c = this.colors
       const ink = this.chartInk
       const line = this.chartLine
+      const submitLabel = this.$t('m.DS_Series_Submit')
       return {
         tooltip: { trigger: 'axis', backgroundColor: 'rgba(16, 32, 44, 0.92)', borderWidth: 0, textStyle: { color: '#deedf4', fontSize: 12 } },
         grid: { left: 36, right: 12, top: 34, bottom: 22 },
-        legend: { data: ['提交', 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
+        legend: { data: [submitLabel, 'AC'], textStyle: { color: ink, fontSize: 11 }, top: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect' },
         xAxis: {
           type: 'category',
           data: list.map(i => i.date),
@@ -445,7 +447,7 @@ export default {
         yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: ink, fontSize: 10 } },
         series: [
           {
-            name: '提交',
+            name: submitLabel,
             type: 'bar',
             barMaxWidth: 14,
             itemStyle: { borderRadius: [5, 5, 0, 0], color: c.primary },
@@ -478,7 +480,7 @@ export default {
         },
         series: [
           {
-            name: 'AC 数',
+            name: this.$t('m.DS_Series_Ac_Count'),
             type: 'bar',
             stack: 'total',
             barMaxWidth: 10,
@@ -486,7 +488,7 @@ export default {
             itemStyle: { borderRadius: [0, 4, 4, 0], color: c.primary }
           },
           {
-            name: '未通过',
+            name: this.$t('m.DS_Series_Unaccepted'),
             type: 'bar',
             stack: 'total',
             barMaxWidth: 10,
@@ -630,7 +632,7 @@ export default {
     quickFollow(uid) {
       api.followUser(uid).then(() => {
         this.$set(this.followedSet, uid, true)
-        if (this.$message) this.$message.success('已关注该队员')
+        if (this.$message) this.$message.success(this.$t('m.DS_Follow_Success'))
       }).catch(() => {})
     },
     refreshActiveView() {

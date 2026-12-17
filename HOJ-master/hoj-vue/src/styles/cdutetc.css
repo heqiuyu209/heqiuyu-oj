@@ -71,8 +71,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #app .el-tabs--border-card { background: var(--surface); border-color: var(--line); box-shadow: none; }
 #app .el-tabs--border-card > .el-tabs__header, #app .el-tabs--card > .el-tabs__header { background: var(--soft); border-color: var(--line); }
 #app .el-tabs__item { color: var(--muted); }
-#app .el-tabs__item.is-active { color: var(--accent); background: var(--surface); border-color: var(--line); }
-#app .el-tabs__nav-wrap::after { background: var(--line); }
+#app .el-tabs__item:hover, #app .el-tabs__item.is-active { color: var(--accent); }
+#app .el-tabs--border-card .el-tabs__item.is-active, #app .el-tabs--card .el-tabs__item.is-active { background: var(--surface); border-color: var(--line); }
+#app .el-tabs__active-bar { background-color: var(--accent); height: 2.5px; border-radius: 2px; }
+#app .el-tabs__nav-wrap::after { background: var(--line); height: 1px; }
 #app .el-collapse, #app .el-collapse-item__header, #app .el-collapse-item__wrap { background: var(--surface); border-color: var(--line); }
 #app .el-collapse-item__header, #app .el-collapse-item__content { color: var(--text); }
 #app .el-pagination button, #app .el-pager li, #app .el-pagination__total, #app .el-pagination__jump { background: var(--surface); color: var(--text); }

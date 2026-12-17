@@ -43,6 +43,9 @@
           <el-menu-item index="/admin/switch">{{
             $t('m.System_Switch')
           }}</el-menu-item>
+          <el-menu-item index="/admin/ai-model">{{
+            $t('m.AI_Model_Pool')
+          }}</el-menu-item>
         </el-submenu>
         <!-- <el-submenu index="problem" v-if="hasProblemPermission"> -->
         <el-submenu index="problem">
@@ -50,8 +53,12 @@
             ><i class="fa fa-bars fa-size" aria-hidden="true"></i
             >{{ $t('m.Problem_Admin') }}</template
           >
-          <el-menu-item index="/admin/problems">题库</el-menu-item>
-          <el-menu-item index="/admin/papers">题集与试卷</el-menu-item>
+          <el-menu-item index="/admin/problems">{{
+            $t('m.Problem_List')
+          }}</el-menu-item>
+          <el-menu-item index="/admin/papers">{{
+            $t('m.Paper_Admin')
+          }}</el-menu-item>
           <el-menu-item index="/admin/questions/create">{{
             $t('m.Create_Problem')
           }}</el-menu-item>
@@ -70,7 +77,7 @@
         </el-submenu>
 
         <el-menu-item v-if="canMaintainKnowledge" index="/admin/knowledge"><i class="el-icon-reading"></i>{{ $t('m.Knowledge_Admin') }}</el-menu-item>
-        <el-menu-item v-if="canMaintainKnowledge" index="/admin/knowledge/learning-path"><i class="el-icon-guide"></i>学习路线管理</el-menu-item>
+        <el-menu-item v-if="canMaintainKnowledge" index="/admin/knowledge/learning-path"><i class="el-icon-guide"></i>{{ $t('m.Learning_Path_Admin') }}</el-menu-item>
         <el-submenu index="training">
           <template slot="title"
             ><i
@@ -301,6 +308,18 @@
                 $t('m.System_Switch')
               }}</mu-list-item-title>
             </mu-list-item>
+            <mu-list-item
+              button
+              :ripple="false"
+              slot="nested"
+              to="/admin/ai-model"
+              @click="opendrawer = !opendrawer"
+              active-class="mobile-menu-active"
+            >
+              <mu-list-item-title>{{
+                $t('m.AI_Model_Pool')
+              }}</mu-list-item-title>
+            </mu-list-item>
           </mu-list-item>
 
           <mu-list-item
@@ -334,7 +353,7 @@
               }}</mu-list-item-title>
             </mu-list-item>
             <mu-list-item button :ripple="false" slot="nested" to="/admin/papers" @click="opendrawer = !opendrawer" active-class="mobile-menu-active">
-              <mu-list-item-title>题集与试卷</mu-list-item-title>
+              <mu-list-item-title>{{ $t('m.Paper_Admin') }}</mu-list-item-title>
             </mu-list-item>
             <mu-list-item
               button
@@ -388,6 +407,7 @@
           </mu-list-item>
 
           <mu-list-item v-if="canMaintainKnowledge" button to="/admin/knowledge" @click="opendrawer = !opendrawer" active-class="mobile-menu-active"><mu-list-item-action><mu-icon value=":el-icon-reading" size="24"></mu-icon></mu-list-item-action><mu-list-item-title>{{ $t('m.Knowledge_Admin') }}</mu-list-item-title></mu-list-item>
+          <mu-list-item v-if="canMaintainKnowledge" button to="/admin/knowledge/learning-path" @click="opendrawer = !opendrawer" active-class="mobile-menu-active"><mu-list-item-action><mu-icon value=":el-icon-guide" size="24"></mu-icon></mu-list-item-action><mu-list-item-title>{{ $t('m.Learning_Path_Admin') }}</mu-list-item-title></mu-list-item>
           <mu-list-item
             button
             :ripple="false"

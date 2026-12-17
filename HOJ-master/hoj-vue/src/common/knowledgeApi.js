@@ -9,25 +9,31 @@ export default {
   knowledgeSearch: data => axios.post('/api/knowledge/search', data, { timeout: 35000 }),
   knowledgeAnswer: (data, config) => axios.post('/api/knowledge/answer', data, { timeout: 100000, ...config }),
   knowledgeAdminList: params => axios.get(admin, { params }),
+  knowledgeReviewQueue: () => axios.get(admin + '/review-queue'),
   knowledgeAdminDetail: id => axios.get(admin + '/documents/' + encodeURIComponent(id)),
   knowledgeAdminVersion: (id, version) => axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version),
+  knowledgeCleanText: data => axios.post(admin + '/clean-text', data),
+  knowledgeApproveIndex: (id, version, data) => axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/approve-index', data),
   knowledgeLectureExcerpt: (id, version, section, topic) =>
     axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-excerpt', { params: { section, topic } }),
   knowledgeIndexProgress: (id, version) =>
     axios.get(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/index-progress', { timeout: 6000 }),
   knowledgeReextractPdf: (id, version, data) =>
-    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/reextract', data, { timeout: 160000 }),
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/reextract', data, { timeout: 30000 }),
   knowledgeLectureDraft: (id, version, data) =>
     axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 90000 }),
   knowledgeUpload: (id, data) => axios.post(admin + '/documents' + (id ? '/' + encodeURIComponent(id) + '/versions' : ''), data),
   knowledgeUploadPdf: (id, file, metadata, onUploadProgress) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
-    onUploadProgress, params: metadata, headers: { 'Content-Type': 'application/pdf' }, timeout: metadata.ocr ? 1920000 : 210000,
+    onUploadProgress, params: { async: true, ...metadata }, headers: { 'Content-Type': 'application/pdf' }, timeout: 300000,
   }),
   knowledgeVideoLink: url => axios.post(admin + '/bilibili-subtitles', { url }, { timeout: 45000 }),
   knowledgeVideoImports: () => axios.get(admin + '/video-imports'),
   knowledgeVideoImport: id => axios.get(admin + '/video-imports/' + encodeURIComponent(id)),
   knowledgeUploadVideo: (file, metadata, options = {}) => axios.post(admin + '/video-imports', file, {
     ...options, params: metadata, headers: { 'Content-Type': /\.webm$/i.test(file.name) ? 'video/webm' : 'video/mp4' }, timeout: 600000,
+  }),
+  knowledgeImportVideoUrl: (payload, options = {}) => axios.post(admin + '/video-imports/url', payload, {
+    ...options, timeout: 30000,
   }),
   knowledgeVideoCommand: (id, action, data) => axios.post(admin + '/video-imports/' + encodeURIComponent(id) + '/' + action, data),
   knowledgeVideoAccess: (resource, current = () => true) => {

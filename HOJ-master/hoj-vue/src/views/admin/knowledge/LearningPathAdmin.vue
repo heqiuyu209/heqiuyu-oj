@@ -3,12 +3,12 @@
     <el-card>
       <div slot="header" class="lp-header">
         <div>
-          <span class="panel-title">知识库学习路线管理</span>
-          <span v-if="updatedBy" class="lp-meta">上次修改：{{ updatedBy }} · {{ gmtModified | localtime }}</span>
+          <span class="panel-title">{{ $t('m.LP_Title') }}</span>
+          <span v-if="updatedBy" class="lp-meta">{{ $t('m.LP_Last_Modified', { user: updatedBy, time: $options.filters.localtime(gmtModified) }) }}</span>
         </div>
         <div class="lp-actions">
-          <el-button size="small" @click="load">重新加载</el-button>
-          <el-button type="primary" size="small" :loading="saving" @click="save">保存并发布</el-button>
+          <el-button size="small" @click="load">{{ $t('m.LP_Reload') }}</el-button>
+          <el-button type="primary" size="small" :loading="saving" @click="save">{{ $t('m.LP_Save_Publish') }}</el-button>
         </div>
       </div>
 
@@ -16,28 +16,28 @@
         type="info"
         :closable="false"
         style="margin-bottom: 14px;"
-        title="保留已有小节 ID 可兼容学生已记录的学习进度；每个小节最多关联 3 道公开题号，讲义支持 Markdown。"
+        :title="$t('m.LP_Alert_Tip')"
       />
 
       <el-row :gutter="18">
         <el-col :md="9" :xs="24">
           <div class="lp-tree-head">
-            <strong>阶段与小节</strong>
-            <el-button type="primary" size="mini" plain icon="el-icon-plus" @click="addStage">新增阶段</el-button>
+            <strong>{{ $t('m.LP_Stages_Title') }}</strong>
+            <el-button type="primary" size="mini" plain icon="el-icon-plus" @click="addStage">{{ $t('m.LP_Add_Stage') }}</el-button>
           </div>
           <div v-for="(stage, si) in stages" :key="si" class="lp-stage-box">
             <div class="lp-stage-bar">
-              <span class="lp-stage-name">{{ stage.title || '未命名阶段' }} <small>({{ stage.id }})</small></span>
+              <span class="lp-stage-name">{{ stage.title || $t('m.LP_Unnamed_Stage') }} <small>({{ stage.id }})</small></span>
               <div class="lp-stage-ops">
                 <el-button type="text" size="mini" icon="el-icon-top" :disabled="si === 0" @click="moveStage(si, -1)" />
                 <el-button type="text" size="mini" icon="el-icon-bottom" :disabled="si === stages.length - 1" @click="moveStage(si, 1)" />
-                <el-button type="text" size="mini" icon="el-icon-plus" @click="addLesson(si)">小节</el-button>
+                <el-button type="text" size="mini" icon="el-icon-plus" @click="addLesson(si)">{{ $t('m.LP_Add_Lesson') }}</el-button>
                 <el-button type="text" size="mini" icon="el-icon-delete" style="color:#d9534f;" @click="removeStage(si)" />
               </div>
             </div>
             <div class="lp-stage-inputs">
-              <el-input v-model="stage.id" size="mini" placeholder="阶段 ID (如 cpp)" style="width: 42%;" />
-              <el-input v-model="stage.title" size="mini" placeholder="阶段标题" style="width: 56%;" />
+              <el-input v-model="stage.id" size="mini" :placeholder="$t('m.LP_Stage_Id_PH')" style="width: 42%;" />
+              <el-input v-model="stage.title" size="mini" :placeholder="$t('m.LP_Stage_Title_PH')" style="width: 56%;" />
             </div>
             <div
               v-for="(lesson, li) in stage.lessons"
@@ -46,7 +46,7 @@
               :class="{ active: selectedStage === si && selectedLesson === li }"
               @click="selectLesson(si, li)"
             >
-              <span>{{ li + 1 }}. {{ lesson.title || '未命名小节' }}</span>
+              <span>{{ li + 1 }}. {{ lesson.title || $t('m.LP_Unnamed_Lesson') }}</span>
               <span class="lp-lesson-ops" @click.stop>
                 <el-button type="text" size="mini" icon="el-icon-top" :disabled="li === 0" @click="moveLesson(si, li, -1)" />
                 <el-button type="text" size="mini" icon="el-icon-bottom" :disabled="li === stage.lessons.length - 1" @click="moveLesson(si, li, 1)" />
@@ -61,42 +61,42 @@
             <el-form label-position="top" size="small">
               <el-row :gutter="12">
                 <el-col :md="10" :xs="24">
-                  <el-form-item label="小节 ID（小写字母/数字/连字符）" required>
-                    <el-input v-model="currentLesson.id" placeholder="如 cpp-stl-vector" />
+                  <el-form-item :label="$t('m.LP_Lesson_Id_Label')" required>
+                    <el-input v-model="currentLesson.id" :placeholder="$t('m.LP_Lesson_Id_PH')" />
                   </el-form-item>
                 </el-col>
                 <el-col :md="14" :xs="24">
-                  <el-form-item label="小节标题" required>
-                    <el-input v-model="currentLesson.title" placeholder="例如：STL 容器与迭代器" />
+                  <el-form-item :label="$t('m.LP_Lesson_Title_Label')" required>
+                    <el-input v-model="currentLesson.title" :placeholder="$t('m.LP_Lesson_Title_PH')" />
                   </el-form-item>
                 </el-col>
               </el-row>
-              <el-form-item label="学习目标">
-                <el-input v-model="currentLesson.goal" placeholder="一句话说明本节掌握目标" />
+              <el-form-item :label="$t('m.LP_Goal_Label')">
+                <el-input v-model="currentLesson.goal" :placeholder="$t('m.LP_Goal_PH')" />
               </el-form-item>
-              <el-form-item label="讲义内容（Markdown，每行自动保存）" required>
+              <el-form-item :label="$t('m.LP_Notes_Label')" required>
                 <el-input
                   v-model="notesText"
                   type="textarea"
                   :rows="10"
-                  placeholder="输入学习讲义内容，支持 Markdown 语法"
+                  :placeholder="$t('m.LP_Notes_PH')"
                 />
               </el-form-item>
-              <el-form-item label="关联练习题号（英文逗号分隔，最多 3 道公开题）">
-                <el-input v-model="problemsInput" placeholder="如 1, 1001, CF-1A" @blur="commitProblems" />
+              <el-form-item :label="$t('m.LP_Problems_Label')">
+                <el-input v-model="problemsInput" :placeholder="$t('m.LP_Problems_PH')" @blur="commitProblems" />
               </el-form-item>
-              <el-form-item label="关联知识库资料（可选）">
+              <el-form-item :label="$t('m.LP_Materials_Label')">
                 <div v-for="(mat, mi) in currentLesson.materials" :key="mi" class="lp-mat-row">
-                  <el-input v-model="mat.documentId" size="mini" placeholder="32 位资料 ID" style="width: 44%;" />
-                  <el-input-number v-model="mat.page" size="mini" :min="1" placeholder="页码" style="width: 110px;" />
-                  <el-input v-model="mat.heading" size="mini" placeholder="章节提示" style="flex: 1;" />
+                  <el-input v-model="mat.documentId" size="mini" :placeholder="$t('m.LP_Material_Id_PH')" style="width: 44%;" />
+                  <el-input-number v-model="mat.page" size="mini" :min="1" :placeholder="$t('m.LP_Material_Page_PH')" style="width: 110px;" />
+                  <el-input v-model="mat.heading" size="mini" :placeholder="$t('m.LP_Material_Heading_PH')" style="flex: 1;" />
                   <el-button type="text" size="mini" icon="el-icon-delete" style="color:#d9534f;" @click="currentLesson.materials.splice(mi, 1)" />
                 </div>
-                <el-button size="mini" plain icon="el-icon-plus" @click="addMaterial">添加资料引用</el-button>
+                <el-button size="mini" plain icon="el-icon-plus" @click="addMaterial">{{ $t('m.LP_Add_Material') }}</el-button>
               </el-form-item>
             </el-form>
           </div>
-          <el-empty v-else description="请在左侧选择一个小节进行编辑" />
+          <el-empty v-else :description="$t('m.LP_Empty_Editor')" />
         </el-col>
       </el-row>
     </el-card>
@@ -191,7 +191,7 @@ export default {
         const data = responseData(await api.adminSaveLearningPath({ stages: this.stages }));
         this.updatedBy = data.updatedBy || '';
         this.gmtModified = data.gmtModified || null;
-        myMessage.success('学习路线已保存并立即生效');
+        myMessage.success(this.$t('m.LP_Save_Success'));
       } catch (e) {
         myMessage.error(errorMessage(e));
       } finally {
@@ -221,7 +221,7 @@ export default {
     },
     removeStage(si) {
       if (this.stages.length <= 1) {
-        myMessage.warning('至少保留一个阶段');
+        myMessage.warning(this.$t('m.LP_Min_One_Stage'));
         return;
       }
       this.stages.splice(si, 1);
@@ -252,7 +252,7 @@ export default {
     removeLesson(si, li) {
       const stage = this.stages[si];
       if (stage.lessons.length <= 1) {
-        myMessage.warning('每个阶段至少保留一个小节');
+        myMessage.warning(this.$t('m.LP_Min_One_Lesson'));
         return;
       }
       stage.lessons.splice(li, 1);

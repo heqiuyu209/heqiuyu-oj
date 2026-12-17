@@ -35,6 +35,8 @@ for (let lang of languages) {
 // load language packages
 export default new VueI18n({
   locale: storage.get('Web_Language') || 'zh-CN',
+  fallbackLocale: 'zh-CN',
+  silentFallbackWarn: true,
   messages: messages
 })
 

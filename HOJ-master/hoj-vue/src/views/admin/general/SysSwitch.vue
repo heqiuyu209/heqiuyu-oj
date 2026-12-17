@@ -37,7 +37,7 @@
                         >
                         </el-switch>
                     </el-form-item>
-                    <el-form-item label="开放公共账号远程判题池" label-width="320px">
+                    <el-form-item :label="$t('m.Open_Public_Remote_Judge')" label-width="320px">
                         <el-switch
                             v-model="switchConfig.openPublicRemoteJudge"
                             active-color="#13ce66"
