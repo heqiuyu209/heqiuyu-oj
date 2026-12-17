@@ -7,6 +7,7 @@ import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.manager.oj.AlgorithmCatalog;
 import top.hcode.hoj.manager.oj.LearningRankManager;
 import top.hcode.hoj.mapper.JudgeMapper;
+import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.utils.UserGradeUtils;
 
 import java.util.ArrayList;
@@ -210,7 +211,19 @@ public class DataScreenManager {
         result.put("recentSubmissions", judgeMapper.getDataScreenRecentSubmissions(RECENT_SUBMISSION_LIMIT, grade));
         result.put("groupRanks", learningRankManager.groupLeaderboards(grade));
 
+        int totalUsers = countActiveUsers(grade);
+        Map<String, Object> topicAnalysis = loadTopicAnalysis(grade, days, totalUsers);
+        result.put("topicBreakdown", topicAnalysis.get("topicBreakdown"));
+        result.put("weakTopics", topicAnalysis.get("weakTopics"));
+
         return result;
+    }
+
+    private int countActiveUsers(Integer grade) {
+        Integer raw = grade == null
+                ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_info WHERE status = 0", Integer.class)
+                : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_info WHERE status = 0 AND grade = ?", Integer.class, grade);
+        return raw == null ? 0 : raw;
     }
 
     Map<String, Object> loadCohortSummary(Integer grade, int days) {
@@ -261,6 +274,11 @@ public class DataScreenManager {
 
         List<Map<String, Object>> dailyTrend = loadCohortDailyTrend(grade, days, totalUsers);
         List<Map<String, Object>> groupAvgSolved = computeGroupAvgSolved(grade, totalUsers);
+        Map<String, Object> topicAnalysis = loadTopicAnalysis(grade, days, totalUsers);
+        List<?> allWeak = (List<?>) topicAnalysis.get("weakTopics");
+        List<Object> cohortWeak = allWeak == null
+                ? Collections.emptyList()
+                : new ArrayList<>(allWeak.subList(0, Math.min(8, allWeak.size())));
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("grade", grade);
@@ -280,6 +298,8 @@ public class DataScreenManager {
         summary.put("tiers", tiers);
         summary.put("dailyTrend", dailyTrend);
         summary.put("groupAvgSolved", groupAvgSolved);
+        summary.put("topicBreakdown", topicAnalysis.get("topicBreakdown"));
+        summary.put("weakTopics", cohortWeak);
         if (!isSiteAvg) {
             summary.put("risingStars", loadRisingStars(grade));
             summary.put("atRiskUsers", loadAtRiskUsers(grade));
@@ -408,6 +428,312 @@ public class DataScreenManager {
             list.add(row);
         }
         return list;
+    }
+
+    Map<String, Object> loadTopicAnalysis(Integer grade, int days, int totalUsers) {
+        List<Map<String, Object>> availableRows = jdbcTemplate.queryForList(
+                "SELECT DISTINCT p.id AS pid, t.name AS tag_name "
+                        + "FROM problem p "
+                        + "JOIN problem_tag pt ON pt.pid = p.id "
+                        + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
+                        + "WHERE p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL)");
+        Map<String, Set<Long>> availableByTopic = new HashMap<>();
+        for (Map<String, Object> row : availableRows) {
+            AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("tag_name"));
+            if (topic == null) {
+                continue;
+            }
+            availableByTopic.computeIfAbsent(topic.getCode(), k -> new HashSet<>())
+                    .add(longVal(row.get("pid")));
+        }
+
+        String statsSql = grade == null
+                ? "SELECT j.uid, j.pid, t.name AS tag_name, COUNT(*) AS sub_cnt, "
+                        + "SUM(CASE WHEN j.status = 0 THEN 1 ELSE 0 END) AS ac_cnt, "
+                        + "MAX(CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) THEN 1 ELSE 0 END) AS recent_ac "
+                        + "FROM judge j "
+                        + "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
+                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
+                        + "JOIN problem_tag pt ON pt.pid = j.pid "
+                        + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
+                        + "WHERE j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND j.status != -4 "
+                        + "GROUP BY j.uid, j.pid, t.name"
+                : "SELECT j.uid, j.pid, t.name AS tag_name, COUNT(*) AS sub_cnt, "
+                        + "SUM(CASE WHEN j.status = 0 THEN 1 ELSE 0 END) AS ac_cnt, "
+                        + "MAX(CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) THEN 1 ELSE 0 END) AS recent_ac "
+                        + "FROM judge j "
+                        + "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
+                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND u.grade = ? "
+                        + "JOIN problem_tag pt ON pt.pid = j.pid "
+                        + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
+                        + "WHERE j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND j.status != -4 "
+                        + "GROUP BY j.uid, j.pid, t.name";
+
+        List<Map<String, Object>> statRows = grade == null
+                ? jdbcTemplate.queryForList(statsSql, days)
+                : jdbcTemplate.queryForList(statsSql, days, grade);
+
+        Map<String, Set<String>> solvedUsersByTopic = new HashMap<>();
+        Map<String, Set<String>> solvedPairsByTopic = new HashMap<>();
+        Map<String, Set<String>> attemptedUsersByTopic = new HashMap<>();
+        Map<String, Set<String>> recentUsersByTopic = new HashMap<>();
+        Map<String, Long> totalSubByTopic = new HashMap<>();
+        Map<String, Long> acSubByTopic = new HashMap<>();
+        Map<String, Set<String>> seenTopicUserPid = new HashMap<>();
+
+        Map<String, Set<String>> groupSolvedUsers = new HashMap<>();
+        Map<String, Set<String>> groupSolvedPairs = new HashMap<>();
+        Map<String, Set<Long>> groupAvailablePids = new HashMap<>();
+
+        for (Map<String, Object> row : statRows) {
+            AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("tag_name"));
+            if (topic == null) {
+                continue;
+            }
+            String topicCode = topic.getCode();
+            String uid = (String) row.get("uid");
+            long pid = longVal(row.get("pid"));
+            String pairKey = uid + ":" + pid;
+            if (!seenTopicUserPid.computeIfAbsent(topicCode, k -> new HashSet<>()).add(pairKey)) {
+                continue;
+            }
+            long subCnt = longVal(row.get("sub_cnt"));
+            long acCnt = longVal(row.get("ac_cnt"));
+            boolean recentAc = longVal(row.get("recent_ac")) > 0;
+
+            attemptedUsersByTopic.computeIfAbsent(topicCode, k -> new HashSet<>()).add(uid);
+            totalSubByTopic.merge(topicCode, subCnt, Long::sum);
+            acSubByTopic.merge(topicCode, acCnt, Long::sum);
+            if (acCnt > 0) {
+                solvedUsersByTopic.computeIfAbsent(topicCode, k -> new HashSet<>()).add(uid);
+                solvedPairsByTopic.computeIfAbsent(topicCode, k -> new HashSet<>()).add(pairKey);
+                groupSolvedUsers.computeIfAbsent(topic.getGroupCode(), k -> new HashSet<>()).add(uid);
+                groupSolvedPairs.computeIfAbsent(topic.getGroupCode(), k -> new HashSet<>()).add(pairKey);
+            }
+            if (recentAc) {
+                recentUsersByTopic.computeIfAbsent(topicCode, k -> new HashSet<>()).add(uid);
+            }
+        }
+
+        for (AlgorithmCatalog.Topic topic : catalog.topics()) {
+            Set<Long> pids = availableByTopic.get(topic.getCode());
+            if (pids != null && !pids.isEmpty()) {
+                groupAvailablePids.computeIfAbsent(topic.getGroupCode(), k -> new HashSet<>()).addAll(pids);
+            }
+        }
+
+        Map<String, List<Map<String, Object>>> topicsByGroup = new LinkedHashMap<>();
+        for (String groupCode : catalog.groups().keySet()) {
+            topicsByGroup.put(groupCode, new ArrayList<>());
+        }
+
+        List<Map<String, Object>> weakCandidates = new ArrayList<>();
+        for (AlgorithmCatalog.Topic topic : catalog.topics()) {
+            String code = topic.getCode();
+            int availableProblems = availableByTopic.getOrDefault(code, Collections.emptySet()).size();
+            int solvedUsers = solvedUsersByTopic.getOrDefault(code, Collections.emptySet()).size();
+            int solvedPairs = solvedPairsByTopic.getOrDefault(code, Collections.emptySet()).size();
+            int attemptedUsers = attemptedUsersByTopic.getOrDefault(code, Collections.emptySet()).size();
+            int recentActiveUsers = recentUsersByTopic.getOrDefault(code, Collections.emptySet()).size();
+            long totalSub = totalSubByTopic.getOrDefault(code, 0L);
+            long acSub = acSubByTopic.getOrDefault(code, 0L);
+
+            double coveragePct = totalUsers > 0 ? round1(solvedUsers * 100.0 / totalUsers) : 0.0;
+            double avgSolved = totalUsers > 0 ? round2((double) solvedPairs / totalUsers) : 0.0;
+            double acRate = totalSub > 0 ? round1(acSub * 100.0 / totalSub) : 0.0;
+            String status = classifyTopicStatus(availableProblems, coveragePct, avgSolved, attemptedUsers, acRate);
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("code", code);
+            item.put("name", topic.getName());
+            item.put("groupCode", topic.getGroupCode());
+            item.put("groupName", topic.getGroupName());
+            item.put("availableProblems", availableProblems);
+            item.put("solvedUsers", solvedUsers);
+            item.put("coveragePct", coveragePct);
+            item.put("avgSolved", avgSolved);
+            item.put("attemptedUsers", attemptedUsers);
+            item.put("acSubmissions", acSub);
+            item.put("totalSubmissions", totalSub);
+            item.put("acRate", acRate);
+            item.put("recentActiveUsers", recentActiveUsers);
+            item.put("status", status);
+
+            topicsByGroup.computeIfAbsent(topic.getGroupCode(), k -> new ArrayList<>()).add(item);
+            if (availableProblems > 0) {
+                weakCandidates.add(item);
+            }
+        }
+
+        weakCandidates.sort((a, b) -> {
+            int rankDiff = Integer.compare(statusPriority((String) a.get("status")), statusPriority((String) b.get("status")));
+            if (rankDiff != 0) {
+                return rankDiff;
+            }
+            int covDiff = Double.compare(((Number) a.get("coveragePct")).doubleValue(), ((Number) b.get("coveragePct")).doubleValue());
+            if (covDiff != 0) {
+                return covDiff;
+            }
+            return Double.compare(((Number) a.get("acRate")).doubleValue(), ((Number) b.get("acRate")).doubleValue());
+        });
+
+        List<Map<String, Object>> topicBreakdown = new ArrayList<>();
+        for (Map.Entry<String, String> entry : catalog.groups().entrySet()) {
+            String groupCode = entry.getKey();
+            List<Map<String, Object>> items = topicsByGroup.getOrDefault(groupCode, Collections.emptyList());
+            int weakCount = 0;
+            for (Map<String, Object> item : items) {
+                String st = (String) item.get("status");
+                if ("STUCK".equals(st) || "UNTAPPED".equals(st) || "WEAK".equals(st)) {
+                    weakCount++;
+                }
+            }
+            int grpAvailable = groupAvailablePids.getOrDefault(groupCode, Collections.emptySet()).size();
+            int grpSolvedUsers = groupSolvedUsers.getOrDefault(groupCode, Collections.emptySet()).size();
+            int grpSolvedPairs = groupSolvedPairs.getOrDefault(groupCode, Collections.emptySet()).size();
+
+            Map<String, Object> group = new LinkedHashMap<>();
+            group.put("groupCode", groupCode);
+            group.put("groupName", entry.getValue());
+            group.put("availableProblems", grpAvailable);
+            group.put("coveragePct", totalUsers > 0 ? round1(grpSolvedUsers * 100.0 / totalUsers) : 0.0);
+            group.put("avgSolved", totalUsers > 0 ? round2((double) grpSolvedPairs / totalUsers) : 0.0);
+            group.put("weakCount", weakCount);
+            group.put("topics", items);
+            topicBreakdown.add(group);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("topicBreakdown", topicBreakdown);
+        result.put("weakTopics", new ArrayList<>(weakCandidates.subList(0, Math.min(12, weakCandidates.size()))));
+        return result;
+    }
+
+    static String classifyTopicStatus(int availableProblems, double coveragePct, double avgSolved,
+                                      int attemptedUsers, double acRate) {
+        if (availableProblems <= 0) {
+            return "NO_PROBLEMS";
+        }
+        if (attemptedUsers >= 3 && acRate < 30.0) {
+            return "STUCK";
+        }
+        if (coveragePct < 10.0) {
+            return "UNTAPPED";
+        }
+        if (coveragePct < 30.0 || avgSolved < 0.5) {
+            return "WEAK";
+        }
+        return "OK";
+    }
+
+    private static int statusPriority(String status) {
+        if ("STUCK".equals(status)) return 0;
+        if ("UNTAPPED".equals(status)) return 1;
+        if ("WEAK".equals(status)) return 2;
+        if ("OK".equals(status)) return 3;
+        return 4;
+    }
+
+    public Map<String, Object> buildAiMaterial(AiDTO.DataScreenAnalysis dto) throws StatusFailException {
+        String viewMode = dto != null && "compare".equalsIgnoreCase(dto.getViewMode()) ? "compare" : "single";
+        int days = normalizeDays(dto == null ? null : dto.getDays(), "compare".equals(viewMode) ? DEFAULT_COMPARE_DAYS : DEFAULT_TREND_DAYS);
+        String focusGroupCode = dto == null || dto.getFocusGroupCode() == null ? null : dto.getFocusGroupCode().trim();
+
+        Map<String, Object> material = new LinkedHashMap<>();
+        material.put("viewMode", viewMode);
+        material.put("days", days);
+
+        if ("compare".equals(viewMode)) {
+            List<Integer> rawGrades = dto == null ? null : dto.getCompareGrades();
+            String gradesParam = null;
+            if (rawGrades != null && !rawGrades.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (Integer g : rawGrades) {
+                    if (g != null) {
+                        if (sb.length() > 0) sb.append(',');
+                        sb.append(g);
+                    }
+                }
+                gradesParam = sb.toString();
+            }
+            Map<String, Object> compareData = compareGrades(gradesParam, null, null, dto != null && dto.isIncludeSiteAvg(), days);
+            List<?> rawCohorts = (List<?>) compareData.get("cohorts");
+            List<Map<String, Object>> compactCohorts = new ArrayList<>();
+            if (rawCohorts != null) {
+                for (Object item : rawCohorts) {
+                    if (!(item instanceof Map)) continue;
+                    Map<?, ?> c = (Map<?, ?>) item;
+                    Map<String, Object> compact = new LinkedHashMap<>();
+                    compact.put("label", c.get("label"));
+                    compact.put("grade", c.get("grade"));
+                    compact.put("isSiteAvg", c.get("isSiteAvg"));
+                    compact.put("totalUsers", c.get("totalUsers"));
+                    compact.put("activeUsers", c.get("activeUsers"));
+                    compact.put("activeRate", c.get("activeRate"));
+                    compact.put("avgAcPerUser", c.get("avgAcPerUser"));
+                    compact.put("medianAc", c.get("medianAc"));
+                    compact.put("p75Ac", c.get("p75Ac"));
+                    compact.put("acRate", c.get("acRate"));
+                    compact.put("tiers", c.get("tiers"));
+                    compact.put("groupAvgSolved", c.get("groupAvgSolved"));
+                    compact.put("weakTopics", c.get("weakTopics"));
+                    if (focusGroupCode != null && !focusGroupCode.isEmpty()) {
+                        Object focus = findFocusGroup((List<?>) c.get("topicBreakdown"), focusGroupCode);
+                        if (focus != null) {
+                            compact.put("focusGroup", focus);
+                        }
+                    }
+                    compactCohorts.add(compact);
+                }
+            }
+            material.put("cohorts", compactCohorts);
+            return material;
+        }
+
+        Integer grade = normalizeGrade(dto == null ? null : dto.getGrade());
+        Map<String, Object> info = getDataScreenInfo(days, grade);
+        material.put("grade", grade);
+        material.put("gradeLabel", grade == null ? "全站全部年级" : grade + "级");
+        material.put("totalUsers", countActiveUsers(grade));
+        material.put("overview", info.get("overview"));
+        material.put("weakTopics", info.get("weakTopics"));
+
+        List<?> breakdown = (List<?>) info.get("topicBreakdown");
+        List<Map<String, Object>> groupSummary = new ArrayList<>();
+        if (breakdown != null) {
+            for (Object obj : breakdown) {
+                if (!(obj instanceof Map)) continue;
+                Map<?, ?> g = (Map<?, ?>) obj;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("groupCode", g.get("groupCode"));
+                row.put("groupName", g.get("groupName"));
+                row.put("availableProblems", g.get("availableProblems"));
+                row.put("coveragePct", g.get("coveragePct"));
+                row.put("avgSolved", g.get("avgSolved"));
+                row.put("weakCount", g.get("weakCount"));
+                groupSummary.add(row);
+            }
+        }
+        material.put("groupSummary", groupSummary);
+        if (focusGroupCode != null && !focusGroupCode.isEmpty()) {
+            Object focus = findFocusGroup(breakdown, focusGroupCode);
+            if (focus != null) {
+                material.put("focusGroup", focus);
+            }
+        }
+        return material;
+    }
+
+    private static Object findFocusGroup(List<?> breakdown, String focusGroupCode) {
+        if (breakdown == null || focusGroupCode == null) {
+            return null;
+        }
+        for (Object obj : breakdown) {
+            if (obj instanceof Map && focusGroupCode.equals(((Map<?, ?>) obj).get("groupCode"))) {
+                return obj;
+            }
+        }
+        return null;
     }
 
     static double percentile(List<Integer> sorted, double p) {

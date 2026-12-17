@@ -93,4 +93,14 @@ public final class AiDTO {
         private String focus;
         private String modelFingerprint;
     }
+    @Getter @Setter public static class DataScreenAnalysis {
+        private String viewMode;
+        private Integer grade;
+        private List<Integer> compareGrades;
+        private boolean includeSiteAvg;
+        private Integer days;
+        private String focusGroupCode;
+        private List<Message> messages;
+        private String modelFingerprint;
+    }
 }

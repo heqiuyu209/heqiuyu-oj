@@ -11,7 +11,7 @@ function httpError(status, msg, raw) {
   };
 }
 
-async function aiChatStream(chat, handlers) {
+async function postSseStream(url, payload, handlers) {
   const opts = handlers || {};
   const headers = {
     'Content-Type': 'application/json',
@@ -21,10 +21,10 @@ async function aiChatStream(chat, handlers) {
   const token = localStorage.getItem('token');
   if (token) headers.Authorization = token;
   const epoch = store.getters.authEpoch;
-  const response = await window.fetch('/api/ai/chat/stream', {
+  const response = await window.fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(chat),
+    body: JSON.stringify(payload),
     signal: opts.signal,
   });
   if (epoch !== store.getters.authEpoch) {
@@ -114,7 +114,8 @@ export default {
   removeAiSettings: config => axios.delete('/api/ai/settings', config),
   aiListModels: (settings, config) => axios.post('/api/ai/models', settings, { timeout: 20000, ...config }),
   aiChat: (chat, config) => axios.post('/api/ai/chat', chat, { timeout: 70000, ...config }),
-  aiChatStream,
+  aiChatStream: (chat, handlers) => postSseStream('/api/ai/chat/stream', chat, handlers),
+  adminDataScreenAiStream: (payload, handlers) => postSseStream('/api/admin/data-screen/ai-analyze/stream', payload, handlers),
   aiRecommendations: params => axios.get('/api/ai/recommendations', { params }),
   aiExplainRecommendations: data => axios.post('/api/ai/recommendations/explain', data, { timeout: 70000 }),
   aiCompareAnalyze: data => axios.post('/api/ai/compare/analyze', data, { ...inline, timeout: 70000 }),

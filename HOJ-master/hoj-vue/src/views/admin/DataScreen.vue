@@ -11,6 +11,7 @@
           {{ $t('m.DS_Auto_Refresh', { s: countdown }) }}
         </span>
         <span v-if="now" class="clock">{{ now }}</span>
+        <el-button size="mini" type="primary" plain icon="el-icon-chat-dot-round" @click="scrollToAiPanel">{{ $t('m.DS_Ai_Scroll_Btn') }}</el-button>
         <el-button size="mini" plain icon="el-icon-refresh" :loading="refreshing" @click="refreshActiveView">{{ $t('m.DS_Refresh_Now') }}</el-button>
       </div>
     </header>
@@ -284,6 +285,94 @@
       </el-card>
     </div>
     </template>
+
+    <el-card shadow="never" class="panel" v-if="activeTopicBreakdown.length || activeWeakTopics.length">
+      <div class="panel-title-row">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          {{ $t('m.DS_Topic_Drill_Title') }}
+          <span v-if="viewMode === 'compare' && activeDrillCohortLabel" class="title-badge">{{ activeDrillCohortLabel }}</span>
+        </h3>
+        <div v-if="viewMode === 'compare' && compareCohorts.length > 1" class="topic-cohort-switch">
+          <el-radio-group v-model="topicDrillCohortIndex" size="mini">
+            <el-radio-button v-for="(c, idx) in compareCohorts" :key="c.label" :label="idx">{{ c.label }}</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
+      <div class="group-tabs scroll-thin">
+        <button
+          type="button"
+          class="group-tab"
+          :class="{ active: activeTopicTab === 'weak' }"
+          @click="selectTopicTab('weak')"
+        >
+          {{ $t('m.DS_Topic_Weak_Tab', { n: activeWeakTopics.length }) }}
+        </button>
+        <button
+          v-for="grp in activeTopicBreakdown"
+          :key="'td-' + grp.groupCode"
+          type="button"
+          class="group-tab"
+          :class="{ active: activeTopicTab === grp.groupCode }"
+          @click="selectTopicTab(grp.groupCode)"
+        >
+          {{ grp.groupName }}
+          <span v-if="grp.weakCount > 0" class="topic-weak-dot">{{ grp.weakCount }}</span>
+        </button>
+      </div>
+      <div v-if="!displayedTopics.length" class="chart-empty">
+        <i class="el-icon-reading" aria-hidden="true" />
+        <p>{{ $t('m.DS_Topic_Empty') }}</p>
+      </div>
+      <div v-else class="scroll-wrap scroll-thin">
+        <table class="rank-table topic-table">
+          <thead>
+            <tr>
+              <th>{{ $t('m.DS_Topic_Col_Name') }}</th>
+              <th>{{ $t('m.DS_Topic_Col_Available') }}</th>
+              <th>{{ $t('m.DS_Topic_Col_Coverage') }}</th>
+              <th>{{ $t('m.DS_Topic_Col_Avg') }}</th>
+              <th>{{ $t('m.DS_Topic_Col_AcRate') }}</th>
+              <th>{{ $t('m.DS_Topic_Col_Recent', { d: days }) }}</th>
+              <th>{{ $t('m.DS_Topic_Col_Status') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="t in displayedTopics" :key="t.code">
+              <td>
+                <span class="topic-name">{{ t.name }}</span>
+                <span v-if="activeTopicTab === 'weak'" class="topic-group-sub">{{ t.groupName }}</span>
+              </td>
+              <td class="muted">{{ t.availableProblems }}</td>
+              <td>
+                <span class="ac-num">{{ t.coveragePct }}%</span>
+                <span class="muted"> ({{ t.solvedUsers }})</span>
+              </td>
+              <td class="muted">{{ t.avgSolved }}</td>
+              <td class="muted">{{ t.totalSubmissions ? t.acRate + '%' : '-' }}</td>
+              <td class="muted">{{ t.recentActiveUsers }}</td>
+              <td>
+                <span class="topic-status-pill" :class="'is-' + (t.status || 'OK').toLowerCase()">
+                  {{ topicStatusLabel(t.status) }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </el-card>
+
+    <DataScreenAiPanel
+      ref="aiPanel"
+      :view-mode="viewMode"
+      :selected-grade="selectedGrade"
+      :compare-grades="compareGrades"
+      :include-site-avg="includeSiteAvg"
+      :days="days"
+      :focus-group-code="focusGroupCode"
+      :focus-group-name="focusGroupName"
+      :weak-topics="activeWeakTopics"
+    />
   </section>
 </template>
 
@@ -291,9 +380,11 @@
 import api from '@/common/api'
 import { JUDGE_STATUS } from '@/common/constants'
 import { appearanceRuntime } from '@/common/appearance'
+import DataScreenAiPanel from '@/components/admin/DataScreenAiPanel'
 
 export default {
   name: 'DataScreen',
+  components: { DataScreenAiPanel },
   data() {
     return {
       REFRESH_INTERVAL: 20000,
@@ -310,6 +401,10 @@ export default {
       userRank: [],
       recentSubmissions: [],
       groupRanks: [],
+      topicBreakdown: [],
+      weakTopics: [],
+      activeTopicTab: 'weak',
+      topicDrillCohortIndex: 0,
       activeGroup: '',
       availableGrades: [],
       viewMode: 'single',
@@ -352,6 +447,44 @@ export default {
     currentGroup() {
       if (!this.groupRanks.length) return null
       return this.groupRanks.find(g => g.groupCode === this.activeGroup) || this.groupRanks[0]
+    },
+    activeDrillCohort() {
+      if (this.viewMode !== 'compare' || !this.compareCohorts.length) return null
+      return this.compareCohorts[this.topicDrillCohortIndex] || this.compareCohorts[0]
+    },
+    activeDrillCohortLabel() {
+      return this.activeDrillCohort ? this.activeDrillCohort.label : ''
+    },
+    activeTopicBreakdown() {
+      if (this.viewMode === 'compare') {
+        return (this.activeDrillCohort && Array.isArray(this.activeDrillCohort.topicBreakdown))
+          ? this.activeDrillCohort.topicBreakdown
+          : []
+      }
+      return Array.isArray(this.topicBreakdown) ? this.topicBreakdown : []
+    },
+    activeWeakTopics() {
+      if (this.viewMode === 'compare') {
+        return (this.activeDrillCohort && Array.isArray(this.activeDrillCohort.weakTopics))
+          ? this.activeDrillCohort.weakTopics
+          : []
+      }
+      return Array.isArray(this.weakTopics) ? this.weakTopics : []
+    },
+    focusGroupCode() {
+      return this.activeTopicTab === 'weak' ? '' : this.activeTopicTab
+    },
+    focusGroupName() {
+      if (!this.focusGroupCode) return ''
+      const found = this.activeTopicBreakdown.find(g => g.groupCode === this.focusGroupCode)
+      return found ? found.groupName : ''
+    },
+    displayedTopics() {
+      if (this.activeTopicTab === 'weak') {
+        return this.activeWeakTopics
+      }
+      const found = this.activeTopicBreakdown.find(g => g.groupCode === this.activeTopicTab)
+      return found && Array.isArray(found.topics) ? found.topics : []
     },
     isDark() {
       return !!appearanceRuntime.dark
@@ -629,6 +762,18 @@ export default {
         : ['#217c9e', '#2b8a5b', '#d97706', '#7c5cbf']
       return palette[idx % palette.length]
     },
+    selectTopicTab(code) {
+      this.activeTopicTab = code
+    },
+    topicStatusLabel(status) {
+      const key = 'm.DS_Topic_Status_' + (status || 'OK')
+      return this.$t(key)
+    },
+    scrollToAiPanel() {
+      if (this.$refs.aiPanel && typeof this.$refs.aiPanel.focusPanel === 'function') {
+        this.$refs.aiPanel.focusPanel()
+      }
+    },
     quickFollow(uid) {
       api.followUser(uid).then(() => {
         this.$set(this.followedSet, uid, true)
@@ -667,6 +812,7 @@ export default {
         days: this.days
       }).then(res => {
         this.compareResult = res.data.data || null
+        this.topicDrillCohortIndex = 0
       }).catch(err => {
         this.compareError = (err && err.data && err.data.msg) || '加载年级对比失败'
       }).finally(() => {
@@ -702,6 +848,8 @@ export default {
         this.userRank = data.userRank || []
         this.recentSubmissions = data.recentSubmissions || []
         this.groupRanks = data.groupRanks || []
+        this.topicBreakdown = Array.isArray(data.topicBreakdown) ? data.topicBreakdown : []
+        this.weakTopics = Array.isArray(data.weakTopics) ? data.weakTopics : []
         if (!this.groupRanks.some(g => g.groupCode === this.activeGroup)) {
           this.activeGroup = this.groupRanks.length ? this.groupRanks[0].groupCode : ''
         }
@@ -1336,5 +1484,46 @@ html[data-theme='dark'] .stat-value.tone-success {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.topic-weak-dot {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(217, 119, 6, 0.16);
+  color: #d97706;
+}
+.topic-group-sub {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted, #657c88);
+}
+.topic-status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.topic-status-pill.is-stuck {
+  background: rgba(207, 82, 78, 0.14);
+  color: #cf524e;
+}
+.topic-status-pill.is-untapped {
+  background: rgba(124, 92, 191, 0.14);
+  color: #7c5cbf;
+}
+.topic-status-pill.is-weak {
+  background: rgba(217, 119, 6, 0.14);
+  color: #d97706;
+}
+.topic-status-pill.is-ok {
+  background: rgba(43, 138, 91, 0.14);
+  color: #2b8a5b;
+}
+.topic-status-pill.is-no_problems {
+  background: var(--soft, #f4f8fa);
+  color: var(--muted, #657c88);
 }
 </style>

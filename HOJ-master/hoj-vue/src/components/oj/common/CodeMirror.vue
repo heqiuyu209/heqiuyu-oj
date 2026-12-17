@@ -844,6 +844,7 @@ export default {
               }
               this.testJudgeLoding = false;
               clearTimeout(this.refreshStatus);
+              this.$emit('test-judge-finished', resData);
             } else {
               this.refreshStatus = setTimeout(checkStatus, 1000);
             }

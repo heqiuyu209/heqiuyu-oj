@@ -75,7 +75,7 @@
               <p>
                 <i class="el-icon-document"></i>
                 <a
-                  :href="brand.projectUrl + '/tree/master/HOJ-master/docs/docs'"
+                  :href="brand.projectUrl + '/blob/master/README.md'"
                   target="_blank"
                 > {{ $t('m.Help') }}</a>
               </p>

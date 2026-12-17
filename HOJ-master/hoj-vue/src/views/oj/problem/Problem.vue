@@ -518,6 +518,7 @@
               :submitDisabled="submitDisabled"
               :proctoring="isProctoredContest"
               @proctor-paste="onProctorPaste"
+              @test-judge-finished="onTestJudgeFinished"
             ></CodeMirror>
             <div id="js-right-bottom">
               <el-row>
@@ -763,6 +764,8 @@ import {
 import { pie, largePie } from "./chartData";
 import api from "@/common/api";
 import { responseData, errorMessage } from '@/common/objective';
+import { publishAiPageContext } from '@/common/aiPageContext';
+import { inspectCppCodeHints, buildVerdictPrompts } from '@/common/codeQuickHints';
 import myMessage from "@/common/message";
 import { addCodeBtn } from "@/common/codeblock";
 import CodeMirror from "@/components/oj/common/CodeMirror.vue";
@@ -829,6 +832,10 @@ export default {
       result: {
         status: 9,
       },
+      aiVerdictHistory: [],
+      aiLastTestJudge: null,
+      aiStaticHints: [],
+      aiHintTimer: null,
       problemData: {
         problem: {
           difficulty: 0,
@@ -902,8 +909,66 @@ export default {
   beforeDestroy() {
     clearInterval(this.virtualTimer);
     clearInterval(this.proctorSnapshotTimer);
+    clearTimeout(this.aiHintTimer);
+    publishAiPageContext(this._uid, null);
   },
   methods: {
+    isAiProactiveAllowed() {
+      return !this.contestID
+        && !this.virtualRunId
+        && !this.isObjective
+        && !!(this.problemData && this.problemData.problem && this.problemData.problem.auth === 1);
+    },
+    scheduleAiCodeInspection() {
+      clearTimeout(this.aiHintTimer);
+      if (!this.isAiProactiveAllowed()) {
+        this.aiStaticHints = [];
+        publishAiPageContext(this._uid, null);
+        return;
+      }
+      this.aiHintTimer = setTimeout(() => {
+        if (this._isDestroyed || !this.isAiProactiveAllowed()) return;
+        const snapshot = this.readProblemEditor();
+        this.aiStaticHints = inspectCppCodeHints(snapshot.code, snapshot.language);
+        this.publishCurrentAiPageContext();
+      }, 1500);
+    },
+    publishCurrentAiPageContext() {
+      if (!this.isAiProactiveAllowed()) {
+        publishAiPageContext(this._uid, null);
+        return;
+      }
+      const verdictPrompts = buildVerdictPrompts(this.aiVerdictHistory, this.aiLastTestJudge);
+      const merged = verdictPrompts.concat(this.aiStaticHints)
+        .sort((a, b) => (b.priority || 0) - (a.priority || 0))
+        .slice(0, 3);
+      const topAlert = merged.find(item => item.badge === 'error' || item.badge === 'warn');
+      const uid = (this.$store.getters.userInfo && this.$store.getters.userInfo.uid) || '';
+      publishAiPageContext(this._uid, {
+        pageType: 'problem',
+        route: this.$route.fullPath,
+        uid,
+        authEpoch: this.$store.getters.authEpoch,
+        meta: {
+          problemId: String(this.problemID || ''),
+          language: this.language || '',
+          recentVerdictCount: this.aiVerdictHistory.length,
+        },
+        quickPrompts: merged,
+        alertHint: topAlert
+          ? { id: topAlert.id, tone: topAlert.badge, tooltip: topAlert.label }
+          : null,
+      });
+    },
+    onTestJudgeFinished(resData) {
+      if (!this.isAiProactiveAllowed() || !resData) return;
+      if (Number(resData.status) === Number(JUDGE_STATUS_RESERVE.ac)) {
+        this.aiLastTestJudge = null;
+      } else {
+        this.aiLastTestJudge = { status: resData.status, stderr: resData.stderr, ts: Date.now() };
+      }
+      this.publishCurrentAiPageContext();
+    },
     readProblemEditor() {
       const component = this.$refs.codeEditor;
       const editor = component && component.editor;
@@ -1367,6 +1432,18 @@ export default {
                 this.submitting = false;
                 this.submitted = false;
                 clearTimeout(this.refreshStatus);
+                if (this.isAiProactiveAllowed()) {
+                  const sub = res.data.data.submission || {};
+                  if (Number(sub.status) === Number(JUDGE_STATUS_RESERVE.ac)) {
+                    this.aiVerdictHistory = [];
+                    this.aiLastTestJudge = null;
+                  } else {
+                    this.aiVerdictHistory = this.aiVerdictHistory
+                      .concat([{ submitId, status: sub.status, errorMessage: sub.errorMessage }])
+                      .slice(-5);
+                  }
+                  this.publishCurrentAiPageContext();
+                }
                 this.init();
                 if (!this.contestID && !this.groupID && !this.virtualRunId && submitId && this.problemData && this.problemData.problem && this.problemData.problem.id) {
                   this.$root.$emit("hoj:practice-submitted", { pid: this.problemData.problem.id, submitId });
@@ -1782,7 +1859,16 @@ export default {
   },
   watch: {
     openTestCaseDrawer() { this.resizeWatchHeight(); },
+    code() { this.scheduleAiCodeInspection(); },
+    language() { this.scheduleAiCodeInspection(); },
+    contestID() { this.scheduleAiCodeInspection(); },
+    virtualRunId() { this.scheduleAiCodeInspection(); },
     $route() {
+      this.aiVerdictHistory = [];
+      this.aiLastTestJudge = null;
+      this.aiStaticHints = [];
+      clearTimeout(this.aiHintTimer);
+      publishAiPageContext(this._uid, null);
       this.initProblemCodeAndSetting();
       this.submitted = false;
       this.submitDisabled = false;

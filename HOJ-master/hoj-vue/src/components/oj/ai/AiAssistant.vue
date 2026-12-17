@@ -1,7 +1,17 @@
 <template>
   <div class="ai-assistant">
-    <el-button v-show="!open" ref="launcher" class="ai-launcher" type="primary" round @click="show" aria-label="打开 AI 助教">
+    <el-button
+      v-show="!open"
+      ref="launcher"
+      class="ai-launcher"
+      type="primary"
+      round
+      :title="activeAlertHint ? activeAlertHint.tooltip : '打开 AI 助教'"
+      @click="show"
+      aria-label="打开 AI 助教"
+    >
       <i class="el-icon-chat-dot-round" aria-hidden="true" /> AI 助教
+      <span v-if="activeAlertHint" class="ai-launcher-dot" :class="'is-' + activeAlertHint.tone" aria-hidden="true" />
     </el-button>
     <section v-if="open" ref="panel" class="ai-popup" role="dialog" aria-label="AI 助教" tabindex="-1" @keydown.esc.stop="escapePanel">
       <header class="ai-header">
@@ -105,8 +115,14 @@
               <div v-if="!messages.length && !blocked" class="ai-empty">
                 <h3>{{ knowledgeOnly ? '想查什么？' : '你卡在哪一步？' }}</h3>
                 <div v-if="!knowledgeOnly" class="ai-prompts">
-                  <button v-for="prompt in prompts" :key="prompt.label" type="button" :disabled="pending"
-                    @click="question = prompt.question; focusQuestion()">{{ prompt.label }}</button>
+                  <div v-for="prompt in mergedEmptyPrompts" :key="prompt.id || prompt.label" class="ai-prompt-pill" :class="prompt.badge ? 'is-' + prompt.badge : ''">
+                    <button type="button" class="ai-prompt-btn" :disabled="pending"
+                      @click="applyQuickPrompt(prompt.question)">
+                      <span v-if="prompt.badge" class="ai-hint-dot" :class="'is-' + prompt.badge" />
+                      {{ prompt.label }}
+                    </button>
+                    <button v-if="prompt.id" type="button" class="ai-hint-dismiss" aria-label="忽略提示" @click.stop="dismissHint(prompt.id)">×</button>
+                  </div>
                 </div>
               </div>
               <article v-for="(message, index) in messages" :key="index" class="ai-message" :class="'ai-message-' + message.role">
@@ -215,6 +231,15 @@
               </p>
             </div>
             <form class="ai-compose" @submit.prevent="send">
+              <div v-if="messages.length && contextualQuickPrompts.length && !blocked && !knowledgeOnly" class="ai-proactive-strip">
+                <div v-for="prompt in contextualQuickPrompts" :key="'strip-' + prompt.id" class="ai-prompt-pill is-compact" :class="prompt.badge ? 'is-' + prompt.badge : ''">
+                  <button type="button" class="ai-prompt-btn" :disabled="pending" @click="applyQuickPrompt(prompt.question)">
+                    <span v-if="prompt.badge" class="ai-hint-dot" :class="'is-' + prompt.badge" />
+                    {{ prompt.label }}
+                  </button>
+                  <button type="button" class="ai-hint-dismiss" aria-label="忽略提示" @click.stop="dismissHint(prompt.id)">×</button>
+                </div>
+              </div>
               <el-alert v-if="error" class="ai-compose-error" :title="error" type="error" :closable="false" show-icon>
                 <el-button v-if="modelSettingsError" type="text" @click="selectTab('settings')">打开模型设置</el-button>
               </el-alert>
@@ -223,10 +248,16 @@
                 <button type="button" class="ai-text-button" :disabled="pending" @click="diagramTarget = null">取消</button>
               </div>
               <div class="ai-compose-input">
-                <el-input ref="input" v-model="question" type="textarea" :rows="2" resize="none"
-                  :disabled="blocked || pending" :maxlength="knowledgeOnly ? 2000 : 8000"
-                  :placeholder="knowledgeOnly ? '比如，二分是什么？' : diagramTarget ? '描述想补充的知识点…' : '提问，或请助教画一张知识图…'"
-                  aria-label="向 AI 助教提问" @focus="closeScope" @keydown.ctrl.enter.native.prevent="send" />
+                <div class="ai-compose-input-wrap">
+                  <div v-if="!question && ghostPrompt && !blocked && !pending && !knowledgeOnly" class="ai-compose-ghost" aria-hidden="true">
+                    <span class="ai-compose-ghost-text">{{ ghostPrompt.question }}</span>
+                    <kbd class="ai-tab-kbd">Tab 补全</kbd>
+                  </div>
+                  <el-input ref="input" v-model="question" type="textarea" :rows="2" resize="none"
+                    :disabled="blocked || pending" :maxlength="knowledgeOnly ? 2000 : 8000"
+                    :placeholder="knowledgeOnly ? '比如，二分是什么？' : diagramTarget ? '描述想补充的知识点…' : (ghostPrompt && !blocked ? '' : '提问，或请助教画一张知识图…')"
+                    aria-label="向 AI 助教提问" @focus="closeScope" @keydown.tab.native="completeGhostPrompt" @keydown.ctrl.enter.native.prevent="send" />
+                </div>
                 <el-button native-type="submit" size="small" type="primary" :loading="pending"
                   :disabled="blocked || pending || !question.trim() || !knowledgeOnly && includeProblem && (contextLoading || !contextPreview)">{{ knowledgeOnly ? '查知识' : '发送' }}</el-button>
               </div>
@@ -277,6 +308,10 @@
                   :disabled="blocked || pending" />
                 <button v-if="!onKnowledgeRoute && (settings.configured || tutoringProblem)" class="ai-text-button ai-knowledge-toggle" type="button"
                   :disabled="blocked || pending" @click="toggleKnowledgeLookup">{{ knowledgeOnly ? '返回对话' : '查站内知识' }}</button>
+                <button v-if="!knowledgeOnly && !blocked" class="ai-text-button ai-quick-tool-btn" type="button" :disabled="pending"
+                  @click="applyQuickPrompt(availableProblem ? '请围绕当前题目和核心思路画一张知识结构图' : '请画一张算法知识点脉络图')">画知识图</button>
+                <button v-if="!knowledgeOnly && !blocked" class="ai-text-button ai-quick-tool-btn" type="button" :disabled="pending"
+                  @click="applyQuickPrompt(availableProblem ? '帮我把这题相关的前置练习和复习安排加入待办' : '帮我规划本周的算法刷题与复习待办')">安排待办</button>
                 <small class="ai-current-model" :title="knowledgeOnly ? '' : settings.model">{{ currentModelBadge }}</small>
               </div>
             </form>
@@ -298,6 +333,7 @@ import { applyPomodoroAction, pomodoroKey, readPomodoro } from '@/common/pomodor
 import { citationRoute } from '@/common/knowledgeCitation';
 import { responseData, errorMessage, requestId } from '@/common/objective';
 import { currentAiProblem, subscribeAiProblem } from '@/common/aiProblemContext';
+import { subscribeAiPageContext } from '@/common/aiPageContext';
 import { problemWorkspaceKey } from '@/common/learning';
 import { diagramDestination, publishNoteDiagramPreview } from '@/common/diagramBoard';
 import { diagramSnapshot } from '@/common/knowledgeDiagram';
@@ -316,6 +352,7 @@ export default {
     problemDescriptor: null, contextPreview: null, contextLoading: false, contextRequest: 0,
     saving: false, testing: false, fetchingModels: false, availableModels: [], diagnostic: null, epoch: 0, settingsRequest: 0, chatRequest: 0, streamAbort: null,
     savingClaimIndex: null, claimDraft: '', savingClaim: false,
+    pageContext: null, dismissedHintIds: [],
   }),
   computed: {
     modelOptions() {
@@ -371,9 +408,49 @@ export default {
       ];
       return ['帮我理解题意', '提示下一步思路', '分析复杂度'].map(question => ({ label: question, question }));
     },
+    activePageContext() {
+      if (this.blocked || this.$route.params.contestID) return null;
+      if (this.availableProblem && this.availableProblem.reference && this.availableProblem.reference.runId) return null;
+      const ctx = this.pageContext;
+      if (!ctx || ctx.route !== this.$route.fullPath || ctx.uid !== (this.$store.getters.userInfo.uid || '') || ctx.authEpoch !== this.$store.getters.authEpoch) {
+        return null;
+      }
+      return ctx;
+    },
+    contextualQuickPrompts() {
+      const ctx = this.activePageContext;
+      if (!ctx || !Array.isArray(ctx.quickPrompts)) return [];
+      return ctx.quickPrompts.filter(item => item && (!item.id || !this.dismissedHintIds.includes(item.id))).slice(0, 3);
+    },
+    activeAlertHint() {
+      const ctx = this.activePageContext;
+      if (!ctx || !ctx.alertHint) return null;
+      if (ctx.alertHint.id && this.dismissedHintIds.includes(ctx.alertHint.id)) {
+        const next = this.contextualQuickPrompts.find(item => item.badge === 'error' || item.badge === 'warn');
+        return next ? { id: next.id, tone: next.badge, tooltip: next.label } : null;
+      }
+      return ctx.alertHint;
+    },
+    mergedEmptyPrompts() {
+      const merged = this.contextualQuickPrompts.slice();
+      const seen = new Set(merged.map(p => p.label));
+      for (const p of this.prompts) {
+        if (!seen.has(p.label)) {
+          merged.push(p);
+          seen.add(p.label);
+        }
+      }
+      return merged.slice(0, 5);
+    },
+    ghostPrompt() {
+      if (this.blocked || this.pending || this.knowledgeOnly) return null;
+      if (this.contextualQuickPrompts.length) return this.contextualQuickPrompts[0];
+      if (!this.messages.length && this.prompts.length) return this.prompts[0];
+      return null;
+    },
   },
   watch: {
-    '$route.fullPath'() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.clearChat(); this.acceptProblem(currentAiProblem()); this.saving=false; this.form.apiKey=''; if (this.open && this.authenticated) this.loadSettings(); },
+    '$route.fullPath'() { this.epoch++; this.settingsRequest++; this.knowledgeLookup=false; this.dismissedHintIds=[]; this.clearChat(); this.acceptProblem(currentAiProblem()); this.saving=false; this.form.apiKey=''; if (this.open && this.authenticated) this.loadSettings(); },
     identity() { this.reset(); this.open=false; },
     'settings.contestBlocked'(value) { if (value) this.clearChat(); },
     includeProfile(value) { this.forgetHistory(); if (!value) this.includeExternalProfile=false; },
@@ -383,6 +460,7 @@ export default {
   },
   mounted() {
     this.unsubscribeProblem = subscribeAiProblem(this.acceptProblem);
+    this.unsubscribePageContext = subscribeAiPageContext(this.acceptPageContext);
     this.$root.$on('hoj:extend-knowledge-diagram', this.extendSavedDiagram);
     window.addEventListener('hoj-ai-open-problem', this.openProblem);
     window.addEventListener('hoj-ai-access-changed', this.refreshPolicy);
@@ -399,6 +477,7 @@ export default {
     this.reset();
     if (this.dockRequested) this.$emit('dock-change', false);
     this.unsubscribeProblem();
+    if (this.unsubscribePageContext) this.unsubscribePageContext();
     this.$root.$off('hoj:extend-knowledge-diagram', this.extendSavedDiagram);
     window.removeEventListener('hoj-ai-open-problem', this.openProblem);
     window.removeEventListener('hoj-ai-access-changed', this.refreshPolicy);
@@ -489,6 +568,32 @@ export default {
           this.pending = false;
           this.pendingText = '';
         }
+      }
+    },
+    acceptPageContext(ctx) {
+      this.pageContext = ctx;
+    },
+    dismissHint(id) {
+      if (id && !this.dismissedHintIds.includes(id)) {
+        this.dismissedHintIds = this.dismissedHintIds.concat([id]);
+      }
+    },
+    applyQuickPrompt(text) {
+      this.question = text;
+      this.focusQuestion();
+      this.$nextTick(() => {
+        const comp = this.$refs.input;
+        const el = comp && comp.$refs ? comp.$refs.textarea : null;
+        if (el && typeof el.setSelectionRange === 'function') {
+          const len = (this.question || '').length;
+          el.setSelectionRange(len, len);
+        }
+      });
+    },
+    completeGhostPrompt(event) {
+      if (!this.question && this.ghostPrompt && !this.blocked && !this.pending && !this.knowledgeOnly) {
+        event.preventDefault();
+        this.applyQuickPrompt(this.ghostPrompt.question);
       }
     },
     acceptProblem(descriptor) { if(JSON.stringify(descriptor)===JSON.stringify(this.problemDescriptor))return;this.closeScope();this.clearChat();this.problemDescriptor=descriptor; },
@@ -1235,4 +1340,24 @@ export default {
 .ai-claim-btn { padding: 2px 6px; font-size: 12px; }
 .ai-claim-saved { color: #67c23a; font-size: 12px; }
 .ai-claim-form { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.ai-launcher-dot { position: absolute; top: 3px; right: 5px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #ffffff; background: #e6a23c; }
+.ai-launcher-dot.is-error { background: #f56c6c; }
+.ai-proactive-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ai-prompt-pill { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); overflow: hidden; max-width: 100%; }
+.ai-prompt-pill.is-error { border-color: rgba(207, 82, 78, 0.45); background: rgba(207, 82, 78, 0.06); }
+.ai-prompt-pill.is-warn { border-color: rgba(217, 119, 6, 0.45); background: rgba(217, 119, 6, 0.06); }
+.ai-prompt-pill .ai-prompt-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 6px 9px; font-size: 12.5px; line-height: 1.4; color: var(--text); cursor: pointer; text-align: left; }
+.ai-prompt-pill.is-compact .ai-prompt-btn { padding: 4px 8px; font-size: 12px; }
+.ai-prompt-pill:hover .ai-prompt-btn:not(:disabled) { color: var(--accent); }
+.ai-hint-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--accent); }
+.ai-hint-dot.is-error { background: #cf524e; }
+.ai-hint-dot.is-warn { background: #d97706; }
+.ai-hint-dismiss { border: 0; background: transparent; color: var(--muted); padding: 4px 7px 4px 2px; font-size: 14px; line-height: 1; cursor: pointer; }
+.ai-hint-dismiss:hover { color: var(--text); }
+.ai-compose-input-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
+.ai-compose-ghost { position: absolute; inset: 8px 10px; z-index: 2; pointer-events: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); opacity: 0.72; overflow: hidden; }
+.ai-compose-ghost-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ai-tab-kbd { flex-shrink: 0; font-family: inherit; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--accent); }
+.ai-quick-tool-btn { flex-shrink: 0; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 5px; }
+.ai-quick-tool-btn:hover:not(:disabled) { color: var(--accent); background: var(--soft); }
 </style>
