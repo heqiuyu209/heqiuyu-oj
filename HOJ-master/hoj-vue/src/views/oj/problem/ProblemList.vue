@@ -219,7 +219,7 @@
     </el-col>
 
     <el-col :sm="24" :md="6" :lg="6">
-      <el-card :padding="10">
+      <el-card :padding="10" v-loading="loadings.tag">
         <div slot="header" style="text-align: center;">
           <span class="taglist-title">{{ $t('m.Tags') }}</span>
           <div style="margin: 10px 0;">
@@ -235,7 +235,7 @@
             </el-input>
           </div>
         </div>
-        <template v-if="searchTagClassificationList.length > 0" v-loading="loadings.tag">
+        <template v-if="searchTagClassificationList.length > 0">
           <el-row :gutter="10" v-for="(item,index) in secondClassificationTemp" 
               :key="index">
             <el-col  v-for="(tagsAndClassification,i) in item" :key="i"
@@ -266,7 +266,7 @@
           </el-button>
         </template>
         <template v-else>
-          <el-empty :description="$t('m.No_Data')"></el-empty>
+          <el-empty v-if="!loadings.tag" :description="$t('m.No_Data')"></el-empty>
         </template>
       </el-card>
     </el-col>
@@ -366,7 +366,6 @@ export default {
       // 将指定列设置为隐藏状态
       this.$refs.problemList.getColumnByField('tag').visible = false;
       this.$refs.problemList.refreshColumn();
-      this.loadings.table = false;
     }, 200);
     this.getData();
   },

@@ -42,7 +42,7 @@ const cdn = {
       // "https://cdnjs.webstatic.cn/ajax/libs/muse-ui/3.0.2/muse-ui.min.css"
       // "https://unpkg.com/vxe-table@2.9.26/lib/style.min.css",
       // "https://cdn.jsdelivr.net/npm/vxe-table@2.9.26/lib/style.min.css",
-      "https://cdnjs.cloudflare.com/ajax/libs/element-ui/2.14.0/theme-chalk/index.min.css",
+      "https://cdnjs.cloudflare.com/ajax/libs/element-ui/2.15.3/theme-chalk/index.min.css",
       "https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/4.0.0/github-markdown.min.css",
       "https://cdnjs.cloudflare.com/ajax/libs/muse-ui/3.0.2/muse-ui.min.css"
   ],

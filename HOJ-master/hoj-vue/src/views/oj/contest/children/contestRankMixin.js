@@ -133,6 +133,10 @@ export default {
     signedDelta(delta) {
       return delta > 0 ? '+' + delta : String(delta);
     },
+    isProblemColumn(property) {
+      return Array.isArray(this.contestProblems)
+        && this.contestProblems.some((p) => p && p.displayId === property);
+    },
   },
   computed: {
     ...mapGetters(['isContestAdmin','userInfo', 'isAuthenticated', "isContainsAfterContestJudge"]),

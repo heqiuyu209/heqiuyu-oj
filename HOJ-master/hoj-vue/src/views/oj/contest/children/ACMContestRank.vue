@@ -601,13 +601,7 @@ export default {
       });
     },
     getUserProblemSubmission({ row, column }) {
-      if (
-        column.property != "rank" &&
-        column.property != "rating" &&
-        column.property != "totalTime" &&
-        column.property != "username" &&
-        column.property != "realname"
-      ) {
+      if (this.isProblemColumn(column.property)) {
         this.$router.push({
           name: "ContestSubmissionList",
           query: { username: row.username, problemID: column.property, completeProblemID: true },
@@ -631,22 +625,8 @@ export default {
         return row.userCellClassName;
       }
 
-      if (
-        column.property != "rank" &&
-        column.property != "rating" &&
-        column.property != "totalTime" &&
-        column.property != "username" &&
-        column.property != "realname"
-      ) {
-        if (this.isContestAdmin) {
-          return row.cellClassName[
-            [this.contestProblems[columnIndex - 5].displayId]
-          ];
-        } else {
-          return row.cellClassName[
-            [this.contestProblems[columnIndex - 4].displayId]
-          ];
-        }
+      if (this.isProblemColumn(column.property)) {
+        return row.cellClassName ? row.cellClassName[column.property] : "";
       } else {
         if (row.isConcerned && column.property !== "username") {
           return "bg-concerned";

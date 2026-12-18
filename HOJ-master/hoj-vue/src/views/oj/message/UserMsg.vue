@@ -202,7 +202,7 @@ export default {
       }
       let needSubstractMsg = {
         name: countName,
-        num: this.limit,
+        num: this.query.limit,
       };
       this.$store.dispatch('substractUnreadMessageCount', needSubstractMsg);
     },

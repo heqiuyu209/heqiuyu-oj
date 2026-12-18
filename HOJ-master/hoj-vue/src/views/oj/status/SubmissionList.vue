@@ -1244,6 +1244,9 @@ export default {
     clearInterval(this.refreshStatus);
     next();
   },
+  beforeDestroy() {
+    clearTimeout(this.refreshStatus);
+  },
 };
 </script>
 

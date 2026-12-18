@@ -385,7 +385,7 @@ export default {
           myMessage.success(this.$i18n.t("m.Copied_successfully"));
         },
         () => {
-          myMessage.success(this.$i18n.t("m.Copied_failed"));
+          myMessage.error(this.$i18n.t("m.Copied_failed"));
         }
       );
     },

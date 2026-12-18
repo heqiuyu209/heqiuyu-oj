@@ -63,6 +63,7 @@ export default {
       resetText: 'Send Password Reset Email',
       btnResetPwdLoading: false,
       btnResetPwdDisabled: false,
+      countdownTimer: null,
       captchaSrc: '',
       formResetPassword: {
         captcha: '',
@@ -95,6 +96,9 @@ export default {
     this.resetText = this.$i18n.t('m.Send_Password_Reset_Email');
     this.getCaptcha();
   },
+  beforeDestroy() {
+    clearTimeout(this.countdownTimer);
+  },
   methods: {
     ...mapActions(['changeModalStatus', 'changeResetTimeOut', 'startTimeOut']),
     getCaptcha() {
@@ -117,7 +121,8 @@ export default {
         this.resetText = this.$i18n.t('m.Send_Password_Reset_Email');
         return;
       }
-      setTimeout(() => {
+      clearTimeout(this.countdownTimer);
+      this.countdownTimer = setTimeout(() => {
         this.countDown();
       }, 1000);
     },

@@ -151,7 +151,7 @@ export default {
     },
     enterHandleLogin() {
       if (this.needVerify) {
-        this.visible.loginSlideBlock = true;
+        this.loginSlideBlockVisible = true;
       } else {
         this.handleLogin();
       }

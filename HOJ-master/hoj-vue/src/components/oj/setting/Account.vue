@@ -116,7 +116,7 @@
             <el-button
               type="primary"
               slot="reference"
-              :loading="loading.btnEmailLoading"
+              :loading="loading.btnEmail"
               :disabled="disabled.btnEmail"
               >{{ $t('m.Update_Email') }}</el-button
             >
@@ -195,7 +195,7 @@ export default {
           );
         } else {
           // 对第二个密码框再次验证
-          this.$refs.formPassword.validateField('again_password');
+          this.$refs.formPassword.validateField('againPassword');
         }
       }
       callback();
@@ -344,7 +344,7 @@ export default {
                   description: res.data.data.msg,
                 };
                 setTimeout(() => {
-                  this.visible.passwordAlert = false;
+                  this.visible.passwordAlert.show = false;
                   this.$router.push({ name: 'Logout' });
                 }, 5000);
               } else {
@@ -371,14 +371,16 @@ export default {
     getChangeEmailCode(){
       if(!this.formEmail.newEmail){
         myMessage.error(this.$i18n.t('m.The_new_email_cannot_be_empty'));
+        return;
       }
       var emailReg = /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
       if (!emailReg.test(this.formEmail.newEmail)) {
-        mMessage.error(this.$i18n.t('m.Email_Check_Format'));
+        myMessage.error(this.$i18n.t('m.Email_Check_Format'));
         return;
       }
       if (this.formEmail.oldEmail === this.formEmail.newEmail) {
         myMessage.error(this.$i18n.t('m.The_new_email_does_not_change'));
+        return;
       }
       this.loading.btnSendEmail = true;
       api.getChangeEmailCode(this.formEmail.newEmail).then((res)=>{
@@ -445,7 +447,7 @@ export default {
       });
     },
     onAgain(type) {
-      if ((type = 'password')) {
+      if (type === 'password') {
         this.$refs.passwordSlideBlock.reset();
       } else {
         this.$refs.emailSlideBlock.reset();

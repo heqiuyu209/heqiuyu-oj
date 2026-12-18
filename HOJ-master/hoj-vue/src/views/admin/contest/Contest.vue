@@ -986,10 +986,10 @@ export default {
 
     // 根据UserName 从打星用户列表中移除
     removeStarUser(username) {
-      this.contest.starAccount.splice(
-        this.contest.starAccount.map((item) => item.name).indexOf(username),
-        1
-      );
+      const idx = this.contest.starAccount.indexOf(username);
+      if (idx !== -1) {
+        this.contest.starAccount.splice(idx, 1);
+      }
     },
 
     setSealRankTimeDefaultValue() {

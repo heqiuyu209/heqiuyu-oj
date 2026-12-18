@@ -77,7 +77,7 @@
             @click="handleEditProblemPage"
             icon="el-icon-back"
             >{{ $t('m.Back_Admin_Training_Problem_List') }}</el-button
-          >`
+          >
         </el-col>
       </el-row>
     </div>
