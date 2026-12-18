@@ -345,3 +345,4 @@ html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled.nav-engaged { 
 :root[data-theme='dark'] body .m-message { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
 :root[data-theme='dark'] body .m-message--description,
 :root[data-theme='dark'] body .m-message--button { color: var(--muted); }
+html[data-motion='reduced'] #app *, html[data-motion='reduced'] #app *::before, html[data-motion='reduced'] #app *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

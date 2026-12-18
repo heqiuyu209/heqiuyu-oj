@@ -666,11 +666,6 @@ span.rank-tag {
   border-top: 5px solid #e6bf25;
 }
 
-@media screen and (min-width: 1050px) {
-  /deep/ .vxe-table--body-wrapper {
-    overflow-x: hidden !important;
-  }
-}
 /deep/.el-image {
   height: 100%;
   width: 100%;

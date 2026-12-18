@@ -689,7 +689,7 @@
 
     <el-dialog
       :visible.sync="graphVisible"
-      width="400px"
+      width="min(420px, 92vw)"
     >
       <div id="pieChart-detail">
         <ECharts
@@ -699,7 +699,6 @@
       </div>
       <div slot="footer">
         <el-button
-          type="ghost"
           @click="graphVisible = false"
           size="small"
         >{{
@@ -2145,11 +2144,13 @@ a {
 
 .example {
   align-items: stretch;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 .example-input,
 .example-output {
-  width: 50%;
-  flex: 1 1 auto;
+  flex: 1 1 240px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -2166,7 +2167,6 @@ a {
   border: 1px dashed var(--line, #d8e5eb);
   overflow: auto;
   font-size: 1.1em;
-  margin-right: 7%;
 }
 #submit-code {
   height: auto;

@@ -759,12 +759,6 @@ ul {
   margin-top: 15px;
 }
 
-@media screen and (min-width: 1050px) {
-  /deep/ .vxe-table--body-wrapper {
-    overflow-x: hidden !important;
-  }
-}
-
 /deep/.el-collapse-item__header{
   font-weight: bolder !important;
   height: 38px !important;

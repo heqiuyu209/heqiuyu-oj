@@ -120,7 +120,7 @@
           </el-row>
           <div class="contest-config" v-if="isShowContestSetting">
             <el-popover
-              trigger="hover"
+              trigger="click"
               placement="left-start"
             >
               <el-button

@@ -43,7 +43,7 @@
       >
         <div class="contest-rank-config">
           <el-popover
-            trigger="hover"
+            trigger="click"
             placement="left-start"
           >
             <el-button

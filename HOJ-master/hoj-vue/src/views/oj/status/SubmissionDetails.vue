@@ -585,11 +585,6 @@ export default {
   padding-right: 5px !important;
 }
 
-@media screen and (min-width: 1050px) {
-  /deep/ .vxe-table--body-wrapper {
-    overflow-x: hidden !important;
-  }
-}
 .subtask-title {
   width: 100%;
   padding-left: 20px;
