@@ -8,6 +8,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.judge.learning.SemanticClaimStore;
 import top.hcode.hoj.manager.oj.ContestProctorManager;
 import top.hcode.hoj.pojo.dto.AiDTO;
 
@@ -28,6 +29,8 @@ class AiCbmCloudManagerTest {
     private AiAssistantManager assistantManager;
     private AiSecretStore secrets;
     private AiProviderClient provider;
+    private SemanticClaimStore claimStore;
+    private AiCbmPolicyService cbmPolicyService;
     private ObjectMapper json;
 
     @SuppressWarnings("unchecked")
@@ -42,6 +45,9 @@ class AiCbmCloudManagerTest {
         assistantManager = mock(AiAssistantManager.class);
         secrets = mock(AiSecretStore.class);
         provider = mock(AiProviderClient.class);
+        claimStore = mock(SemanticClaimStore.class);
+        cbmPolicyService = mock(AiCbmPolicyService.class);
+        when(cbmPolicyService.resolve(anyString())).thenReturn(AiCbmPolicyService.defaultPolicy());
         json = new ObjectMapper();
 
         manager = new AiCbmCloudManager() {
@@ -57,6 +63,8 @@ class AiCbmCloudManagerTest {
         ReflectionTestUtils.setField(manager, "assistantManager", assistantManager);
         ReflectionTestUtils.setField(manager, "secrets", secrets);
         ReflectionTestUtils.setField(manager, "provider", provider);
+        ReflectionTestUtils.setField(manager, "claimStore", claimStore);
+        ReflectionTestUtils.setField(manager, "cbmPolicyService", cbmPolicyService);
         ReflectionTestUtils.setField(manager, "json", json);
     }
 
@@ -134,9 +142,8 @@ class AiCbmCloudManagerTest {
     @Test
     void postLlmContestRaceDiscardsResultWithoutReturningClouds() throws Exception {
         AiProblemContextManager.Context ctx = makeContext(1001L, "输入整数 a 和 b，若成立输出 1，否则输出 0。", "");
-        when(access.contestBlocked("stu1")).thenReturn(false, false, false, true);
+        when(access.contestBlocked("stu1")).thenReturn(false, false, false, false, true);
         when(problemContexts.publicCbm(eq("stu1"), any())).thenReturn(ctx);
-        when(jdbc.queryForList(anyString(), eq(1001L), anyString(), eq("v1"))).thenReturn(Collections.emptyList());
 
         List<AiCbmCloudManager.ConstraintItem> cached = new ArrayList<>();
         AiCbmCloudManager.ConstraintItem item = new AiCbmCloudManager.ConstraintItem();
@@ -145,7 +152,7 @@ class AiCbmCloudManagerTest {
         item.rule = "下标从 1 开始";
         item.exact = "输入整数";
         cached.add(item);
-        when(jdbc.queryForList(anyString(), eq(1001L), anyString(), eq("v1")))
+        when(jdbc.queryForList(anyString(), eq(1001L), anyString(), eq("v2")))
                 .thenReturn(Collections.singletonList(Collections.singletonMap("constraints_json", json.writeValueAsString(cached))));
 
         Map<String, Object> modelRow = new LinkedHashMap<>();
@@ -167,7 +174,7 @@ class AiCbmCloudManagerTest {
         AiProblemContextManager.Context modCtx = makeContext(1002L, "计算答案对 $998244353$ 取模后的值。", "");
         when(access.contestBlocked("stu1")).thenReturn(false);
         when(problemContexts.publicCbm(eq("stu1"), any())).thenReturn(modCtx);
-        when(jdbc.queryForList(anyString(), eq(1002L), anyString(), eq("v1"))).thenReturn(Collections.emptyList());
+        when(jdbc.queryForList(anyString(), eq(1002L), anyString(), eq("v2"))).thenReturn(Collections.emptyList());
 
         String wrongModCode = fifteenLines("const int MOD = 1000000007;\nint main(){ cout << 10 % MOD; return 0; }");
         Map<String, Object> res = manager.check(makeCheck("P1002", wrongModCode));
@@ -213,7 +220,7 @@ class AiCbmCloudManagerTest {
         item.category = "STATEMENT";
         item.rule = "下标从 1 开始";
         item.exact = "给定正整数数组";
-        when(jdbc.queryForList(anyString(), eq(1003L), anyString(), eq("v1")))
+        when(jdbc.queryForList(anyString(), eq(1003L), anyString(), eq("v2")))
                 .thenReturn(Collections.singletonList(Collections.singletonMap("constraints_json", json.writeValueAsString(Collections.singletonList(item)))));
         Map<String, Object> modelRow = new LinkedHashMap<>();
         modelRow.put("base_url", "https://api.example.com/v1");
@@ -229,5 +236,80 @@ class AiCbmCloudManagerTest {
         when(valueOps.get(startsWith("ai:cbm:cooldown:"))).thenReturn("existing-hash");
         Map<String, Object> cooled = manager.check(makeCheck("P1003", fifteenLines("int main(){ return 0; }")));
         assertEquals("COOLDOWN", cooled.get("reason"));
+    }
+
+    @Test
+    void complexityRiskAndRecurringMistakeSignalsAndMuteToday() throws Exception {
+        AiProblemContextManager.Context ctx = makeContext(1004L, "给定 $n \\le 10^5$ 的序列，请统计满足条件的二元组。", "");
+        when(access.contestBlocked("stu1")).thenReturn(false);
+        when(problemContexts.publicCbm(eq("stu1"), any())).thenReturn(ctx);
+        when(jdbc.queryForList(anyString(), eq(1004L), anyString(), eq("v2"))).thenReturn(Collections.emptyList());
+
+        String nestedTleCode = fifteenLines(
+                "int main() {\n"
+                        + "  int n = 100000, ans = 0;\n"
+                        + "  for (int i = 0; i < n; i++) {\n"
+                        + "    for (int j = i + 1; j < n; j++) {\n"
+                        + "      ans++;\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  return 0;\n"
+                        + "}"
+        );
+        AiDTO.CbmCheck tleDto = makeCheck("P1004", nestedTleCode);
+        tleDto.setVerdict("1");
+        Map<String, Object> tleRes = manager.check(tleDto);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> tleClouds = (List<Map<String, Object>>) tleRes.get("clouds");
+        assertEquals(1, tleClouds.size());
+        assertEquals("COMPLEXITY_RISK", tleClouds.get(0).get("category"));
+
+        String singleLoopCode = fifteenLines(
+                "int main() {\n"
+                        + "  int n = 100000, ans = 0;\n"
+                        + "  while (T--) {\n"
+                        + "    for (int i = 0; i < n; i++) { ans++; }\n"
+                        + "  }\n"
+                        + "  return 0;\n"
+                        + "}"
+        );
+        List<AiCbmCloudManager.ConstraintItem> compConstraints = AiCbmCloudManager.extractDeterministicConstraints(
+                Collections.singletonMap("stem", "给定 $n \\le 10^5$。")
+        );
+        assertNull(AiCbmCloudManager.verifyDeterministic("C++ 17", singleLoopCode, "1", compConstraints, Collections.<String>emptyList()));
+
+        AiProblemContextManager.Context multiCtx = makeContext(1005L, "输入包含多组测试数据，共 $T$ 组。", "");
+        when(problemContexts.publicCbm(eq("stu1"), any())).thenReturn(multiCtx);
+        when(jdbc.queryForList(anyString(), eq(1005L), anyString(), eq("v2"))).thenReturn(Collections.emptyList());
+        when(claimStore.recentActiveSummary("stu1", 5)).thenReturn(Collections.singletonList(
+                Collections.singletonMap("title", "多测未清空全局数组")
+        ));
+        String badMultiCode = fifteenLines(
+                "vector<int> adj[1005];\n"
+                        + "int main() {\n"
+                        + "  int T = 2;\n"
+                        + "  while (T--) { adj[1].push_back(2); }\n"
+                        + "  return 0;\n"
+                        + "}"
+        );
+        Map<String, Object> recurRes = manager.check(makeCheck("P1005", badMultiCode));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> recurClouds = (List<Map<String, Object>>) recurRes.get("clouds");
+        assertEquals(1, recurClouds.size());
+        assertEquals("RECURRING_MISTAKE", recurClouds.get(0).get("category"));
+
+        AiDTO.ProactiveFeedback muteDto = new AiDTO.ProactiveFeedback();
+        muteDto.setPid(1005L);
+        muteDto.setProblemFingerprint(String.join("", Collections.nCopies(64, "a")));
+        muteDto.setConstraintId("c1");
+        muteDto.setCategory("RECURRING_MISTAKE");
+        muteDto.setEventType("MUTE_TODAY");
+        manager.recordFeedback(muteDto);
+        verify(cbmPolicyService).muteToday("stu1");
+
+        when(cbmPolicyService.resolve("stu1")).thenReturn(new AiCbmPolicyService.Policy(3, 900L, true, 1, 0, 0));
+        Map<String, Object> mutedRes = manager.check(makeCheck("P1005", badMultiCode));
+        assertEquals("MUTED_TODAY", mutedRes.get("reason"));
+        assertEquals(Collections.emptyList(), mutedRes.get("clouds"));
     }
 }

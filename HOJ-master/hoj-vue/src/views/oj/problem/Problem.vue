@@ -183,7 +183,8 @@
                   :cbm-disabled="cbmDisabled"
                   @cbm-shown="onCbmShown"
                   @cbm-ask="onCbmAsk"
-                  @cbm-dismiss="onCbmDismiss">
+                  @cbm-dismiss="onCbmDismiss"
+                  @cbm-mute-today="onCbmMuteToday">
                 <div id="problem-content">
                   <template v-if="problemData.problem.description">
                     <p class="title">{{ $t('m.Description') }}</p>
@@ -786,7 +787,7 @@ import ProblemHorizontalMenu from "@/components/oj/common/ProblemHorizontalMenu"
 import Markdown from "@/components/oj/common/Markdown";
 // 只显示这些状态的图形占用
 const filtedStatus = ["wa", "ce", "ac", "pa", "tle", "mle", "re", "pe"];
-const CBM_MIN_FAIL_STREAK = 3;
+const DEFAULT_CBM_POLICY = { minFailStreak: 3, cooldownSeconds: 900, mutedToday: false };
 
 function hashCodeText(lang, code) {
   const input = String(lang || '') + '\n' + String(code || '').trim();
@@ -864,6 +865,8 @@ export default {
       cbmDismissedIds: [],
       cbmCancelSource: null,
       cbmContestBlocked: false,
+      cbmPolicy: { ...DEFAULT_CBM_POLICY },
+      cbmPolicyLoaded: false,
       problemData: {
         problem: {
           difficulty: 0,
@@ -1003,6 +1006,8 @@ export default {
       this.publishCurrentAiPageContext();
     },
     onAiAccessChanged() {
+      this.cbmPolicyLoaded = false;
+      this.cbmPolicy = { ...DEFAULT_CBM_POLICY };
       this.abortAndClearCbm(true);
     },
     abortAndClearCbm(markBlocked) {
@@ -1021,6 +1026,7 @@ export default {
       this.abortAndClearCbm(false);
     },
     recordCbmFailure(triggerSource, rawStatus) {
+      if (this.cbmPolicy && this.cbmPolicy.mutedToday) return;
       const st = Number(rawStatus);
       if (st === Number(JUDGE_STATUS_RESERVE.ac)
         || st === Number(JUDGE_STATUS_RESERVE.ce)
@@ -1029,12 +1035,39 @@ export default {
         return;
       }
       this.cbmFailStreak += 1;
-      if (this.cbmFailStreak >= CBM_MIN_FAIL_STREAK) {
+      const threshold = Math.max(2, Math.min(5, Number(this.cbmPolicy && this.cbmPolicy.minFailStreak) || DEFAULT_CBM_POLICY.minFailStreak));
+      if (this.cbmFailStreak >= threshold) {
         this.triggerCbmCheck(triggerSource, String(st));
       }
     },
+    applyCbmPolicy(policy) {
+      if (!policy || typeof policy !== 'object') return;
+      const streak = Math.max(2, Math.min(5, Number(policy.minFailStreak) || DEFAULT_CBM_POLICY.minFailStreak));
+      const cooldown = Math.max(60, Number(policy.cooldownSeconds) || DEFAULT_CBM_POLICY.cooldownSeconds);
+      this.cbmPolicy = {
+        minFailStreak: streak,
+        cooldownSeconds: cooldown,
+        mutedToday: policy.mutedToday === true,
+      };
+    },
+    async loadCbmPolicyIfNeeded() {
+      if (!this.isAuthenticated || !this.isAiProactiveAllowed() || this.cbmPolicyLoaded || this.cbmContestBlocked) return;
+      try {
+        const res = await aiApi.aiSettings({ hojInlineError: true });
+        if (this._isDestroyed || !this.isAiProactiveAllowed()) return;
+        const settings = res && res.data ? res.data.data : null;
+        if (!settings) return;
+        if (settings.contestBlocked === true) {
+          this.abortAndClearCbm(true);
+          return;
+        }
+        this.applyCbmPolicy(settings.cbmPolicy);
+        this.cbmPolicyLoaded = true;
+      } catch (_) {
+      }
+    },
     async triggerCbmCheck(triggerSource, verdict) {
-      if (this.cbmDisabled || !this.problemID) return;
+      if (this.cbmDisabled || (this.cbmPolicy && this.cbmPolicy.mutedToday) || !this.problemID) return;
       const snapshot = this.readProblemEditor();
       const nonEmptyLines = String(snapshot.code || '').split(/\r?\n/).filter(line => line.trim().length > 0).length;
       if (nonEmptyLines < 15) return;
@@ -1056,7 +1089,6 @@ export default {
           },
           language: snapshot.language || '',
           code: snapshot.code || '',
-          codeHash,
           triggerSource,
           verdict,
         }, { cancelToken: source.token });
@@ -1065,8 +1097,19 @@ export default {
         }
         const data = res && res.data ? res.data.data : null;
         if (!data) return;
+        if (data.cbmPolicy) {
+          this.applyCbmPolicy(data.cbmPolicy);
+          this.cbmPolicyLoaded = true;
+        }
         if (data.blocked === true) {
           this.abortAndClearCbm(true);
+          return;
+        }
+        if (data.reason === 'MUTED_TODAY') {
+          this.cbmClouds = [];
+          return;
+        }
+        if (!data.eligible) {
           return;
         }
         this.cbmLastCheckedHash = codeHash;
@@ -1106,6 +1149,11 @@ export default {
       }
       this.cbmClouds = this.cbmClouds.filter(item => !cloud || item.constraintId !== cloud.constraintId);
       this.sendCbmFeedback(cloud, 'DISMISSED');
+    },
+    onCbmMuteToday(cloud) {
+      this.cbmPolicy = { ...this.cbmPolicy, mutedToday: true };
+      this.sendCbmFeedback(cloud, 'MUTE_TODAY');
+      this.abortAndClearCbm(false);
     },
     onCbmAsk(cloud) {
       this.sendCbmFeedback(cloud, 'CLICKED');
@@ -1350,6 +1398,7 @@ export default {
           this.loading = false;
 
           this.refreshProblemStatus();
+          this.loadCbmPolicyIfNeeded();
 
           this.isRemote = result.problem.isRemote;
           this.changePie(result.problemCount);
@@ -2030,6 +2079,7 @@ export default {
       this.cbmLastCheckedHash = '';
       this.cbmDismissedIds = [];
       this.cbmContestBlocked = false;
+      this.cbmPolicyLoaded = false;
       this.abortAndClearCbm(false);
       clearTimeout(this.aiHintTimer);
       publishAiPageContext(this._uid, null);
@@ -2041,6 +2091,11 @@ export default {
       this.init();
     },
     isAuthenticated(newVal) {
+      this.cbmPolicyLoaded = false;
+      if (!newVal) {
+        this.cbmPolicy = { ...DEFAULT_CBM_POLICY };
+        this.abortAndClearCbm(false);
+      }
       if (newVal === true) {
         this.submitted = false;
         this.submitDisabled = false;

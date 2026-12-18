@@ -8,6 +8,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
+import top.hcode.hoj.judge.learning.SemanticClaimStore;
 import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.utils.ShiroUtils;
 
@@ -29,14 +30,15 @@ public class AiCbmCloudManager {
     public static final long COOLDOWN_CLEAN_SECONDS = 120L;
     public static final double L2_CONFIDENCE_THRESHOLD = 0.85d;
     public static final int MAX_QUESTION_CHARS = 45;
-    private static final String EXTRACTOR_VERSION = "v1";
+    private static final String EXTRACTOR_VERSION = "v2";
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
 
-    private static final Set<String> VALID_EVENTS = new HashSet<>(Arrays.asList("SHOWN", "CLICKED", "DISMISSED"));
+    private static final Set<String> VALID_EVENTS = new HashSet<>(Arrays.asList("SHOWN", "CLICKED", "DISMISSED", "MUTE_TODAY"));
     private static final Pattern PRINTF_PRECISION = Pattern.compile("\\bprintf\\s*\\(\\s*\"[^\"]*%\\.\\d+l?[fge]");
     private static final Pattern MOD_EXPR = Pattern.compile("(?:998244353|1000000007|10\\s*\\^\\s*\\{?9\\}?\\s*\\+\\s*7|10\\s*\\^\\s*\\{?9\\}?\\s*\\+\\s*9|1000000009)");
     private static final Pattern PRECISION_STMT = Pattern.compile("保留\\s*\\d+\\s*位小数|绝对或相对误差(?:不超过|小于)|10\\s*\\^\\s*\\{?-[0-9]+\\}?");
     private static final Pattern LARGE_RANGE = Pattern.compile("10\\s*\\^\\s*\\{?(1[0-8]|9)\\}?|2\\s*\\^\\s*\\{?(3[2-9]|[4-6][0-9])\\}?");
+    private static final Pattern LARGE_SIZE_STMT = Pattern.compile("(?:[nNmM]|长度|点数|边数|数据规模)\\s*(?:\\\\le|<=|≤|<|=|达|至|为)?\\s*(?:[125]\\s*(?:\\\\times|\\*|×)?\\s*)?(?:10\\s*\\^\\s*\\{?[5-7]\\}?|100000|200000|500000|1000000)");
     private static final Pattern SUM_OR_PRODUCT_CUE = Pattern.compile("和|总和|乘积|距离|路径长度|方案数|答案可能|sum|product|total");
     private static final Pattern UNDIRECTED_CUE = Pattern.compile("无向图|无向边|双向边|undirected|bidirectional");
     private static final Pattern MULTI_TEST_CUE = Pattern.compile("多组测试|多组数据|\\$T\\$\\s*(?:组|次)|第一行[^。\\n]{0,20}表示(?:测试|数据)?组数");
@@ -53,6 +55,8 @@ public class AiCbmCloudManager {
     @Autowired private AiAssistantManager assistantManager;
     @Autowired private AiSecretStore secrets;
     @Autowired private AiProviderClient provider;
+    @Autowired(required = false) private SemanticClaimStore claimStore;
+    @Autowired(required = false) private AiCbmPolicyService cbmPolicyService;
     @Autowired private ObjectMapper json;
 
     public static final class ConstraintItem {
@@ -109,12 +113,21 @@ public class AiCbmCloudManager {
             return emptyResult(null, null, "NO_PROBLEM");
         }
 
+        AiCbmPolicyService.Policy policy = resolvePolicy(uid);
+        if (policy.mutedToday) {
+            Map<String, Object> muted = emptyResult(context.problemId, context.fingerprint, "MUTED_TODAY");
+            muted.put("cbmPolicy", policy.toMap());
+            return muted;
+        }
+
         String rawCode = dto.getCode() == null ? "" : dto.getCode();
         if (rawCode.length() > 32000) {
             rawCode = rawCode.substring(0, 32000);
         }
         if (countNonEmptyLines(rawCode) < MIN_NON_EMPTY_LINES) {
-            return emptyResult(context.problemId, context.fingerprint, "SHORT_CODE");
+            Map<String, Object> res = emptyResult(context.problemId, context.fingerprint, "SHORT_CODE");
+            res.put("cbmPolicy", policy.toMap());
+            return res;
         }
 
         String language = dto.getLanguage() == null ? "" : dto.getLanguage().trim();
@@ -122,38 +135,45 @@ public class AiCbmCloudManager {
         String cooldownKey = "ai:cbm:cooldown:" + uid + ":" + context.problemId;
         String prevHash = readRedis(cooldownKey);
         if (serverCodeHash.equals(prevHash)) {
-            return emptyResult(context.problemId, context.fingerprint, "UNCHANGED_CODE");
+            Map<String, Object> res = emptyResult(context.problemId, context.fingerprint, "UNCHANGED_CODE");
+            res.put("cbmPolicy", policy.toMap());
+            return res;
         }
         if (prevHash != null) {
-            return emptyResult(context.problemId, context.fingerprint, "COOLDOWN");
+            Map<String, Object> res = emptyResult(context.problemId, context.fingerprint, "COOLDOWN");
+            res.put("cbmPolicy", policy.toMap());
+            return res;
         }
 
+        List<String> activeClaimTitles = loadActiveClaimTitles(uid);
         List<ConstraintItem> cached = readCachedConstraints(context);
         List<ConstraintItem> constraints = cached != null ? cached : extractDeterministicConstraints(context.material);
-        CloudMatch match = verifyDeterministic(language, rawCode, constraints);
+        CloudMatch match = verifyDeterministic(language, rawCode, dto.getVerdict(), constraints, activeClaimTitles);
         boolean usedL2 = false;
         if (match == null) {
+            boolean enrichedCompleted = false;
             if (cached == null && constraints.size() < 2 && assistantManager != null && !access.contestBlocked(uid)) {
                 List<ConstraintItem> enriched = enrichConstraintsWithLlm(uid, context, constraints);
-                if (!access.contestBlocked(uid) && enriched != null && !enriched.isEmpty()) {
+                if (!access.contestBlocked(uid) && enriched != null) {
                     constraints = enriched;
+                    enrichedCompleted = true;
                 }
             }
-            if (cached == null) {
+            if (cached == null && (constraints.size() >= 2 || enrichedCompleted)) {
                 persistCachedConstraints(context, constraints);
             }
             if (!constraints.isEmpty()) {
-                match = verifyWithLlm(uid, context, language, rawCode, constraints);
+                match = verifyWithLlm(uid, context, language, rawCode, constraints, activeClaimTitles);
                 if (access.contestBlocked(uid)) {
                     return blockedResult();
                 }
                 usedL2 = match != null;
             }
-        } else if (cached == null) {
+        } else if (cached == null && constraints.size() >= 2) {
             persistCachedConstraints(context, constraints);
         }
 
-        long ttl = match != null ? COOLDOWN_CLOUD_SECONDS : (usedL2 ? COOLDOWN_CLOUD_SECONDS : COOLDOWN_CLEAN_SECONDS);
+        long ttl = (match != null || usedL2) ? policy.cooldownSeconds : COOLDOWN_CLEAN_SECONDS;
         writeRedis(cooldownKey, serverCodeHash, ttl);
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -161,6 +181,7 @@ public class AiCbmCloudManager {
         result.put("blocked", false);
         result.put("problemId", context.problemId);
         result.put("problemFingerprint", context.fingerprint);
+        result.put("cbmPolicy", policy.toMap());
         if (match != null) {
             Map<String, Object> cloud = new LinkedHashMap<>();
             cloud.put("constraintId", match.constraintId);
@@ -187,6 +208,10 @@ public class AiCbmCloudManager {
                 || dto.getEventType() == null || !VALID_EVENTS.contains(dto.getEventType().trim())) {
             throw new ObjectiveException(400, "主动提示反馈参数无效");
         }
+        String eventType = dto.getEventType().trim();
+        if ("MUTE_TODAY".equals(eventType) && cbmPolicyService != null) {
+            cbmPolicyService.muteToday(uid);
+        }
         jdbc.update(
                 "INSERT INTO ai_proactive_hint_event(uid, pid, problem_fingerprint, constraint_id, category, event_type) VALUES(?,?,?,?,?,?)",
                 uid,
@@ -194,9 +219,12 @@ public class AiCbmCloudManager {
                 dto.getProblemFingerprint(),
                 dto.getConstraintId().trim(),
                 dto.getCategory().trim(),
-                dto.getEventType().trim()
+                eventType
         );
-        return Collections.singletonMap("recorded", true);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("recorded", true);
+        res.put("cbmPolicy", resolvePolicy(uid).toMap());
+        return res;
     }
 
     private List<ConstraintItem> readCachedConstraints(AiProblemContextManager.Context context) {
@@ -302,39 +330,63 @@ public class AiCbmCloudManager {
             items.add(item);
         }
 
+        Matcher sizeMatcher = LARGE_SIZE_STMT.matcher(text);
+        if (sizeMatcher.find()) {
+            String matched = sizeMatcher.group();
+            boolean ultraLarge = matched.contains("10^6") || matched.contains("10^{6}") || matched.contains("1000000")
+                    || matched.contains("10^7") || matched.contains("10^{7}");
+            ConstraintItem item = buildAnchorItem("c" + (seq++), "COMPLEXITY_RISK",
+                    "数据规模较大，需控制时间复杂度", text, sizeMatcher.start(), sizeMatcher.end(),
+                    "确认循环嵌套深度是否匹配当前数据规模");
+            item.meta = ultraLarge ? "N>=1e6" : "N>=1e5";
+            items.add(item);
+        }
+
         return items;
     }
 
     static CloudMatch verifyDeterministic(String language, String rawCode, List<ConstraintItem> constraints) {
+        return verifyDeterministic(language, rawCode, null, constraints, Collections.<String>emptyList());
+    }
+
+    static CloudMatch verifyDeterministic(String language, String rawCode, String verdict,
+                                            List<ConstraintItem> constraints, List<String> activeClaimTitles) {
         if (constraints == null || constraints.isEmpty() || rawCode == null) return null;
         String noComments = stripCommentsKeepStrings(rawCode);
         String stripped = stripStringsAndComments(rawCode);
         boolean isCpp = isCppOrC(language);
+        boolean isTle = "1".equals(verdict) || "TLE".equalsIgnoreCase(verdict);
+        List<CloudMatch> candidates = new ArrayList<>();
 
         for (ConstraintItem c : constraints) {
             if ("MODULO".equals(c.category)) {
                 String expectedMod = c.meta != null ? c.meta : "1000000007";
-                String altMod = "998244353".equals(expectedMod) ? "1000000007" : "998244353";
                 boolean hasModOp = stripped.contains("%") || stripped.toLowerCase(Locale.ROOT).contains("mod");
                 boolean hasExpectedMod = stripped.contains(expectedMod)
                         || ("1000000007".equals(expectedMod) && stripped.matches("(?s).*1e9\\s*\\+\\s*7.*"));
-                boolean hasWrongMod = stripped.contains(altMod)
-                        || ("998244353".equals(expectedMod) && stripped.matches("(?s).*1e9\\s*\\+\\s*7.*"));
-                if (hasWrongMod && !hasExpectedMod) {
-                    return buildL0Match(c, 0.96d, findLine(rawCode, altMod),
-                            "题面模数是 " + expectedMod + "，代码里的取模常数是否写成了 " + altMod + "？");
+                String wrongMod = null;
+                for (String candidateMod : Arrays.asList("998244353", "1000000007", "1000000009")) {
+                    if (expectedMod.equals(candidateMod)) continue;
+                    if (stripped.contains(candidateMod)
+                            || ("1000000007".equals(candidateMod) && stripped.matches("(?s).*1e9\\s*\\+\\s*7.*"))) {
+                        wrongMod = candidateMod;
+                        break;
+                    }
                 }
-                if (!hasModOp) {
-                    return buildL0Match(c, 0.92d, lastNonEmptyLine(rawCode),
-                            "题面要求对 " + expectedMod + " 取模，是否遗漏了取模操作？");
+                if (wrongMod != null && !hasExpectedMod) {
+                    candidates.add(buildL0Match(c, 0.96d, findLine(noComments, wrongMod),
+                            "题面模数是 " + expectedMod + "，代码里的取模常数是否写成了 " + wrongMod + "？"));
+                } else if (!hasModOp) {
+                    candidates.add(buildL0Match(c, 0.92d, lastNonEmptyLine(noComments),
+                            "题面要求对 " + expectedMod + " 取模，是否遗漏了取模操作？"));
                 }
             } else if ("DATA_RANGE_OVERFLOW".equals(c.category) && isCpp) {
                 boolean hasWideInt = Pattern.compile("#define\\s+int\\s+long\\s+long|\\blong\\s+long\\b|\\bint64_t\\b|\\buint64_t\\b|__int128")
                         .matcher(stripped).find();
-                boolean hasIntVars = Pattern.compile("\\bint\\b").matcher(stripped).find();
+                boolean hasIntVars = Pattern.compile("\\bint\\b(?!\\s+main\\s*\\()").matcher(stripped).find();
                 if (!hasWideInt && hasIntVars) {
-                    return buildL0Match(c, 0.91d, findLineRegex(stripped, "\\bint\\b"),
-                            "题面数据规模或累加结果较大，使用 int 会不会发生溢出？");
+                    candidates.add(buildL0Match(c, 0.91d, findLineRegex(stripped, "\\bint\\b(?!\\s+main\\s*\\()"),
+                            "题面数据规模或累加结果较大，使用 int 会不会发生溢出？"));
                 }
             } else if ("GRAPH_DIRECTION".equals(c.category) && isCpp) {
                 Matcher pushM = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*\\[\\s*([A-Za-z_]\\w*)\\s*\\]\\s*\\.\\s*(?:push_back|emplace_back)\\s*\\(\\s*([A-Za-z_]\\w*)").matcher(stripped);
@@ -343,8 +395,8 @@ public class AiCbmCloudManager {
                     if (!u.equals(v)) {
                         String revRegex = "\\b" + Pattern.quote(gName) + "\\s*\\[\\s*" + Pattern.quote(v) + "\\s*\\]\\s*\\.\\s*(?:push_back|emplace_back)\\s*\\(\\s*" + Pattern.quote(u);
                         if (!Pattern.compile(revRegex).matcher(stripped).find()) {
-                            return buildL0Match(c, 0.92d, lineNumberAt(stripped, pushM.start()),
-                                    "题面是无向图，建边时这里是不是只连了单向边？");
+                            candidates.add(buildL0Match(c, 0.92d, lineNumberAt(stripped, pushM.start()),
+                                    "题面是无向图，建边时这里是不是只连了单向边？"));
                         }
                     }
                 }
@@ -354,8 +406,8 @@ public class AiCbmCloudManager {
                     if (!u.equals(v)) {
                         String revCall = "\\b" + Pattern.quote(fn) + "\\s*\\(\\s*" + Pattern.quote(v) + "\\s*,\\s*" + Pattern.quote(u);
                         if (!Pattern.compile(revCall).matcher(stripped).find()) {
-                            return buildL0Match(c, 0.90d, lineNumberAt(stripped, addEdgeM.start()),
-                                    "题面描述的是无向图，加边函数这里是否需要双向连边？");
+                            candidates.add(buildL0Match(c, 0.90d, lineNumberAt(stripped, addEdgeM.start()),
+                                    "题面描述的是无向图，加边函数这里是否需要双向连边？"));
                         }
                     }
                 }
@@ -366,8 +418,8 @@ public class AiCbmCloudManager {
                             || Pattern.compile("\\b(?:bool|int|long\\s+long)\\s+(?:vis|used|dp|dist)\\s*\\[").matcher(stripped).find();
                     boolean hasClear = Pattern.compile("\\.clear\\s*\\(|\\.assign\\s*\\(|\\bmemset\\s*\\(|\\bfill\\s*\\(").matcher(stripped).find();
                     if (hasGlobalContainer && !hasClear) {
-                        return buildL0Match(c, 0.90d, lineNumberAt(stripped, loopM.start()),
-                                "题面包含多组测试数据，全局容器/标记在每组开始前清零了吗？");
+                        candidates.add(buildL0Match(c, 0.90d, lineNumberAt(stripped, loopM.start()),
+                                "题面包含多组测试数据，全局容器/标记在每组开始前清零了吗？"));
                     }
                 }
             } else if ("PRECISION".equals(c.category) && isCpp) {
@@ -375,57 +427,102 @@ public class AiCbmCloudManager {
                 boolean hasFixed = stripped.contains("fixed") && stripped.contains("setprecision");
                 boolean hasPrintfPrecision = PRINTF_PRECISION.matcher(noComments).find();
                 if (hasCout && !hasFixed && !hasPrintfPrecision) {
-                    return buildL0Match(c, 0.93d, findLine(stripped, "cout"),
-                            "题面对小数精度有要求，当前 cout 默认输出位数够用吗？");
+                    candidates.add(buildL0Match(c, 0.93d, findLine(stripped, "cout"),
+                            "题面对小数精度有要求，当前 cout 默认输出位数够用吗？"));
                 }
             } else if ("OUTPUT_FORMAT".equals(c.category)) {
                 if ("TitleCase".equals(c.meta) && noComments.contains("\"YES\"") && !noComments.contains("\"Yes\"")) {
-                    return buildL0Match(c, 0.94d, findLine(noComments, "\"YES\""),
-                            "题面要求输出 Yes/No，代码里输出全大写 YES 是否符合格式？");
+                    candidates.add(buildL0Match(c, 0.94d, findLine(noComments, "\"YES\""),
+                            "题面要求输出 Yes/No，代码里输出全大写 YES 是否符合格式？"));
                 }
                 if ("UpperCase".equals(c.meta) && noComments.contains("\"Yes\"") && !noComments.contains("\"YES\"")) {
-                    return buildL0Match(c, 0.94d, findLine(noComments, "\"Yes\""),
-                            "题面要求输出 YES/NO，代码里输出首字母大写 Yes 是否符合格式？");
+                    candidates.add(buildL0Match(c, 0.94d, findLine(noComments, "\"Yes\""),
+                            "题面要求输出 YES/NO，代码里输出首字母大写 Yes 是否符合格式？"));
+                }
+            } else if ("COMPLEXITY_RISK".equals(c.category) && isCpp) {
+                int loopDepth = estimateMaxLoopDepth(stripped);
+                boolean nestedHit = (isTle && loopDepth >= 2)
+                        || loopDepth >= 3
+                        || ("N>=1e6".equals(c.meta) && loopDepth >= 2);
+                if (nestedHit) {
+                    String q = isTle
+                            ? "本题数据规模较大，超时代码的嵌套循环复杂度是否超标？"
+                            : "题面数据规模达 10^5 以上，这里的嵌套循环会不会超时？";
+                    candidates.add(buildL0Match(c, isTle ? 0.94d : 0.89d, findLoopLine(stripped), q));
                 }
             }
         }
-        return null;
+
+        if (candidates.isEmpty()) return null;
+
+        CloudMatch best = null;
+        double bestScore = -1.0d;
+        for (CloudMatch m : candidates) {
+            double score = m.confidence;
+            if (isTle && "COMPLEXITY_RISK".equals(m.category)) {
+                score += 0.08d;
+            }
+            String matchedTitle = findMatchingClaimTitle(m.category, activeClaimTitles);
+            if (matchedTitle != null) {
+                score += 0.15d;
+                String shortTitle = truncate(matchedTitle.replaceAll("\\s+", " ").trim(), 16);
+                String recurringQ = sanitizeQuestion("你之前在「" + shortTitle + "」踩过坑，这里是否再次遗漏？");
+                if (recurringQ == null) {
+                    recurringQ = sanitizeQuestion("曾记录同类易错点，" + m.checkQuestion);
+                }
+                if (recurringQ != null) {
+                    m.category = "RECURRING_MISTAKE";
+                    m.checkQuestion = recurringQ;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = m;
+            }
+        }
+        return best;
     }
 
     private List<ConstraintItem> enrichConstraintsWithLlm(String uid, AiProblemContextManager.Context context, List<ConstraintItem> base) {
         Map<String, Object> row = assistantManager.setting(uid);
-        if (row == null) return base;
-        if (dailyL2Count(uid) >= DAILY_L2_LIMIT) return base;
+        if (row == null) return null;
+        if (dailyL2Count(uid) >= DAILY_L2_LIMIT) return null;
         boolean quotaConsumed = false;
+        boolean l2Counted = false;
         boolean upstreamDone = false;
         try {
-            if (access.contestBlocked(uid)) return base;
-            incrementDailyL2Count(uid);
-            quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
+            if (access.contestBlocked(uid)) return null;
             String baseUrl = (String) row.get("base_url");
             String model = (String) row.get("model");
             String key = secrets.decrypt(AiAssistantManager.secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             List<Map<String, String>> messages = buildExtractionMessages(context.material);
+            if (!incrementDailyL2Count(uid)) return null;
+            l2Counted = true;
+            quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 700, System.currentTimeMillis() + 15_000L);
             upstreamDone = true;
-            if (access.contestBlocked(uid)) return base;
+            if (access.contestBlocked(uid)) return null;
             List<ConstraintItem> parsed = parseConstraintItems(comp.content, context.material, base.size());
-            if (parsed.isEmpty()) return base;
+            if (parsed.isEmpty()) return new ArrayList<>(base);
             List<ConstraintItem> merged = new ArrayList<>(base);
             merged.addAll(parsed);
             return merged;
         } catch (ObjectiveException e) {
-            return base;
+            return null;
         } catch (Exception e) {
-            return base;
+            return null;
         } finally {
+            if (l2Counted && !upstreamDone) {
+                decrementDailyL2Count(uid);
+            }
             if (quotaConsumed && !upstreamDone) {
                 assistantManager.refundSharedQuota(uid, true);
             }
         }
     }
 
-    private CloudMatch verifyWithLlm(String uid, AiProblemContextManager.Context context, String language, String rawCode, List<ConstraintItem> constraints) {
+    private CloudMatch verifyWithLlm(String uid, AiProblemContextManager.Context context, String language, String rawCode,
+                                      List<ConstraintItem> constraints, List<String> activeClaimTitles) {
         if (assistantManager == null) return null;
         Map<String, Object> row = assistantManager.setting(uid);
         if (row == null) return null;
@@ -433,25 +530,30 @@ public class AiCbmCloudManager {
         if (dailyL2Count(uid) >= DAILY_L2_LIMIT) return null;
 
         boolean quotaConsumed = false;
+        boolean l2Counted = false;
         boolean upstreamDone = false;
         try {
-            incrementDailyL2Count(uid);
-            quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             String baseUrl = (String) row.get("base_url");
             String model = (String) row.get("model");
             String key = secrets.decrypt(AiAssistantManager.secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
-            List<Map<String, String>> messages = buildVerificationMessages(language, rawCode, constraints);
+            List<Map<String, String>> messages = buildVerificationMessages(language, rawCode, constraints, activeClaimTitles);
+            if (!incrementDailyL2Count(uid)) return null;
+            l2Counted = true;
+            quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 450, System.currentTimeMillis() + 18_000L);
             upstreamDone = true;
             if (access.contestBlocked(uid)) {
                 return null;
             }
-            return parseL2Verification(comp.content, constraints);
+            return parseL2Verification(comp.content, constraints, activeClaimTitles);
         } catch (ObjectiveException e) {
             return null;
         } catch (Exception e) {
             return null;
         } finally {
+            if (l2Counted && !upstreamDone) {
+                decrementDailyL2Count(uid);
+            }
             if (quotaConsumed && !upstreamDone) {
                 assistantManager.refundSharedQuota(uid, true);
             }
@@ -519,16 +621,21 @@ public class AiCbmCloudManager {
         }
     }
 
-    private List<Map<String, String>> buildVerificationMessages(String language, String rawCode, List<ConstraintItem> constraints) {
+    private List<Map<String, String>> buildVerificationMessages(String language, String rawCode,
+                                                              List<ConstraintItem> constraints, List<String> activeClaimTitles) {
         Map<String, String> sys = new LinkedHashMap<>();
         sys.put("role", "system");
         sys.put("content", "你是严格的算法题题意核对助手。只检查学生代码是否明确违背题面中的某条显式约束。"
                 + "不要猜测普通算法逻辑错误，只有具备明确代码行证据（confidence >= 0.85）才报告 matched=true；不确定一律返回 {\"matched\":false}。"
+                + "若用户提供了 unresolvedMistakes（近期未毕业错因），当违背与某条未毕业错因一致时优先核对并设 recurring=true。"
                 + "当 matched=true 时，checkQuestion 必须是 <= 45 个汉字的非剧透反问句（以问号结尾），禁止包含代码片段、修复代码或算法名称。"
-                + "只输出单个 JSON 对象：{\"matched\":boolean,\"constraintId\":string,\"confidence\":number,\"evidenceLine\":number,\"checkQuestion\":string}。");
+                + "只输出单个 JSON 对象：{\"matched\":boolean,\"constraintId\":string,\"confidence\":number,\"evidenceLine\":number,\"recurring\":boolean,\"checkQuestion\":string}。");
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("language", language);
         payload.put("constraints", constraints);
+        if (activeClaimTitles != null && !activeClaimTitles.isEmpty()) {
+            payload.put("unresolvedMistakes", activeClaimTitles);
+        }
         payload.put("numberedCode", numberLines(truncate(rawCode, 6000)));
         String body;
         try { body = json.writeValueAsString(payload); } catch (Exception e) { body = "{}"; }
@@ -539,6 +646,10 @@ public class AiCbmCloudManager {
     }
 
     CloudMatch parseL2Verification(String content, List<ConstraintItem> constraints) {
+        return parseL2Verification(content, constraints, Collections.<String>emptyList());
+    }
+
+    CloudMatch parseL2Verification(String content, List<ConstraintItem> constraints, List<String> activeClaimTitles) {
         String objJson = extractJsonSegment(content, false);
         if (objJson == null) return null;
         try {
@@ -560,7 +671,9 @@ public class AiCbmCloudManager {
 
             CloudMatch match = new CloudMatch();
             match.constraintId = target.id;
-            match.category = target.category;
+            boolean recurring = root.path("recurring").asBoolean(false)
+                    && activeClaimTitles != null && !activeClaimTitles.isEmpty();
+            match.category = recurring ? "RECURRING_MISTAKE" : target.category;
             match.tier = "L2";
             match.confidence = Math.min(1.0d, confidence);
             match.evidenceLine = Math.max(1, root.path("evidenceLine").asInt(1));
@@ -595,12 +708,25 @@ public class AiCbmCloudManager {
         }
     }
 
-    private void incrementDailyL2Count(String uid) {
+    private boolean incrementDailyL2Count(String uid) {
+        if (redis == null) return true;
+        try {
+            String key = dailyKey(uid);
+            Long val = redis.opsForValue().increment(key);
+            if (Long.valueOf(1L).equals(val)) {
+                redis.expire(key, 86400L, TimeUnit.SECONDS);
+            }
+            return val != null && val <= DAILY_L2_LIMIT;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void decrementDailyL2Count(String uid) {
         if (redis == null) return;
-        String key = dailyKey(uid);
-        Long val = redis.opsForValue().increment(key);
-        if (Long.valueOf(1L).equals(val)) {
-            redis.expire(key, 86400L, TimeUnit.SECONDS);
+        try {
+            redis.opsForValue().decrement(dailyKey(uid));
+        } catch (Exception ignored) {
         }
     }
 
@@ -717,8 +843,18 @@ public class AiCbmCloudManager {
 
     static String stripCommentsKeepStrings(String src) {
         if (src == null) return "";
-        String noBlock = Pattern.compile("/\\*[\\s\\S]*?\\*/").matcher(src).replaceAll(" ");
-        return Pattern.compile("//.*").matcher(noBlock).replaceAll("");
+        Matcher m = Pattern.compile("/\\*[\\s\\S]*?\\*/").matcher(src);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String block = m.group();
+            StringBuilder preserved = new StringBuilder(block.length());
+            for (int i = 0; i < block.length(); i++) {
+                preserved.append(block.charAt(i) == '\n' ? '\n' : ' ');
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(preserved.toString()));
+        }
+        m.appendTail(sb);
+        return Pattern.compile("//.*").matcher(sb.toString()).replaceAll("");
     }
 
     static String stripStringsAndComments(String src) {
@@ -749,6 +885,132 @@ public class AiCbmCloudManager {
         if (src == null || token == null) return 1;
         int idx = src.indexOf(token);
         return idx < 0 ? 1 : lineNumberAt(src, idx);
+    }
+
+    private AiCbmPolicyService.Policy resolvePolicy(String uid) {
+        return cbmPolicyService == null ? AiCbmPolicyService.defaultPolicy() : cbmPolicyService.resolve(uid);
+    }
+
+    private List<String> loadActiveClaimTitles(String uid) {
+        if (claimStore == null || access.contestBlocked(uid)) {
+            return Collections.emptyList();
+        }
+        try {
+            List<Map<String, Object>> rows = claimStore.recentActiveSummary(uid, 5);
+            if (rows == null || rows.isEmpty()) return Collections.emptyList();
+            List<String> titles = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                Object t = row == null ? null : row.get("title");
+                if (t != null) {
+                    String s = String.valueOf(t).trim();
+                    if (!s.isEmpty()) titles.add(s);
+                }
+            }
+            return titles;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static String findMatchingClaimTitle(String category, List<String> activeClaimTitles) {
+        if (category == null || activeClaimTitles == null || activeClaimTitles.isEmpty()) return null;
+        Pattern cue;
+        if ("MODULO".equals(category)) cue = Pattern.compile("取模|mod", Pattern.CASE_INSENSITIVE);
+        else if ("DATA_RANGE_OVERFLOW".equals(category)) cue = Pattern.compile("溢出|long\\s*long|32|64", Pattern.CASE_INSENSITIVE);
+        else if ("GRAPH_DIRECTION".equals(category)) cue = Pattern.compile("无向|双向|建边|单向");
+        else if ("MULTI_TEST".equals(category)) cue = Pattern.compile("多测|多组|清空|清零|memset", Pattern.CASE_INSENSITIVE);
+        else if ("PRECISION".equals(category)) cue = Pattern.compile("精度|小数|setprecision|printf", Pattern.CASE_INSENSITIVE);
+        else if ("OUTPUT_FORMAT".equals(category)) cue = Pattern.compile("格式|大小写|yes|no", Pattern.CASE_INSENSITIVE);
+        else if ("COMPLEXITY_RISK".equals(category)) cue = Pattern.compile("超时|tle|复杂度|嵌套|循环", Pattern.CASE_INSENSITIVE);
+        else return null;
+        for (String title : activeClaimTitles) {
+            if (title != null && cue.matcher(title).find()) {
+                return title;
+            }
+        }
+        return null;
+    }
+
+    static int estimateMaxLoopDepth(String strippedCode) {
+        if (strippedCode == null || strippedCode.isEmpty()) return 0;
+        Deque<Integer> loopBraces = new ArrayDeque<>();
+        int braceDepth = 0;
+        int inlinePending = 0;
+        int maxDepth = 0;
+        int n = strippedCode.length();
+        int i = 0;
+        while (i < n) {
+            char ch = strippedCode.charAt(i);
+            if (Character.isJavaIdentifierStart(ch)) {
+                int start = i;
+                while (i < n && Character.isJavaIdentifierPart(strippedCode.charAt(i))) i++;
+                String word = strippedCode.substring(start, i);
+                if ("for".equals(word) || "while".equals(word)) {
+                    int j = skipSpaces(strippedCode, i);
+                    boolean testDriverLoop = false;
+                    if (j < n && strippedCode.charAt(j) == '(') {
+                        int closeParen = findMatchingParen(strippedCode, j);
+                        if (closeParen > j) {
+                            String cond = strippedCode.substring(j + 1, closeParen).trim();
+                            testDriverLoop = "while".equals(word)
+                                    && (cond.matches("[Tt]\\s*--") || cond.startsWith("cin"));
+                            j = skipSpaces(strippedCode, closeParen + 1);
+                        }
+                    }
+                    if (!testDriverLoop && (j >= n || strippedCode.charAt(j) != ';')) {
+                        inlinePending++;
+                        maxDepth = Math.max(maxDepth, loopBraces.size() + inlinePending);
+                    }
+                    i = j;
+                    continue;
+                }
+                continue;
+            }
+            if (ch == '{') {
+                if (inlinePending > 0) {
+                    while (inlinePending > 0) {
+                        loopBraces.push(braceDepth);
+                        inlinePending--;
+                    }
+                }
+                braceDepth++;
+                maxDepth = Math.max(maxDepth, loopBraces.size() + inlinePending);
+            } else if (ch == '}') {
+                if (braceDepth > 0) braceDepth--;
+                while (!loopBraces.isEmpty() && loopBraces.peek() >= braceDepth) {
+                    loopBraces.pop();
+                }
+                inlinePending = 0;
+            } else if (ch == ';') {
+                inlinePending = 0;
+            }
+            i++;
+        }
+        return maxDepth;
+    }
+
+    private static int skipSpaces(String s, int idx) {
+        int i = idx;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+        return i;
+    }
+
+    private static int findMatchingParen(String s, int openIdx) {
+        int depth = 0;
+        for (int i = openIdx; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(') depth++;
+            else if (c == ')') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int findLoopLine(String src) {
+        Matcher m = Pattern.compile("\\b(?:for|while)\\s*\\(").matcher(src);
+        return m.find() ? lineNumberAt(src, m.start()) : 1;
     }
 
     private static int findLineRegex(String src, String regex) {

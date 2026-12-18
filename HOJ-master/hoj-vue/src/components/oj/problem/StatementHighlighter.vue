@@ -42,11 +42,12 @@
         </button>
         <div v-if="activeCloudId === item.id" class="cbm-cloud-popover" role="dialog" aria-label="题意核对气泡" @click.stop>
           <div class="cbm-cloud-head">
-            <span class="cbm-cloud-tag">{{ categoryLabel(item.cloud.category) }}</span>
+            <span class="cbm-cloud-tag" :class="'is-' + String(item.cloud.category || 'STATEMENT').toLowerCase()">{{ categoryLabel(item.cloud.category) }}</span>
             <button type="button" class="cbm-cloud-close" aria-label="忽略提醒" title="忽略提醒" @click.stop="dismissCloud(item.cloud)">×</button>
           </div>
           <p class="cbm-cloud-question">{{ item.cloud.checkQuestion }}</p>
           <div class="cbm-cloud-actions">
+            <button type="button" class="cbm-cloud-mute" @click.stop="muteToday(item.cloud)">本日不再提醒</button>
             <button type="button" class="cbm-cloud-ask" @click.stop="askCloud(item.cloud)">问助教继续排查</button>
           </div>
         </div>
@@ -261,7 +262,7 @@ export default {
         }
       }
       this.resolvedClouds = next;
-      if (next.length && !this.activeCloudId) {
+      if (next.length && !next.some(item => item.id === this.activeCloudId)) {
         this.activeCloudId = next[0].id;
       }
     },
@@ -278,6 +279,10 @@ export default {
     dismissCloud(cloud) {
       if (this.activeCloudId === cloud.constraintId) this.activeCloudId = '';
       this.$emit('cbm-dismiss', cloud);
+    },
+    muteToday(cloud) {
+      if (this.activeCloudId === cloud.constraintId) this.activeCloudId = '';
+      this.$emit('cbm-mute-today', cloud);
     },
     closePopover() {
       this.popover.open = false;
@@ -438,6 +443,22 @@ export default {
   border-radius: 4px;
   padding: 1px 6px;
 }
+.cbm-cloud-tag.is-complexity_risk {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+}
+.cbm-cloud-tag.is-recurring_mistake {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.14);
+}
+:root[data-theme='dark'] .cbm-cloud-tag.is-complexity_risk {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.2);
+}
+:root[data-theme='dark'] .cbm-cloud-tag.is-recurring_mistake {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.22);
+}
 .cbm-cloud-close {
   border: none;
   background: transparent;
@@ -458,7 +479,21 @@ export default {
 }
 .cbm-cloud-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cbm-cloud-mute {
+  border: none;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.cbm-cloud-mute:hover {
+  color: var(--text, #1f2937);
+  text-decoration: underline;
 }
 .cbm-cloud-ask {
   border: 1px solid rgba(32, 134, 162, 0.45);

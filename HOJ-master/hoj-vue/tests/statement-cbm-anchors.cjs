@@ -80,7 +80,7 @@ function append(parent, child) {
   );
   assert.ok(hlSource.includes('.cbm-cloud-layer'), 'statementHighlights.js should exclude .cbm-cloud-layer');
 
-  const { resolveCbmAnchor, computeRightMarginTop } = await import(
+  const { CBM_CATEGORY_LABELS, resolveCbmAnchor, computeRightMarginTop } = await import(
     'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
   );
 
@@ -145,6 +145,24 @@ function append(parent, child) {
   assert.equal(rMath.blockEl, pMath);
   assert.equal(computeRightMarginTop(host, rMath.blockEl), 112);
 
+  assert.equal(CBM_CATEGORY_LABELS.COMPLEXITY_RISK, '复杂度预警');
+  assert.equal(CBM_CATEGORY_LABELS.RECURRING_MISTAKE, '易错复发');
+
+  const pSize = append(host, buildMockNode({ tagName: 'P', rect: { top: 270, left: 0, width: 600, height: 24 } }));
+  append(pSize, buildMockNode({ nodeType: 3, nodeValue: '数据范围满足 ' }));
+  const kSize = append(pSize, buildMockNode({ tagName: 'SPAN', classes: ['katex'] }));
+  const kSizeMathml = append(kSize, buildMockNode({ tagName: 'SPAN', classes: ['katex-mathml'] }));
+  const kSizeAnn = append(kSizeMathml, buildMockNode({ tagName: 'ANNOTATION', attributes: { encoding: 'application/x-tex' } }));
+  append(kSizeAnn, buildMockNode({ nodeType: 3, nodeValue: '1 \\le n \\le 10^5' }));
+
+  const rSize = resolveCbmAnchor(host, {
+    exact: 'n <= 10^5',
+    texSnippet: 'n \\le 10^5',
+    contextProse: '数据范围满足',
+  });
+  assert.equal(rSize.strategy, 'katex-block');
+  assert.equal(rSize.blockEl, pSize);
+
   const rFallback = resolveCbmAnchor(host, {
     exact: '已改写词句',
     texSnippet: '',
@@ -153,7 +171,7 @@ function append(parent, child) {
   assert.equal(rFallback.strategy, 'context-block');
   assert.equal(rFallback.blockEl, pProse);
 
-  console.log('CBM statement anchor checks passed (exact-text, katex-block, context-block, highlight isolation).');
+  console.log('CBM statement anchor checks passed (exact-text, katex-block, context-block, multi-signal labels, highlight isolation).');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

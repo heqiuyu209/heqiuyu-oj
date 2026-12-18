@@ -8,6 +8,8 @@ export const CBM_CATEGORY_LABELS = {
   MULTI_TEST: '多测清空',
   PRECISION: '输出精度',
   OUTPUT_FORMAT: '输出格式',
+  COMPLEXITY_RISK: '复杂度预警',
+  RECURRING_MISTAKE: '易错复发',
   STATEMENT: '题意核对',
 };
 

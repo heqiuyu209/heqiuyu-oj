@@ -45,6 +45,7 @@ public class AiAssistantManager {
     @Autowired(required = false) private CodeHabitMemoryService codeHabitMemory;
     @Autowired(required = false) private AiSubmissionTrajectoryService submissionTrajectory;
     @Autowired(required = false) private top.hcode.hoj.manager.admin.datascreen.DataScreenManager dataScreenManager;
+    @Autowired(required = false) private AiCbmPolicyService cbmPolicyService;
     @Autowired private ObjectMapper json;
     private Semaphore capacity = new Semaphore(12);
 
@@ -130,6 +131,7 @@ public class AiAssistantManager {
         result.put("contestBlocked", access.contestBlocked(uid));
         result.put("protocol", "OPENAI_COMPATIBLE_CHAT");
         result.put("problemTutoring", true);
+        result.put("cbmPolicy", (cbmPolicyService == null ? AiCbmPolicyService.defaultPolicy() : cbmPolicyService.resolve(uid)).toMap());
         result.put("fingerprint", settingsFingerprint(effective));
         return result;
     }
