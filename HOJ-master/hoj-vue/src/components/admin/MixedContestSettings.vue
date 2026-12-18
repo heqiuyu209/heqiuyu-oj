@@ -41,5 +41,5 @@ export default {
 };
 </script>
 <style scoped>
-.mixed-settings { margin: 20px 0; padding: 22px; border: 1px solid var(--line, #dce6ed); border-radius: 12px; background: var(--panel, #fff); }.mixed-settings p { color: var(--muted, #7d919f); line-height: 1.8; font-size: 13px; }.mixed-settings .el-select { min-width: 270px; max-width: 100%; }.release-fields .el-date-editor { margin: 10px; }
+.mixed-settings { margin: 20px 0; padding: 22px; border: 1px solid var(--line, #dce6ed); border-radius: 12px; background: var(--surface); }.mixed-settings p { color: var(--muted, #7d919f); line-height: 1.8; font-size: 13px; }.mixed-settings .el-select { min-width: 270px; max-width: 100%; }.release-fields .el-date-editor { margin: 10px; }
 </style>

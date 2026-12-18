@@ -383,7 +383,6 @@
               <a
                 @click="getContestProblemById(problem.displayId)"
                 class="emphasis"
-                style="color:#495060;"
               >
                 {{ problem.displayId }}
               </a>
@@ -804,10 +803,10 @@ export default {
   }
 }
 a.emphasis {
-  color: #495060 !important;
+  color: var(--text);
 }
 a.emphasis:hover {
-  color: #2d8cf0 !important;
+  color: var(--accent);
 }
 /deep/.vxe-body--column {
   min-width: 0;
@@ -837,10 +836,10 @@ a.emphasis:hover {
   font-weight: 700;
 }
 .rating-flat {
-  color: #909399;
+  color: var(--muted);
 }
 .rating-next-val {
   font-size: 11px;
-  color: #909399;
+  color: var(--muted);
 }
 </style>

@@ -569,17 +569,17 @@ export default {
 .article-hlink a {
   font-size: 16px;
   font-weight: 600;
-  color: #34495e;
+  color: var(--text);
   margin-top: 5px;
 }
 a {
-  color: #34495e;
+  color: var(--text);
   text-decoration: none;
 }
 
 .article-hlink2 p {
   margin-bottom: 10px;
-  color: #888;
+  color: var(--muted);
   font-size: 12px;
   margin: 0;
   padding: 0;
@@ -587,10 +587,10 @@ a {
 .title-article .title-msg {
   margin-top: 15px;
   font-size: 12px;
-  color: #999 !important;
+  color: var(--muted);
 }
 .title-article .title-msg a {
-  color: #999;
+  color: var(--muted);
   text-decoration: none;
 }
 .user-avatar {

@@ -602,11 +602,11 @@ export default {
   }
 }
 .subtask-title span {
-  color: rgba(0, 0, 0, 0.4);
+  color: var(--muted);
 }
 .subtask-item:hover .subtask-title span,
 .subtask-title.active span {
-  color: rgba(0, 0, 0, 0.87);
+  color: var(--text);
 }
 
 .subtask-item:hover .text-color-green,
@@ -630,7 +630,7 @@ export default {
   color: #909399 !important;
 }
 .subtask-item:hover .text-color-purple,
-.subtask-title.active .text-color-purple.active {
+.subtask-title.active .text-color-purple {
   color: #676fc1 !important;
 }
 </style>

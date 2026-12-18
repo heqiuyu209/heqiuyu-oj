@@ -155,7 +155,7 @@ export default {
   margin-left: 20px;
   margin-top: 10px;
   font-size: 16px;
-  border: 1px solid rgba(187, 187, 187, 0.5);
+  border: 1px solid var(--line);
   border-left: 2px solid #409eff;
 }
 .flex-container {
@@ -166,7 +166,7 @@ export default {
 }
 
 .flex-container .title .entry {
-  color: #495060;
+  color: var(--text);
   font-style: oblique;
 }
 .flex-container .title a:hover {

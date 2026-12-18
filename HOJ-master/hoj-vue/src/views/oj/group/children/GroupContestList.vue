@@ -546,7 +546,7 @@ export default {
   margin-left: -20px;
   margin-top: 10px;
   width: 100%;
-  border-bottom: 1px solid rgba(187, 187, 187, 0.5);
+  border-bottom: 1px solid var(--line);
   list-style: none;
   text-align: center;
 }
@@ -561,7 +561,7 @@ export default {
   margin-bottom: 0;
 }
 #contest-list .contest-main .contest-title a.entry {
-  color: #495060;
+  color: var(--text);
 }
 #contest-list .contest-main .contest-title a:hover {
   color: #2d8cf0;

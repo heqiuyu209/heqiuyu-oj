@@ -168,7 +168,6 @@
             <span><a
                 @click="getTrainingProblemById(problem.problemId)"
                 class="emphasis"
-                style="color:#495060;"
               >{{ problem.problemId }}</a></span>
           </template>
           <template v-slot="{ row }">
@@ -417,10 +416,10 @@ export default {
   }
 }
 a.emphasis {
-  color: #495060 !important;
+  color: var(--text);
 }
 a.emphasis:hover {
-  color: #2d8cf0 !important;
+  color: var(--accent);
 }
 
 /deep/.vxe-table .vxe-header--column:not(.col--ellipsis) {
@@ -451,7 +450,7 @@ a.emphasis:hover {
   font-weight: bold;
 }
 .judge-time {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--muted);
   font-size: 12px;
 }
 </style>

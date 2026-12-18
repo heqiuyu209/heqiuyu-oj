@@ -46,7 +46,7 @@ export default {
 </script>
 <style scoped>
 .paper-page { max-width: 1440px; margin: 0 auto; padding: 28px 24px; color: var(--text); }
-.paper-list { padding: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.paper-list { padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 h1 { margin: 8px 0 12px; font-size: 30px; } header > p { color: var(--muted); line-height: 1.7; } .eyebrow { color: var(--accent); font-size: 12px; letter-spacing: .12em; }
 .search { display: flex; gap: 12px; margin: 20px 0; } .search .el-input { max-width: 420px; }
 .paper-grid { min-height: 120px; }.paper-card { display: flex; gap: 20px; align-items: center; padding: 24px 0; border-bottom: 1px solid var(--line); }.paper-icon { width: 54px; height: 64px; border-radius: 10px; background: var(--primary-soft); color: var(--accent); display: grid; place-items: center; font-size: 28px; flex-shrink: 0; }
