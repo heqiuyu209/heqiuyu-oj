@@ -175,7 +175,15 @@
                   v-if="!contestID && !groupID && problemData.problem.isRemote && /^(CF|AC|NC)-/.test(problemData.problem.problemId || '') && problemData.problem.id"
                   :key="problemData.problem.id" :pid="problemData.problem.id"
                   :show-source-link="!codeforcesSourceUrl" @change="changeRemoteLanguage" />
-                <StatementHighlighter :scope-key="statementHighlightKey" :notes-key="problemNotesKey" :content-signature="statementSignature">
+                <StatementHighlighter
+                  :scope-key="statementHighlightKey"
+                  :notes-key="problemNotesKey"
+                  :content-signature="statementSignature"
+                  :cbm-clouds="cbmClouds"
+                  :cbm-disabled="cbmDisabled"
+                  @cbm-shown="onCbmShown"
+                  @cbm-ask="onCbmAsk"
+                  @cbm-dismiss="onCbmDismiss">
                 <div id="problem-content">
                   <template v-if="problemData.problem.description">
                     <p class="title">{{ $t('m.Description') }}</p>
@@ -762,7 +770,9 @@ import {
   PROBLEM_LEVEL,
 } from "@/common/constants";
 import { pie, largePie } from "./chartData";
+import axios from 'axios';
 import api from "@/common/api";
+import aiApi from '@/common/aiApi';
 import { responseData, errorMessage } from '@/common/objective';
 import { publishAiPageContext } from '@/common/aiPageContext';
 import { inspectCppCodeHints, buildVerdictPrompts } from '@/common/codeQuickHints';
@@ -776,6 +786,17 @@ import ProblemHorizontalMenu from "@/components/oj/common/ProblemHorizontalMenu"
 import Markdown from "@/components/oj/common/Markdown";
 // 只显示这些状态的图形占用
 const filtedStatus = ["wa", "ce", "ac", "pa", "tle", "mle", "re", "pe"];
+const CBM_MIN_FAIL_STREAK = 3;
+
+function hashCodeText(lang, code) {
+  const input = String(lang || '') + '\n' + String(code || '').trim();
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = (h * 16777619) >>> 0;
+  }
+  return h.toString(16);
+}
 
 export default {
   name: "ProblemDetails",
@@ -836,6 +857,13 @@ export default {
       aiLastTestJudge: null,
       aiStaticHints: [],
       aiHintTimer: null,
+      cbmClouds: [],
+      cbmProblemFingerprint: '',
+      cbmFailStreak: 0,
+      cbmLastCheckedHash: '',
+      cbmDismissedIds: [],
+      cbmCancelSource: null,
+      cbmContestBlocked: false,
       problemData: {
         problem: {
           difficulty: 0,
@@ -905,11 +933,14 @@ export default {
     this.proctorSnapshotTimer = setInterval(() => {
       this.captureProctorSnapshot('TIMER');
     }, 25000);
+    window.addEventListener('hoj-ai-access-changed', this.onAiAccessChanged);
   },
   beforeDestroy() {
     clearInterval(this.virtualTimer);
     clearInterval(this.proctorSnapshotTimer);
     clearTimeout(this.aiHintTimer);
+    window.removeEventListener('hoj-ai-access-changed', this.onAiAccessChanged);
+    this.abortAndClearCbm(false);
     publishAiPageContext(this._uid, null);
   },
   methods: {
@@ -964,10 +995,126 @@ export default {
       if (!this.isAiProactiveAllowed() || !resData) return;
       if (Number(resData.status) === Number(JUDGE_STATUS_RESERVE.ac)) {
         this.aiLastTestJudge = null;
+        this.resetCbmOnAc();
       } else {
         this.aiLastTestJudge = { status: resData.status, stderr: resData.stderr, ts: Date.now() };
+        this.recordCbmFailure('SELF_TEST', resData.status);
       }
       this.publishCurrentAiPageContext();
+    },
+    onAiAccessChanged() {
+      this.abortAndClearCbm(true);
+    },
+    abortAndClearCbm(markBlocked) {
+      if (this.cbmCancelSource) {
+        this.cbmCancelSource.cancel('cbm-aborted');
+        this.cbmCancelSource = null;
+      }
+      this.cbmClouds = [];
+      this.cbmProblemFingerprint = '';
+      if (markBlocked) {
+        this.cbmContestBlocked = true;
+      }
+    },
+    resetCbmOnAc() {
+      this.cbmFailStreak = 0;
+      this.abortAndClearCbm(false);
+    },
+    recordCbmFailure(triggerSource, rawStatus) {
+      const st = Number(rawStatus);
+      if (st === Number(JUDGE_STATUS_RESERVE.ac)
+        || st === Number(JUDGE_STATUS_RESERVE.ce)
+        || st === Number(JUDGE_STATUS_RESERVE.ca)
+        || st === Number(JUDGE_STATUS_RESERVE.se)) {
+        return;
+      }
+      this.cbmFailStreak += 1;
+      if (this.cbmFailStreak >= CBM_MIN_FAIL_STREAK) {
+        this.triggerCbmCheck(triggerSource, String(st));
+      }
+    },
+    async triggerCbmCheck(triggerSource, verdict) {
+      if (this.cbmDisabled || !this.problemID) return;
+      const snapshot = this.readProblemEditor();
+      const nonEmptyLines = String(snapshot.code || '').split(/\r?\n/).filter(line => line.trim().length > 0).length;
+      if (nonEmptyLines < 15) return;
+      const codeHash = hashCodeText(snapshot.language, snapshot.code);
+      if (codeHash === this.cbmLastCheckedHash) return;
+
+      if (this.cbmCancelSource) {
+        this.cbmCancelSource.cancel('cbm-superseded');
+      }
+      const source = axios.CancelToken.source();
+      this.cbmCancelSource = source;
+      const targetProblemId = String(this.problemID);
+      try {
+        const res = await aiApi.aiProblemCbmCheck({
+          reference: {
+            kind: 'PROGRAMMING',
+            problemId: targetProblemId,
+            groupId: this.groupID ? Number(this.groupID) : null,
+          },
+          language: snapshot.language || '',
+          code: snapshot.code || '',
+          codeHash,
+          triggerSource,
+          verdict,
+        }, { cancelToken: source.token });
+        if (this._isDestroyed || this.cbmDisabled || source !== this.cbmCancelSource || String(this.problemID || '') !== targetProblemId) {
+          return;
+        }
+        const data = res && res.data ? res.data.data : null;
+        if (!data) return;
+        if (data.blocked === true) {
+          this.abortAndClearCbm(true);
+          return;
+        }
+        this.cbmLastCheckedHash = codeHash;
+        const incoming = Array.isArray(data.clouds) ? data.clouds : [];
+        const visible = incoming.filter(item => item && item.constraintId && !this.cbmDismissedIds.includes(item.constraintId));
+        this.cbmProblemFingerprint = data.problemFingerprint || '';
+        this.cbmClouds = visible.slice(0, 1);
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+        const status = err && err.response ? err.response.status : 0;
+        if (status === 403) {
+          this.abortAndClearCbm(true);
+        }
+      } finally {
+        if (this.cbmCancelSource === source) {
+          this.cbmCancelSource = null;
+        }
+      }
+    },
+    sendCbmFeedback(cloud, eventType) {
+      const pid = this.problemData && this.problemData.problem ? Number(this.problemData.problem.id) : 0;
+      if (!pid || !this.cbmProblemFingerprint || !cloud || !cloud.constraintId || this.cbmDisabled) return;
+      aiApi.aiProactiveFeedback({
+        pid,
+        problemFingerprint: this.cbmProblemFingerprint,
+        constraintId: cloud.constraintId,
+        category: cloud.category || 'STATEMENT',
+        eventType,
+      }).catch(() => {});
+    },
+    onCbmShown(cloud) {
+      this.sendCbmFeedback(cloud, 'SHOWN');
+    },
+    onCbmDismiss(cloud) {
+      if (cloud && cloud.constraintId && !this.cbmDismissedIds.includes(cloud.constraintId)) {
+        this.cbmDismissedIds = this.cbmDismissedIds.concat([cloud.constraintId]);
+      }
+      this.cbmClouds = this.cbmClouds.filter(item => !cloud || item.constraintId !== cloud.constraintId);
+      this.sendCbmFeedback(cloud, 'DISMISSED');
+    },
+    onCbmAsk(cloud) {
+      this.sendCbmFeedback(cloud, 'CLICKED');
+      if (!cloud || !cloud.checkQuestion || this.cbmDisabled) return;
+      window.dispatchEvent(new CustomEvent('hoj-ai-open-problem', {
+        detail: {
+          prefillQuestion: '关于题面约束核对：「' + cloud.checkQuestion + '」请结合我当前代码帮我排查哪里和题意不一致，先不要直接给完整代码。',
+        },
+      }));
     },
     readProblemEditor() {
       const component = this.$refs.codeEditor;
@@ -1437,10 +1584,12 @@ export default {
                   if (Number(sub.status) === Number(JUDGE_STATUS_RESERVE.ac)) {
                     this.aiVerdictHistory = [];
                     this.aiLastTestJudge = null;
+                    this.resetCbmOnAc();
                   } else {
                     this.aiVerdictHistory = this.aiVerdictHistory
                       .concat([{ submitId, status: sub.status, errorMessage: sub.errorMessage }])
                       .slice(-5);
+                    this.recordCbmFailure('SUBMISSION', sub.status);
                   }
                   this.publishCurrentAiPageContext();
                 }
@@ -1674,6 +1823,7 @@ export default {
       });
     },
     beforeLeaveDo(cid){
+      this.abortAndClearCbm(false);
       this.saveCurrentDraft();
       clearInterval(this.refreshStatus);
       storage.set(buildIndividualLanguageAndSettingKey(), {
@@ -1741,6 +1891,9 @@ export default {
     },
     supportsPersonalRemote() { return !this.virtualRunId && !this.isObjective && this.problemData.problem.isRemote && /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(this.problemData.problem.problemId || ''); },
     isObjective() { return ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_BLANK'].includes(this.problemData.problem.questionType); },
+    cbmDisabled() {
+      return !this.isAuthenticated || !this.isAiProactiveAllowed() || this.cbmContestBlocked;
+    },
     problemTitleStatus() {
       if (!this.isAuthenticated || this.loading || this.isObjective) return '';
       if (this.virtualRunId) {
@@ -1861,12 +2014,23 @@ export default {
     openTestCaseDrawer() { this.resizeWatchHeight(); },
     code() { this.scheduleAiCodeInspection(); },
     language() { this.scheduleAiCodeInspection(); },
-    contestID() { this.scheduleAiCodeInspection(); },
-    virtualRunId() { this.scheduleAiCodeInspection(); },
+    contestID() {
+      this.scheduleAiCodeInspection();
+      if (this.contestID) this.abortAndClearCbm(true);
+    },
+    virtualRunId() {
+      this.scheduleAiCodeInspection();
+      if (this.virtualRunId) this.abortAndClearCbm(true);
+    },
     $route() {
       this.aiVerdictHistory = [];
       this.aiLastTestJudge = null;
       this.aiStaticHints = [];
+      this.cbmFailStreak = 0;
+      this.cbmLastCheckedHash = '';
+      this.cbmDismissedIds = [];
+      this.cbmContestBlocked = false;
+      this.abortAndClearCbm(false);
       clearTimeout(this.aiHintTimer);
       publishAiPageContext(this._uid, null);
       this.initProblemCodeAndSetting();

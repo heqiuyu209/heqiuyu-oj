@@ -103,4 +103,20 @@ public final class AiDTO {
         private List<Message> messages;
         private String modelFingerprint;
     }
+    @Getter @Setter public static class CbmCheck {
+        private ProblemReference reference;
+        private String language;
+        private String code;
+        private String codeHash;
+        private String triggerSource;
+        private String verdict;
+        private String modelFingerprint;
+    }
+    @Getter @Setter public static class ProactiveFeedback {
+        private Long pid;
+        private String problemFingerprint;
+        private String constraintId;
+        private String category;
+        private String eventType;
+    }
 }

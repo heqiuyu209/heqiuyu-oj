@@ -64,21 +64,21 @@ public class AiAssistantManager {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT base_url,model,key_ciphertext FROM ai_user_setting WHERE uid=?", uid);
         return rows.isEmpty() ? null : rows.get(0);
     }
-    private Map<String, Object> setting(String uid) {
+    Map<String, Object> setting(String uid) {
         Map<String, Object> personal = personalSetting(uid);
         if (personal != null) return personal;
         if (sharedModels == null) return null;
         AiSharedModelService.ResolvedModel shared = sharedModels.resolveShared();
         return shared == null ? null : shared.asRow();
     }
-    private static String secretOwner(Map<String, Object> row, String uid) {
+    static String secretOwner(Map<String, Object> row, String uid) {
         Object owner = row == null ? null : row.get("secret_owner");
         return owner instanceof String && !((String) owner).isEmpty() ? (String) owner : uid;
     }
-    private boolean consumeSharedQuota(String uid, Map<String, Object> row) {
+    boolean consumeSharedQuota(String uid, Map<String, Object> row) {
         return sharedModels != null && sharedModels.consumeQuotaIfShared(uid, row);
     }
-    private void refundSharedQuota(String uid, boolean consumed) {
+    void refundSharedQuota(String uid, boolean consumed) {
         if (consumed && sharedModels != null) sharedModels.refundQuota(uid, true);
     }
     static String settingsFingerprint(Map<String,Object> row){

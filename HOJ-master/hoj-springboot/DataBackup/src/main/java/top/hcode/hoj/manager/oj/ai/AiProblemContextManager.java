@@ -53,10 +53,21 @@ public class AiProblemContextManager {
     Context teaching(String uid, AiDTO.ProblemReference supplied) {
         require(supplied != null && "PROGRAMMING".equals(supplied.getKind())
                 && supplied.getContestId() == null);
-        return read(uid, supplied, true);
+        return read(uid, supplied, true, false);
+    }
+    Context publicCbm(String uid, AiDTO.ProblemReference supplied) {
+        require(supplied != null && "PROGRAMMING".equals(supplied.getKind())
+                && supplied.getContestId() == null && supplied.getRunId() == null
+                && supplied.getQuestionKey() == null);
+        return read(uid, supplied, true, true);
     }
     private Context read(String uid,AiDTO.ProblemReference supplied, boolean teaching) {
-        access.requireChat(uid);require(supplied!=null);
+        return read(uid, supplied, teaching, false);
+    }
+    private Context read(String uid,AiDTO.ProblemReference supplied, boolean teaching, boolean silentNonContest) {
+        if (silentNonContest) access.requireNonContestSilent(uid);
+        else access.requireChat(uid);
+        require(supplied!=null);
         AiDTO.ProblemReference ref=new AiDTO.ProblemReference();ref.setKind(supplied.getKind());
         Map<String,Object> material=new LinkedHashMap<>();Long originProblemId=null;
         List<String> tags = new ArrayList<>();
@@ -88,6 +99,7 @@ public class AiProblemContextManager {
                 originProblemId=p.getId();
                 material.put("questionType","PROGRAMMING");material.put("title",text(p.getTitle()));material.put("source",text(p.getSource()));material.put("displayId",ref.getProblemId());
                 material.put("stem",text(p.getDescription()));material.put("input",text(p.getInput()));material.put("output",text(p.getOutput()));material.put("examples",text(p.getExamples()));
+                if (silentNonContest) material.put("hint", text(p.getHint()));
                 material.put("timeLimitMs",p.getTimeLimit());material.put("memoryLimitMiB",p.getMemoryLimit());
             } else {
                 require(Arrays.asList("OBJECTIVE_RUN","PAPER_RUN").contains(ref.getKind()));require(positive(supplied.getRunId()));
@@ -121,7 +133,9 @@ public class AiProblemContextManager {
             byte[] body=json.writeValueAsBytes(Arrays.asList(ref,material,originProblemId));
             if(!teaching&&(body.length>65536||json.writeValueAsString(material).length()>24000))throw new ObjectiveException(400,"题面过长，请取消附带题面，摘取需要讨论的部分后提问");
             byte[] digest=MessageDigest.getInstance("SHA-256").digest(body);StringBuilder hex=new StringBuilder();for(byte value:digest)hex.append(String.format("%02x",value&255));
-            access.requireChat(uid);return new Context(ref,material,hex.toString(),originProblemId,tags,teaching);
+            if (silentNonContest) access.requireNonContestSilent(uid);
+            else access.requireChat(uid);
+            return new Context(ref,material,hex.toString(),originProblemId,tags,teaching);
         } catch(ObjectiveException e) { throw e; } catch(Exception e) { throw new ObjectiveException(503,"题面上下文暂不可用"); }
     }
     public Context confirmed(String uid,AiDTO.ProblemContext dto) {

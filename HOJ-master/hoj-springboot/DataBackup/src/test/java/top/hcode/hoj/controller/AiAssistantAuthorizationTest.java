@@ -13,6 +13,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.controller.admin.AiProblemHelpAdminController;
 import top.hcode.hoj.controller.oj.AiAssistantController;
 import top.hcode.hoj.manager.oj.ai.AiAssistantManager;
+import top.hcode.hoj.manager.oj.ai.AiCbmCloudManager;
 import top.hcode.hoj.manager.oj.ai.AiConversationHistory;
 import top.hcode.hoj.manager.oj.ai.AiProblemHelpStore;
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,7 +21,7 @@ import static org.mockito.Mockito.*;
 
 class AiAssistantAuthorizationTest {
     DefaultSecurityManager security; AiAssistantController controller; AiAssistantManager manager;
-    AiConversationHistory history;
+    AiConversationHistory history; AiCbmCloudManager cbmCloudManager;
     @BeforeEach void setup() {
         security=new DefaultSecurityManager(new AuthorizingRealm() {
             @Override protected AuthenticationInfo doGetAuthenticationInfo(AuthenticationToken token) { return new SimpleAuthenticationInfo(token.getPrincipal(),"test",getName()); }
@@ -29,6 +30,7 @@ class AiAssistantAuthorizationTest {
         ThreadContext.bind(security);manager=mock(AiAssistantManager.class);
         AiAssistantController target=new AiAssistantController();ReflectionTestUtils.setField(target,"manager",manager);
         history=mock(AiConversationHistory.class);ReflectionTestUtils.setField(target,"history",history);
+        cbmCloudManager=mock(AiCbmCloudManager.class);ReflectionTestUtils.setField(target,"cbmCloudManager",cbmCloudManager);
         AuthorizationAttributeSourceAdvisor advisor=new AuthorizationAttributeSourceAdvisor();advisor.setSecurityManager(security);
         ProxyFactory factory=new ProxyFactory(target);factory.setProxyTargetClass(true);factory.addAdvisor(advisor);controller=(AiAssistantController)factory.getProxy();
     }
@@ -69,6 +71,19 @@ class AiAssistantAuthorizationTest {
     @Test void problemPreviewUsesTheActualMethodAdvisorForAllThreeActorTypes() {
         assertThrows(UnauthenticatedException.class,()->controller.problemContext(null));login("restricted");assertThrows(UnauthorizedException.class,()->controller.problemContext(null));verifyNoInteractions(manager);
         login("user");controller.problemContext(null);verify(manager).problemContext(null);
+    }
+    @Test void cbmCloudEndpointsRequireAuthAndSubmitPermission() {
+        assertThrows(UnauthenticatedException.class, () -> controller.problemCbmCheck(null));
+        assertThrows(UnauthenticatedException.class, () -> controller.proactiveFeedback(null));
+        login("restricted");
+        assertThrows(UnauthorizedException.class, () -> controller.problemCbmCheck(null));
+        assertThrows(UnauthorizedException.class, () -> controller.proactiveFeedback(null));
+        verifyNoInteractions(cbmCloudManager);
+        login("user");
+        controller.problemCbmCheck(null);
+        controller.proactiveFeedback(null);
+        verify(cbmCloudManager).check(null);
+        verify(cbmCloudManager).recordFeedback(null);
     }
     @Test void teachingMaterialPublicationRequiresAnAdministratorOnEachMethod() {
         AiProblemHelpStore store = mock(AiProblemHelpStore.class);

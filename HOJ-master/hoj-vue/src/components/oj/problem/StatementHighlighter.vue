@@ -1,21 +1,55 @@
 <template>
-  <div ref="host" class="statement-highlighter" @mouseup="onPointerEnd" @keyup="onKeyEnd" @click="onHostClick">
-    <slot />
-    <div v-if="popover.open" ref="popover" class="statement-hl-popover" :style="popoverStyle" role="dialog" aria-label="题面划词标记">
-      <div class="statement-hl-row">
-        <button v-for="c in colors" :key="c.id" type="button" class="hl-swatch"
-          :class="{ active: activeColor === c.id }" :style="{ background: c.swatch }"
-          :title="'标记为' + c.label" :aria-label="'标记为' + c.label" @click="chooseColor(c.id)" />
-        <button type="button" class="hl-btn" @click="toggleNoteEditor">
-          {{ editingNote ? '收起批注' : (activeMark && activeMark.note ? '改批注' : '加批注') }}
-        </button>
-        <button v-if="notesKey" type="button" class="hl-btn" @click="sendToNotes">摘录到笔记</button>
-        <button v-if="activeMark" type="button" class="hl-btn danger" @click="removeActive">删除</button>
+  <div ref="shell" class="statement-highlighter-shell" :class="{ 'has-cbm-clouds': !cbmDisabled && resolvedClouds.length > 0 }">
+    <div ref="host" class="statement-highlighter" @mouseup="onPointerEnd" @keyup="onKeyEnd" @click="onHostClick">
+      <slot />
+      <div v-if="popover.open" ref="popover" class="statement-hl-popover" :style="popoverStyle" role="dialog" aria-label="题面划词标记">
+        <div class="statement-hl-row">
+          <button v-for="c in colors" :key="c.id" type="button" class="hl-swatch"
+            :class="{ active: activeColor === c.id }" :style="{ background: c.swatch }"
+            :title="'标记为' + c.label" :aria-label="'标记为' + c.label" @click="chooseColor(c.id)" />
+          <button type="button" class="hl-btn" @click="toggleNoteEditor">
+            {{ editingNote ? '收起批注' : (activeMark && activeMark.note ? '改批注' : '加批注') }}
+          </button>
+          <button v-if="notesKey" type="button" class="hl-btn" @click="sendToNotes">摘录到笔记</button>
+          <button v-if="activeMark" type="button" class="hl-btn danger" @click="removeActive">删除</button>
+        </div>
+        <div v-if="editingNote" class="statement-hl-note">
+          <input v-model="noteDraft" type="text" maxlength="300" placeholder="输入简短批注…" aria-label="批注内容"
+            @keydown.enter.prevent="saveNote" />
+          <button type="button" class="hl-btn primary" @click="saveNote">保存</button>
+        </div>
       </div>
-      <div v-if="editingNote" class="statement-hl-note">
-        <input v-model="noteDraft" type="text" maxlength="300" placeholder="输入简短批注…" aria-label="批注内容"
-          @keydown.enter.prevent="saveNote" />
-        <button type="button" class="hl-btn primary" @click="saveNote">保存</button>
+    </div>
+    <div v-if="!cbmDisabled && resolvedClouds.length" ref="cbmLayer" class="cbm-cloud-layer" aria-label="题意核对提醒">
+      <div
+        v-for="item in resolvedClouds"
+        :key="item.id"
+        class="cbm-cloud-anchor"
+        :style="{ top: item.top + 'px' }"
+        @mouseenter="openCloud(item.id)"
+      >
+        <button
+          type="button"
+          class="cbm-cloud-badge"
+          :class="{ active: activeCloudId === item.id }"
+          :title="item.cloud.checkQuestion"
+          :aria-label="'题意核对：' + item.cloud.checkQuestion"
+          @click.stop="toggleCloud(item.id)"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.5 19H9a5 5 0 0 1-.8-9.94A6 6 0 0 1 19.8 11 4 4 0 0 1 17.5 19z" />
+          </svg>
+        </button>
+        <div v-if="activeCloudId === item.id" class="cbm-cloud-popover" role="dialog" aria-label="题意核对气泡" @click.stop>
+          <div class="cbm-cloud-head">
+            <span class="cbm-cloud-tag">{{ categoryLabel(item.cloud.category) }}</span>
+            <button type="button" class="cbm-cloud-close" aria-label="忽略提醒" title="忽略提醒" @click.stop="dismissCloud(item.cloud)">×</button>
+          </div>
+          <p class="cbm-cloud-question">{{ item.cloud.checkQuestion }}</p>
+          <div class="cbm-cloud-actions">
+            <button type="button" class="cbm-cloud-ask" @click.stop="askCloud(item.cloud)">问助教继续排查</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -26,6 +60,7 @@ import { readPreference, savePreference } from '@/common/appearance';
 import { withLearningWorkspaceWrite } from '@/common/diagramBoard';
 import { readNoteDocument } from '@/common/noteDiagrams';
 import { HIGHLIGHT_COLORS, applyMarks, rangeToOffsets, readHighlights, saveHighlights } from '@/common/statementHighlights';
+import { CBM_CATEGORY_LABELS, resolveCbmAnchor, computeRightMarginTop } from '@/common/statementCbmAnchors';
 import myMessage from '@/common/message';
 
 function newId() {
@@ -38,6 +73,8 @@ export default {
     scopeKey: { type: String, required: true },
     notesKey: { type: String, default: '' },
     contentSignature: { type: String, default: '' },
+    cbmClouds: { type: Array, default: () => [] },
+    cbmDisabled: { type: Boolean, default: true },
   },
   data: () => ({
     colors: HIGHLIGHT_COLORS,
@@ -48,6 +85,10 @@ export default {
     observer: null,
     syncTimer: null,
     applying: false,
+    resolvedClouds: [],
+    activeCloudId: '',
+    shownCloudIds: [],
+    cbmTimer: null,
   }),
   computed: {
     activeMark() {
@@ -65,17 +106,38 @@ export default {
       immediate: true,
       handler() {
         this.closePopover();
+        this.shownCloudIds = [];
+        this.activeCloudId = '';
+        this.resolvedClouds = [];
         this.marks = readHighlights(this.scopeKey);
         this.scheduleRestore();
+        this.scheduleCbmResolve();
       },
     },
     contentSignature() {
       this.closePopover();
       this.scheduleRestore();
+      this.scheduleCbmResolve();
+    },
+    cbmClouds: {
+      deep: true,
+      handler() {
+        this.scheduleCbmResolve();
+      },
+    },
+    cbmDisabled(disabled) {
+      if (disabled) {
+        clearTimeout(this.cbmTimer);
+        this.resolvedClouds = [];
+        this.activeCloudId = '';
+      } else {
+        this.scheduleCbmResolve();
+      }
     },
   },
   mounted() {
     document.addEventListener('mousedown', this.onOutsideClick, true);
+    window.addEventListener('resize', this.scheduleCbmResolve);
     if (typeof MutationObserver !== 'undefined' && this.$refs.host) {
       this.observer = new MutationObserver(() => {
         if (!this.applying) this.scheduleRestore();
@@ -83,10 +145,13 @@ export default {
       this.observer.observe(this.$refs.host, { childList: true, subtree: true, characterData: true });
     }
     this.scheduleRestore();
+    this.scheduleCbmResolve();
   },
   beforeDestroy() {
     clearTimeout(this.syncTimer);
+    clearTimeout(this.cbmTimer);
     document.removeEventListener('mousedown', this.onOutsideClick, true);
+    window.removeEventListener('resize', this.scheduleCbmResolve);
     if (this.observer) {
       this.observer.disconnect();
       this.observer = null;
@@ -156,10 +221,63 @@ export default {
       this.popover.open = true;
     },
     onOutsideClick(event) {
+      if (this.activeCloudId && (!this.$refs.cbmLayer || !this.$refs.cbmLayer.contains(event.target))) {
+        this.activeCloudId = '';
+      }
       if (!this.popover.open) return;
       if (this.$refs.popover && this.$refs.popover.contains(event.target)) return;
       if (event.target && event.target.closest && event.target.closest('mark.hoj-stmt-mark')) return;
       this.closePopover();
+    },
+    categoryLabel(category) {
+      return CBM_CATEGORY_LABELS[category] || CBM_CATEGORY_LABELS.STATEMENT;
+    },
+    scheduleCbmResolve() {
+      clearTimeout(this.cbmTimer);
+      if (this.cbmDisabled || !Array.isArray(this.cbmClouds) || !this.cbmClouds.length) {
+        this.resolvedClouds = [];
+        this.activeCloudId = '';
+        return;
+      }
+      this.cbmTimer = setTimeout(() => {
+        this.$nextTick(this.resolveCbmPositions);
+      }, 60);
+    },
+    resolveCbmPositions() {
+      if (this.cbmDisabled || !this.$refs.host || !Array.isArray(this.cbmClouds) || !this.cbmClouds.length) {
+        this.resolvedClouds = [];
+        return;
+      }
+      const next = [];
+      for (let i = 0; i < this.cbmClouds.length; i++) {
+        const cloud = this.cbmClouds[i];
+        if (!cloud || !cloud.constraintId || !cloud.anchor) continue;
+        const resolved = resolveCbmAnchor(this.$refs.host, cloud.anchor);
+        const top = resolved && resolved.blockEl ? computeRightMarginTop(this.$refs.host, resolved.blockEl) : 8;
+        next.push({ id: cloud.constraintId, top, cloud });
+        if (!this.shownCloudIds.includes(cloud.constraintId)) {
+          this.shownCloudIds.push(cloud.constraintId);
+          this.$emit('cbm-shown', cloud);
+        }
+      }
+      this.resolvedClouds = next;
+      if (next.length && !this.activeCloudId) {
+        this.activeCloudId = next[0].id;
+      }
+    },
+    openCloud(id) {
+      if (!this.cbmDisabled) this.activeCloudId = id;
+    },
+    toggleCloud(id) {
+      if (this.cbmDisabled) return;
+      this.activeCloudId = this.activeCloudId === id ? '' : id;
+    },
+    askCloud(cloud) {
+      this.$emit('cbm-ask', cloud);
+    },
+    dismissCloud(cloud) {
+      if (this.activeCloudId === cloud.constraintId) this.activeCloudId = '';
+      this.$emit('cbm-dismiss', cloud);
     },
     closePopover() {
       this.popover.open = false;
@@ -249,8 +367,112 @@ export default {
 </script>
 
 <style scoped>
+.statement-highlighter-shell {
+  position: relative;
+}
+.statement-highlighter-shell.has-cbm-clouds .statement-highlighter {
+  padding-right: 34px;
+}
 .statement-highlighter {
   position: relative;
+}
+.cbm-cloud-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 38;
+  pointer-events: none;
+}
+.cbm-cloud-anchor {
+  position: absolute;
+  right: 2px;
+  pointer-events: auto;
+}
+.cbm-cloud-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(32, 134, 162, 0.36);
+  background: var(--panel, #fff);
+  color: var(--accent, #2086a2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(32, 134, 162, 0.16);
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.cbm-cloud-badge:hover,
+.cbm-cloud-badge.active {
+  background: var(--accent, #2086a2);
+  color: #fff;
+  transform: scale(1.06);
+}
+.cbm-cloud-popover {
+  position: absolute;
+  top: -4px;
+  right: 32px;
+  width: 264px;
+  max-width: calc(100vw - 48px);
+  background: var(--panel, #fff);
+  color: var(--text, #1f2937);
+  border: 1px solid rgba(32, 134, 162, 0.35);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 10px 12px;
+  z-index: 42;
+}
+.cbm-cloud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.cbm-cloud-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent, #2086a2);
+  background: rgba(32, 134, 162, 0.12);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.cbm-cloud-close {
+  border: none;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.cbm-cloud-close:hover {
+  color: var(--text, #1f2937);
+}
+.cbm-cloud-question {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text, #1f2937);
+}
+.cbm-cloud-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.cbm-cloud-ask {
+  border: 1px solid rgba(32, 134, 162, 0.45);
+  background: rgba(32, 134, 162, 0.1);
+  color: var(--accent, #2086a2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cbm-cloud-ask:hover {
+  background: var(--accent, #2086a2);
+  color: #fff;
 }
 .statement-hl-popover {
   position: absolute;

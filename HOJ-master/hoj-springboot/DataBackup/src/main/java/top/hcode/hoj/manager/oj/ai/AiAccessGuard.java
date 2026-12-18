@@ -46,6 +46,12 @@ public class AiAccessGuard {
             throw new ObjectiveException(403, "你正在参赛，所有 AI 助教入口暂时停用，比赛结束后恢复");
         }
     }
+    public void requireNonContestSilent(String uid) {
+        requireActiveUser(uid);
+        if (contestBlocked(uid)) {
+            throw new ObjectiveException(403, "比赛期间主动提示已自动停用");
+        }
+    }
     void fenceContestMode() {
         if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1 FOR SHARE", Boolean.class)))
             throw new ObjectiveException(403,"本站当前暂停 AI 助教");

@@ -597,7 +597,16 @@ export default {
       }
     },
     acceptProblem(descriptor) { if(JSON.stringify(descriptor)===JSON.stringify(this.problemDescriptor))return;this.closeScope();this.clearChat();this.problemDescriptor=descriptor; },
-    openProblem() { if (this.knowledgeLookup) this.toggleKnowledgeLookup(); this.tab='chat';this.show(); },
+    async openProblem(event) {
+      if (this.knowledgeLookup) this.toggleKnowledgeLookup();
+      this.tab = 'chat';
+      await this.show();
+      const prefill = event && event.detail && typeof event.detail.prefillQuestion === 'string'
+        ? event.detail.prefillQuestion.trim() : '';
+      if (prefill && !this.blocked && !this.pending && !this.knowledgeOnly) {
+        this.applyQuickPrompt(prefill);
+      }
+    },
     setIncludeProblem(value) { this.clearChat(true);this.includeProblem=value===true;if(this.includeProblem)this.loadProblemContext(); },
     async loadProblemContext() {
       if(!this.availableProblem||!this.includeProblem||this.blocked)return;

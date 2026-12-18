@@ -8,7 +8,7 @@ export const HIGHLIGHT_COLORS = [
 ];
 
 const COLOR_SET = new Set(HIGHLIGHT_COLORS.map(c => c.id));
-const FORBIDDEN_SELECTOR = '.katex, .katex-display, .MathJax, .mjx-container, pre, code, script, style, button, textarea, input, .copy, .statement-hl-popover, .sample-visualize-entry';
+const FORBIDDEN_SELECTOR = '.katex, .katex-display, .MathJax, .mjx-container, pre, code, script, style, button, textarea, input, .copy, .statement-hl-popover, .sample-visualize-entry, .cbm-cloud-layer';
 const MAX_MARKS = 100;
 const MAX_TEXT = 2000;
 const MAX_NOTE = 300;

@@ -148,6 +148,7 @@ services:
       - ./sqlAndsetting/wave3-learning-path.sql:/docker-entrypoint-initdb.d/28-wave3-learning-path.sql:ro
       - ./sqlAndsetting/perf-indexes.sql:/docker-entrypoint-initdb.d/29-perf-indexes.sql:ro
       - ./sqlAndsetting/knowledge-async-review.sql:/docker-entrypoint-initdb.d/30-knowledge-async-review.sql:ro
+      - ./sqlAndsetting/ai-cbm-cloud.sql:/docker-entrypoint-initdb.d/31-ai-cbm-cloud.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

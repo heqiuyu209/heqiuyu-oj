@@ -24,6 +24,7 @@ public class AiAssistantController {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AiAssistantController.class);
     @Autowired private AiAssistantManager manager;
     @Autowired private top.hcode.hoj.manager.oj.ai.AiConversationHistory history;
+    @Autowired(required = false) private top.hcode.hoj.manager.oj.ai.AiCbmCloudManager cbmCloudManager;
     private final ObjectMapper json = new ObjectMapper();
     @ModelAttribute public void noCache(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
     private CommonResult<Map<String, Object>> execute(Supplier<Map<String, Object>> action) {
@@ -101,4 +102,12 @@ public class AiAssistantController {
     public CommonResult<Map<String, Object>> explain(@RequestBody AiDTO.RecommendationExplanation dto) { return execute(() -> manager.explain(dto)); }
     @PostMapping("/compare/analyze") @RequiresAuthentication @RequiresPermissions("submit")
     public CommonResult<Map<String, Object>> analyzeCompare(@RequestBody AiDTO.CompareAnalysis dto) { return execute(() -> manager.analyzeCompare(dto)); }
+    @PostMapping("/problem-cbm-check") @RequiresAuthentication @RequiresPermissions("submit")
+    public CommonResult<Map<String, Object>> problemCbmCheck(@RequestBody AiDTO.CbmCheck dto) {
+        return execute(() -> cbmCloudManager == null ? java.util.Collections.emptyMap() : cbmCloudManager.check(dto));
+    }
+    @PostMapping("/proactive-feedback") @RequiresAuthentication @RequiresPermissions("submit")
+    public CommonResult<Map<String, Object>> proactiveFeedback(@RequestBody AiDTO.ProactiveFeedback dto) {
+        return execute(() -> cbmCloudManager == null ? java.util.Collections.emptyMap() : cbmCloudManager.recordFeedback(dto));
+    }
 }
