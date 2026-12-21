@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
@@ -141,6 +142,8 @@ class AiCbmCloudManagerTest {
 
     @Test
     void postLlmContestRaceDiscardsResultWithoutReturningClouds() throws Exception {
+        when(redis.execute(any(RedisScript.class), anyList(), eq(String.valueOf(AiCbmCloudManager.DAILY_L2_LIMIT))))
+                .thenReturn(1L);
         AiProblemContextManager.Context ctx = makeContext(1001L, "输入整数 a 和 b，若成立输出 1，否则输出 0。", "");
         when(access.contestBlocked("stu1")).thenReturn(false, false, false, false, true);
         when(problemContexts.publicCbm(eq("stu1"), any())).thenReturn(ctx);
@@ -165,6 +168,7 @@ class AiCbmCloudManagerTest {
                 .thenReturn(new AiProviderClient.Completion("{\"matched\":true,\"constraintId\":\"c1\",\"confidence\":0.95,\"evidenceLine\":3,\"checkQuestion\":\"题面下标是从 1 开始还是从 0 开始？\"}", Collections.emptyMap()));
 
         Map<String, Object> res = manager.check(makeCheck("P1001", fifteenLines("int main(){ int x = 1; return 0; }")));
+        verify(provider).tutor(anyString(), anyString(), anyString(), anyList(), anyInt(), anyLong());
         assertEquals(Boolean.TRUE, res.get("blocked"));
         assertEquals(Collections.emptyList(), res.get("clouds"));
     }

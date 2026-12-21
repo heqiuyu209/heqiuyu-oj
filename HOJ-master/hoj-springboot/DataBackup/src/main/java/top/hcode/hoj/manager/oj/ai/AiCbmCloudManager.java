@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
@@ -32,6 +33,15 @@ public class AiCbmCloudManager {
     public static final int MAX_QUESTION_CHARS = 45;
     private static final String EXTRACTOR_VERSION = "v2";
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
+    private static final DefaultRedisScript<Long> RESERVE_DAILY_L2 = new DefaultRedisScript<>(
+            "local n = tonumber(redis.call('GET', KEYS[1]) or '0') " +
+            "if n >= tonumber(ARGV[1]) then return 0 end " +
+            "if n <= 0 or redis.call('TTL', KEYS[1]) == -1 then " +
+            "  redis.call('SET', KEYS[1], math.max(n, 0) + 1, 'EX', 86400) " +
+            "else redis.call('INCR', KEYS[1]) end return 1", Long.class);
+    private static final DefaultRedisScript<Long> REFUND_DAILY_L2 = new DefaultRedisScript<>(
+            "if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then " +
+            "  return redis.call('DECR', KEYS[1]) end return 0", Long.class);
 
     private static final Set<String> VALID_EVENTS = new HashSet<>(Arrays.asList("SHOWN", "CLICKED", "DISMISSED", "MUTE_TODAY"));
     private static final Pattern PRINTF_PRECISION = Pattern.compile("\\bprintf\\s*\\(\\s*\"[^\"]*%\\.\\d+l?[fge]");
@@ -486,7 +496,8 @@ public class AiCbmCloudManager {
     private List<ConstraintItem> enrichConstraintsWithLlm(String uid, AiProblemContextManager.Context context, List<ConstraintItem> base) {
         Map<String, Object> row = assistantManager.setting(uid);
         if (row == null) return null;
-        if (dailyL2Count(uid) >= DAILY_L2_LIMIT) return null;
+        String counterKey = dailyKey(uid);
+        if (dailyL2Count(counterKey) >= DAILY_L2_LIMIT) return null;
         boolean quotaConsumed = false;
         boolean l2Counted = false;
         boolean upstreamDone = false;
@@ -496,7 +507,7 @@ public class AiCbmCloudManager {
             String model = (String) row.get("model");
             String key = secrets.decrypt(AiAssistantManager.secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             List<Map<String, String>> messages = buildExtractionMessages(context.material);
-            if (!incrementDailyL2Count(uid)) return null;
+            if (!incrementDailyL2Count(counterKey)) return null;
             l2Counted = true;
             quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 700, System.currentTimeMillis() + 15_000L);
@@ -513,7 +524,7 @@ public class AiCbmCloudManager {
             return null;
         } finally {
             if (l2Counted && !upstreamDone) {
-                decrementDailyL2Count(uid);
+                decrementDailyL2Count(counterKey);
             }
             if (quotaConsumed && !upstreamDone) {
                 assistantManager.refundSharedQuota(uid, true);
@@ -527,7 +538,8 @@ public class AiCbmCloudManager {
         Map<String, Object> row = assistantManager.setting(uid);
         if (row == null) return null;
         if (access.contestBlocked(uid)) return null;
-        if (dailyL2Count(uid) >= DAILY_L2_LIMIT) return null;
+        String counterKey = dailyKey(uid);
+        if (dailyL2Count(counterKey) >= DAILY_L2_LIMIT) return null;
 
         boolean quotaConsumed = false;
         boolean l2Counted = false;
@@ -537,7 +549,7 @@ public class AiCbmCloudManager {
             String model = (String) row.get("model");
             String key = secrets.decrypt(AiAssistantManager.secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             List<Map<String, String>> messages = buildVerificationMessages(language, rawCode, constraints, activeClaimTitles);
-            if (!incrementDailyL2Count(uid)) return null;
+            if (!incrementDailyL2Count(counterKey)) return null;
             l2Counted = true;
             quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 450, System.currentTimeMillis() + 18_000L);
@@ -552,7 +564,7 @@ public class AiCbmCloudManager {
             return null;
         } finally {
             if (l2Counted && !upstreamDone) {
-                decrementDailyL2Count(uid);
+                decrementDailyL2Count(counterKey);
             }
             if (quotaConsumed && !upstreamDone) {
                 assistantManager.refundSharedQuota(uid, true);
@@ -698,34 +710,30 @@ public class AiCbmCloudManager {
         return q;
     }
 
-    private int dailyL2Count(String uid) {
+    private int dailyL2Count(String key) {
         if (redis == null) return 0;
         try {
-            String raw = redis.opsForValue().get(dailyKey(uid));
+            String raw = redis.opsForValue().get(key);
             return raw == null ? 0 : Integer.parseInt(raw.trim());
         } catch (Exception e) {
             return DAILY_L2_LIMIT;
         }
     }
 
-    private boolean incrementDailyL2Count(String uid) {
+    private boolean incrementDailyL2Count(String key) {
         if (redis == null) return true;
         try {
-            String key = dailyKey(uid);
-            Long val = redis.opsForValue().increment(key);
-            if (Long.valueOf(1L).equals(val)) {
-                redis.expire(key, 86400L, TimeUnit.SECONDS);
-            }
-            return val != null && val <= DAILY_L2_LIMIT;
+            return Long.valueOf(1).equals(redis.execute(RESERVE_DAILY_L2,
+                    Collections.singletonList(key), Integer.toString(DAILY_L2_LIMIT)));
         } catch (Exception e) {
             return false;
         }
     }
 
-    private void decrementDailyL2Count(String uid) {
+    private void decrementDailyL2Count(String key) {
         if (redis == null) return;
         try {
-            redis.opsForValue().decrement(dailyKey(uid));
+            redis.execute(REFUND_DAILY_L2, Collections.singletonList(key));
         } catch (Exception ignored) {
         }
     }
