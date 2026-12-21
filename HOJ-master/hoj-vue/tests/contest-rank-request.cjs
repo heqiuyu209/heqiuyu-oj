@@ -4,12 +4,27 @@ const vm = require('vm');
 const path = require('path');
 const source = fs.readFileSync(path.join(__dirname, '../src/views/oj/contest/children/contestRankMixin.js'), 'utf8').replace(/^import .*\r?\n/gm, '').replace('export default', 'module.exports =');
 let requests;
-const context = { module: { exports: {} }, api: { getContestRank: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) }, mapGetters: () => ({}), mapState: () => ({}), clearInterval };
+const context = {
+  module: { exports: {} },
+  api: { getContestRank: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) },
+  ContestUpsolveMarks: {},
+  ContestRatingBanner: {},
+  mapGetters: () => ({}),
+  mapState: () => ({}),
+  clearInterval,
+};
 vm.runInNewContext(source, context);
 const mixin = context.module.exports, reply = total => ({ data: { data: { total, records: [{ uid: 'user' }] } } });
 function instance() {
   requests = []; const calls = [];
-  return Object.assign({ rankRequestGeneration: 0, showChart: true, $route: { params: { contestID: '6' } }, $refs: { chart: { showLoading: () => calls.push('show'), hideLoading: () => calls.push('hide') } }, applyToChart: () => calls.push('chart'), applyToTable: () => calls.push('table'), calls }, mixin.methods);
+  return Object.assign(mixin.data(), mixin.methods, {
+    showChart: true,
+    $route: { params: { contestID: '6' } },
+    $refs: { chart: { showLoading: () => calls.push('show'), hideLoading: () => calls.push('hide') } },
+    applyToChart: () => calls.push('chart'),
+    applyToTable: () => calls.push('table'),
+    calls,
+  });
 }
 (async () => {
   let component = instance(), pending = component.getContestRankData(); mixin.beforeDestroy.call(component); delete component.$refs.chart;

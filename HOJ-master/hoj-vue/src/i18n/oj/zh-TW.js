@@ -116,7 +116,6 @@ export const m = {
   Update_Password: '更新密碼',
   Update_Email: '更新郵箱',
   Update_Mobile: '更新手機號',
-  Captcha: '驗證碼',
   The_new_password_does_not_change: '新密碼未變動',
   The_new_email_does_not_change: '新郵箱未變動',
   The_new_mobile_does_not_change: '新手機號未變動',
@@ -222,7 +221,7 @@ export const m = {
   Reset: '重設',
   Username: '使用者名稱',
   Solved: '已解決',
-  AC: 'AC',
+  AC: '通過',
   OJ: 'OJ',
   Title: '標題',
   Begin_Time: '開始時間',
@@ -232,7 +231,6 @@ export const m = {
   Problem_ID: '題目ID',
   Total: '總數',
   AC_Rate: 'AC 通過率',
-  AC: '通過',
   Score: '分數',
 
   // /views/oj/problem/problemList.vue
@@ -484,7 +482,6 @@ export const m = {
 
   // /views/oj/contest/children/ContestRejudgeAdmin.vue
   Contest_Rejudge: '比賽重新測評',
-  ID: 'ID',
   Rejudge_All: '重測',
   Contest_Rejudge_Tips: '您確定重測所有提交記錄?',
   Rejudge_successfully: '重測成功',
@@ -716,7 +713,6 @@ export const m = {
 
   // /views/oj/group/GroupDiscussionList.vue
   No_Discussion: '暫無討論',
-  Problem_Discussion:'題目討論',
 
   // /views/oj/group/GroupProblemList.vue
   Cancel_Admin:'取消管理',

@@ -21,7 +21,7 @@ export const m = {
   System_Switch: '系統開關',
   Problem_Admin: '題目管理',
   Problem_List: '題目列表',
-  Create_Problem: '增加題目',
+  Create_Problem: '建立題目',
   Admin_Group_Apply_Problem:'團隊題目審批',
   Export_Import_Problem: '匯入|匯出題目',
   Training_Admin: '訓練管理',
@@ -210,7 +210,6 @@ export const m = {
   OI_Contest_Add_From_Public_Problem_Tips:'當前比賽為OI賽制：只支援匯入OI型別的題目和遠端題目',
   Original_Display: '原題顯示',
   Contest_Display: '比賽顯示',
-  Auth: '權限',
   Modified_User: '最近修改者',
   All_Problem: '全部題目',
   Public_Problem: '公開題目',
@@ -287,7 +286,6 @@ export const m = {
   Auto_Remove_the_Blank_at_the_End_of_Code: '自動去除程式碼每行末尾空白符',
   Publish_the_Judging_Result_of_Test_Data: '公開評測點資料結果',
   Edit_Problem: '編輯題目',
-  Create_Problem: '建立題目',
   Change_Judge_Mode: '注意：切換判題模式後可能會改變評測的邏輯！',
   Add_Tag_Error: '不要新增已有的標籤！',
 
@@ -375,8 +373,6 @@ export const m = {
   // /views/admin/training/Category.vue
   Add_Category: '新增分類',
   Update_Category: '修改分類',
-  To_Add: '新增',
-  To_Update: '更新',
 
   Category_Name: '分類名稱',
   Category_Color: '分類顏色',
@@ -419,7 +415,6 @@ export const m = {
   Real_Rank_After_Contest: '比賽完取消封榜',
   Seal_Rank_After_Contest: '比賽完繼續封榜',
   Edit_Contest: '編輯比賽',
-  Create_Contest: '建立比賽',
   Contest_Duration_Check: '比賽時長不能小於0',
   Contets_Time_Check: '開始時間應該早於結束時間',
   Print_Func: '列印功能',

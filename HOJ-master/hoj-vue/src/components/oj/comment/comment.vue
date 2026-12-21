@@ -616,12 +616,6 @@ export default {
     this.init();
   },
 
-  computed: {
-    ...mapGetters(['userInfo', 'isAuthenticated', 'isAdminRole']),
-    avatar() {
-      return this.$store.getters.userInfo.avatar;
-    },
-  },
   methods: {
     init() {
       let queryParams = Object.assign({}, this.query);

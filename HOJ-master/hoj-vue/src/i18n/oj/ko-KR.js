@@ -114,7 +114,6 @@ export const m = {
   Update_Password: '비밀번호 업데이트',
   Update_Email: '이메일 업데이트',
   Update_Mobile: '휴대폰 번호 업데이트',
-  Captcha: '인증코드',
   The_new_password_does_not_change: '새 비밀번호가 변경되지 않았습니다',
   The_new_email_does_not_change: '새 이메일이 변경되지 않았습니다',
   The_new_mobile_does_not_change: '새 휴대폰 번호가 변경되지 않았습니다',
@@ -220,7 +219,7 @@ export const m = {
   Reset: '초기화',
   Username: '사용자 이름',
   Solved: '해결',
-  AC: 'AC',
+  AC: '통과',
   OJ: 'OJ',
   Title: '제목',
   Begin_Time: '시작 시간',
@@ -230,7 +229,6 @@ export const m = {
   Problem_ID: '문제 ID',
   Total: '총계',
   AC_Rate: 'AC 통과율',
-  AC: '통과',
   Score: '점수',
 
   // /views/oj/problem/problemList.vue
@@ -482,7 +480,6 @@ export const m = {
 
   // /views/oj/contest/children/ContestRejudgeAdmin.vue
   Contest_Rejudge: '대회 재채점',
-  ID: 'ID',
   Rejudge_All: '모두 재채점',
   Contest_Rejudge_Tips: '모든 제출 기록을 재채점하시겠습니까?',
   Rejudge_successfully: '재채점 성공',
@@ -714,7 +711,6 @@ export const m = {
 
   // /views/oj/group/GroupDiscussionList.vue
   No_Discussion: '토론 없음',
-  Problem_Discussion:'문제 토론',
 
   // /views/oj/group/GroupProblemList.vue
   Cancel_Admin:'관리 취소',

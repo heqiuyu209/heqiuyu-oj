@@ -13,164 +13,58 @@ import router from '@/router'
 import store from "@/store"
 import utils from '@/common/utils'
 import i18n from '@/i18n'
-// import NProgress from 'nprogress' // nprogress插件
-// import 'nprogress/nprogress.css' // nprogress样式
 
-// // 配置NProgress进度条选项  —— 动画效果
-// NProgress.configure({ ease: 'ease', speed: 1000,showSpinner: false})
 Vue.prototype.$http = axios
 
 const isMobile = /ipad|iphone|midp|rv:1.2.3.4|ucweb|android|windows ce|windows mobile/.test(navigator.userAgent.toLowerCase());
 
+function showApiError(message) {
+  mMessage.error(message);
+  if (!isMobile) {
+    Vue.prototype.$notify.error({
+      title: i18n.t('m.Error'),
+      message,
+      duration: 5000,
+      offset: 50
+    });
+  }
+}
 
-// 请求超时时间
+function isPreviousSession(config) {
+  return config && config.headers && config.headers.Authorization &&
+    config.hojAuthEpoch !== store.getters.authEpoch;
+}
+
 axios.defaults.timeout = 90000;
 
-axios.interceptors.request.use(
+axios.interceptors.request.use(config => {
+  config.hojAuthEpoch = store.getters.authEpoch;
+  const token = localStorage.getItem('token');
+  if (token && config.url != '/api/login' && config.url != '/api/admin/login') {
+    config.headers.Authorization = token;
+  }
+  config.headers['Url-Type'] = config.url.split('/')[2] === 'admin' ? 'admin' : 'general';
+  return config;
+});
 
-  config => {
-    config.hojAuthEpoch = store.getters.authEpoch;
-
-    // NProgress.start();
-    // 每次发送请求之前判断vuex中是否存在token
-    // 如果存在，则统一在http请求的header都加上token，这样后台根据token判断你的登录情况
-    // 即使本地存在token，也有可能token是过期的，所以在响应拦截器中要对返回状态进行判断
-    const token = localStorage.getItem('token')
-    if(config.url != '/api/login' && config.url != '/api/admin/login'){
-      token && (config.headers.Authorization = token);
-    }
-    let type = config.url.split("/")[2];
-    if (type === 'admin') { // 携带请求区别是否为admin
-      config.headers['Url-Type'] = type
-    } else {
-      config.headers['Url-Type'] = 'general'
-    }
-
-    return config;
-  },
-  error => {
-    if (error.config && error.config.hojInlineError) return Promise.reject(error);
-    // NProgress.done();
-    mMessage.error(error.response.data.msg);
-    if (!isMobile) {
-      Vue.prototype.$notify.error({
-        title: i18n.t('m.Error'),
-        message: error.response.data.msg,
-        duration: 5000,
-        offset: 50
-      });
-    }
-    return Promise.error(error);
-  })
-
-// 响应拦截器
 axios.interceptors.response.use(
   response => {
-    // NProgress.done();
-    if (response.config && response.config.headers && response.config.headers.Authorization && response.config.hojAuthEpoch !== store.getters.authEpoch) return Promise.reject(new axios.Cancel('Previous login session'));
-    if (response.headers['refresh-token']) { // token续约！
-      store.commit('refreshUserToken', response.headers['authorization'])
+    if (isPreviousSession(response.config)) {
+      return Promise.reject(new axios.Cancel('Previous login session'));
+    }
+    if (response.headers['refresh-token']) {
+      store.commit('refreshUserToken', response.headers['authorization']);
     }
     if (response.data.status === 200 || response.data.status == undefined) {
       return Promise.resolve(response);
-    } else {
-      if (response.config && response.config.hojInlineError) return Promise.reject(response);
-      mMessage.error(response.data.msg);
-      if (!isMobile) {
-        Vue.prototype.$notify.error({
-          title: i18n.t('m.Error'),
-          message: response.data.msg,
-          duration: 5000,
-          offset: 50
-        });
-      }
-      return Promise.reject(response);
     }
-
+    if (!response.config || !response.config.hojInlineError) {
+      showApiError(response.data.msg);
+    }
+    return Promise.reject(response);
   },
-  // 服务器状态码不是200的情况
   error => {
-    // NProgress.done();
-    if (error.response) {
-      const config = error.response.config || error.config;
-      const inlineError = config && config.hojInlineError;
-      if (config && config.headers && config.headers.Authorization && config.hojAuthEpoch !== store.getters.authEpoch) return Promise.reject(new axios.Cancel('Previous login session'));
-      if (error.response.headers['refresh-token']) { // token续约！！
-        store.commit('refreshUserToken', error.response.headers['authorization'])
-      }
-      if (error.response.data instanceof Blob) { // 如果是文件操作的返回，由后续进行处理
-        return Promise.resolve(error.response);
-      }
-      if (inlineError && ![401, 403].includes(error.response.status)) return Promise.reject(error);
-      switch (error.response.status) {
-        // 401: 未登录 token过期
-        // 未登录则跳转登录页面，并携带当前页面的路径
-        // 在登录成功后返回当前页面，这一步需要在登录页操作。
-        case 401:
-          if (!inlineError && error.response.data.msg) {
-            mMessage.error(error.response.data.msg);
-            if (!isMobile) {
-              Vue.prototype.$notify.error({
-                title: i18n.t('m.Error'),
-                message: error.response.data.msg,
-                duration: 5000,
-                offset: 50
-              });
-            }
-          }
-          if (error.response.config.headers['Url-Type'] === 'admin') {
-            router.push("/admin/login")
-          } else {
-            store.commit('changeModalStatus', { mode: 'Login', visible: true });
-          }
-          store.commit('clearUserInfoAndToken');
-          break;
-        // 403
-        // 无权限访问或操作的请求
-        case 403:
-          if (!inlineError && error.response.data.msg) {
-            mMessage.error(error.response.data.msg);
-            if (!isMobile) {
-              Vue.prototype.$notify.error({
-                title: i18n.t('m.Error'),
-                message: error.response.data.msg,
-                duration: 5000,
-                offset: 50
-              });
-            }
-          }
-          let isAdminApi = error.response.config.url.startsWith('/api/admin');
-          store.dispatch('refreshUserAuthInfo').then((res)=>{
-            if(isAdminApi){
-              router.push("/admin")
-            }
-          })
-          break;
-        // 404请求不存在
-        case 404:
-          mMessage.error(i18n.t('m.Query_error_unable_to_find_the_resource_to_request'));
-          break;
-        // 其他错误，直接抛出错误提示
-        default:
-          if (error.response.data) {
-            if (error.response.data.msg) {
-              mMessage.error(error.response.data.msg);
-              if (!isMobile) {
-                Vue.prototype.$notify.error({
-                  title: i18n.t('m.Error'),
-                  message: error.response.data.msg,
-                  duration: 5000,
-                  offset: 50
-                });
-              }
-            } else {
-              mMessage.error(i18n.t('m.Server_error_please_refresh_again'));
-            }
-          }
-          break;
-      }
-      return Promise.reject(error);
-    } else { //处理断网或请求超时，请求没响应
+    if (!error.response) {
       if (error.config && error.config.hojInlineError) return Promise.reject(error);
       if (error.code == 'ECONNABORTED' || error.message.includes('timeout')) {
         mMessage.error(i18n.t('m.Request_timed_out_please_try_again_later'));
@@ -179,9 +73,50 @@ axios.interceptors.response.use(
       }
       return Promise.reject(error);
     }
+
+    const { response } = error;
+    const { status, data, headers } = response;
+    const config = response.config || error.config;
+    const inlineError = config && config.hojInlineError;
+    if (isPreviousSession(config)) {
+      return Promise.reject(new axios.Cancel('Previous login session'));
+    }
+    if (headers['refresh-token']) {
+      store.commit('refreshUserToken', headers['authorization']);
+    }
+    const isFileResponse = data instanceof Blob;
+    if (isFileResponse) return Promise.resolve(response);
+
+    const authError = status === 401 || status === 403;
+    if (inlineError && !authError) return Promise.reject(error);
+
+    if (authError) {
+      if (!inlineError && data.msg) showApiError(data.msg);
+      if (status === 401) {
+        if (response.config.headers['Url-Type'] === 'admin') {
+          router.push('/admin/login');
+        } else {
+          store.commit('changeModalStatus', { mode: 'Login', visible: true });
+        }
+        store.commit('clearUserInfoAndToken');
+      } else {
+        const isAdminApi = response.config.url.startsWith('/api/admin');
+        store.dispatch('refreshUserAuthInfo').then(() => {
+          if (isAdminApi) router.push('/admin');
+        });
+      }
+    } else if (status === 404) {
+      mMessage.error(i18n.t('m.Query_error_unable_to_find_the_resource_to_request'));
+    } else if (data) {
+      if (data.msg) {
+        showApiError(data.msg);
+      } else {
+        mMessage.error(i18n.t('m.Server_error_please_refresh_again'));
+      }
+    }
+    return Promise.reject(error);
   }
 );
-
 
 // 处理oj前台的请求
 const ojApi = {

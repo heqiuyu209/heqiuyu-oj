@@ -21,7 +21,7 @@ export const m = {
   System_Switch: '系统开关',
   Problem_Admin: '题目管理',
   Problem_List: '题目列表',
-  Create_Problem: '增加题目',
+  Create_Problem: '创建题目',
   Admin_Group_Apply_Problem:'团队题目审批',
   Export_Import_Problem: '导入|导出题目',
   Training_Admin: '训练管理',
@@ -210,7 +210,6 @@ export const m = {
   OI_Contest_Add_From_Public_Problem_Tips:'当前比赛为OI赛制：只支持导入OI类型的题目和远程题目',
   Original_Display: '原题显示',
   Contest_Display: '比赛显示',
-  Auth: '权限',
   Modified_User: '最近修改者',
   All_Problem: '全部题目',
   Public_Problem: '公开题目',
@@ -287,7 +286,6 @@ export const m = {
   Auto_Remove_the_Blank_at_the_End_of_Code: '自动去除代码每行末尾空白符',
   Publish_the_Judging_Result_of_Test_Data: '公开评测点数据结果',
   Edit_Problem: '编辑题目',
-  Create_Problem: '创建题目',
   Change_Judge_Mode: '注意：切换判题模式后可能会改变评测的逻辑！',
   Add_Tag_Error: '不要添加已有的标签！',
 
@@ -375,8 +373,6 @@ export const m = {
   // /views/admin/training/Category.vue
   Add_Category: '添加分类',
   Update_Category: '修改分类',
-  To_Add: '添加',
-  To_Update: '更新',
 
   Category_Name: '分类名称',
   Category_Color: '分类颜色',
@@ -419,7 +415,6 @@ export const m = {
   Real_Rank_After_Contest: '比赛完取消封榜',
   Seal_Rank_After_Contest: '比赛完继续封榜',
   Edit_Contest: '编辑比赛',
-  Create_Contest: '创建比赛',
   Contest_Duration_Check: '比赛时长不能小于0',
   Contets_Time_Check: '开始时间应该早于结束时间',
   Print_Func: '打印功能',

@@ -21,7 +21,7 @@ export const m = {
   System_Switch: 'システムスイッチ',
   Problem_Admin: '問題管理',
   Problem_List: '問題一覧',
-  Create_Problem: '問題追加',
+  Create_Problem: '問題作成',
   Admin_Group_Apply_Problem:'チーム問題審査',
   Export_Import_Problem: 'インポート｜エクスポート問題',
   Training_Admin: 'トレーニング管理',
@@ -210,7 +210,6 @@ export const m = {
   OI_Contest_Add_From_Public_Problem_Tips:'現在のコンテストはOI形式です：OIタイプの問題とリモート問題のみインポート可能です',
   Original_Display: '元の問題表示',
   Contest_Display: 'コンテスト表示',
-  Auth: '権限',
   Modified_User: '最終更新者',
   All_Problem: 'すべての問題',
   Public_Problem: '公開問題',
@@ -287,7 +286,6 @@ export const m = {
   Auto_Remove_the_Blank_at_the_End_of_Code: 'コード行末の空白を自動削除',
   Publish_the_Judging_Result_of_Test_Data: 'テストデータのジャッジ結果を公開',
   Edit_Problem: '問題編集',
-  Create_Problem: '問題作成',
   Change_Judge_Mode: '注意：ジャッジモードを切り替えるとジャッジロジックが変更される可能性があります！',
   Add_Tag_Error: '既存のタグを追加しないでください！',
 
@@ -375,8 +373,6 @@ export const m = {
   // /views/admin/training/Category.vue
   Add_Category: 'カテゴリ追加',
   Update_Category: 'カテゴリ更新',
-  To_Add: '追加',
-  To_Update: '更新',
 
   Category_Name: 'カテゴリ名',
   Category_Color: 'カテゴリ色',
@@ -419,7 +415,6 @@ export const m = {
   Real_Rank_After_Contest: 'コンテスト終了後にランキング非表示を解除',
   Seal_Rank_After_Contest: 'コンテスト終了後もランキング非表示を継続',
   Edit_Contest: 'コンテスト編集',
-  Create_Contest: 'コンテスト作成',
   Contest_Duration_Check: 'コンテスト時間は0より大きくなければなりません',
   Contets_Time_Check: '開始時間は終了時間より早くなければなりません',
   Print_Func: '印刷機能',

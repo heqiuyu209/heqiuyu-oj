@@ -114,7 +114,6 @@ export const m = {
   Update_Password: 'パスワードを更新',
   Update_Email: 'メールアドレスを更新',
   Update_Mobile: '携帯番号を更新',
-  Captcha: '認証コード',
   The_new_password_does_not_change: '新しいパスワードが変更されていません',
   The_new_email_does_not_change: '新しいメールアドレスが変更されていません',
   The_new_mobile_does_not_change: '新しい携帯番号が変更されていません',
@@ -220,7 +219,7 @@ export const m = {
   Reset: 'リセット',
   Username: 'ユーザー名',
   Solved: '解決済み',
-  AC: 'AC',
+  AC: '通過',
   OJ: 'OJ',
   Title: 'タイトル',
   Begin_Time: '開始時間',
@@ -230,7 +229,6 @@ export const m = {
   Problem_ID: '問題ID',
   Total: '合計',
   AC_Rate: 'AC 通過率',
-  AC: '通過',
   Score: 'スコア',
 
   // /views/oj/problem/problemList.vue
@@ -482,7 +480,6 @@ export const m = {
 
   // /views/oj/contest/children/ContestRejudgeAdmin.vue
   Contest_Rejudge: 'コンテスト再ジャッジ',
-  ID: 'ID',
   Rejudge_All: 'すべて再ジャッジ',
   Contest_Rejudge_Tips: 'すべての提出記録を再ジャッジしますか？',
   Rejudge_successfully: '再ジャッジ成功',
@@ -714,7 +711,6 @@ export const m = {
 
   // /views/oj/group/GroupDiscussionList.vue
   No_Discussion: 'ディスカッションはありません',
-  Problem_Discussion:'問題ディスカッション',
 
   // /views/oj/group/GroupProblemList.vue
   Cancel_Admin:'管理をキャンセル',

@@ -21,7 +21,7 @@ export const m = {
   System_Switch: '시스템 스위치',
   Problem_Admin: '문제 관리',
   Problem_List: '문제 목록',
-  Create_Problem: '문제 추가',
+  Create_Problem: '문제 생성',
   Admin_Group_Apply_Problem:'팀 문제 승인',
   Export_Import_Problem: '가져오기|내보내기 문제',
   Training_Admin: '훈련 관리',
@@ -210,7 +210,6 @@ export const m = {
   OI_Contest_Add_From_Public_Problem_Tips:'현재 대회는 OI 방식: OI 유형 문제와 원격 문제만 가져오기 가능',
   Original_Display: '원본 표시',
   Contest_Display: '대회 표시',
-  Auth: '권한',
   Modified_User: '최근 수정자',
   All_Problem: '모든 문제',
   Public_Problem: '공개 문제',
@@ -287,7 +286,6 @@ export const m = {
   Auto_Remove_the_Blank_at_the_End_of_Code: '코드 끝 공백 자동 제거',
   Publish_the_Judging_Result_of_Test_Data: '테스트 데이터 채점 결과 공개',
   Edit_Problem: '문제 편집',
-  Create_Problem: '문제 생성',
   Change_Judge_Mode: '주의: 채점 모드 변경시 채점 로직 변경 가능!',
   Add_Tag_Error: '기존 태그 추가 금지!',
 
@@ -375,8 +373,6 @@ export const m = {
   // /views/admin/training/Category.vue
   Add_Category: '분류 추가',
   Update_Category: '분류 수정',
-  To_Add: '추가',
-  To_Update: '수정',
 
   Category_Name: '분류 이름',
   Category_Color: '분류 색상',
@@ -419,7 +415,6 @@ export const m = {
   Real_Rank_After_Contest: '대회 후 봉인 해제',
   Seal_Rank_After_Contest: '대회 후 봉인 유지',
   Edit_Contest: '대회 편집',
-  Create_Contest: '대회 생성',
   Contest_Duration_Check: '대회 기간은 0보다 커야 함',
   Contets_Time_Check: '시작 시간은 종료 시간보다 빨라야 함',
   Print_Func: '인쇄 기능',

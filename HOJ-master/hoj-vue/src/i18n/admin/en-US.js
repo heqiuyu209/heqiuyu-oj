@@ -210,7 +210,6 @@ export const m = {
   Add_From_Public_Problem: 'Add From Public Problem',
   ACM_Contest_Add_From_Public_Problem_Tips:'ACM Contest: Only ACM type problem and Remote Judge problem can be imported',
   OI_Contest_Add_From_Public_Problem_Tips:'OI Contest: Only OI type problem and Remote Judge problem can be imported',
-  Auth: 'Auth',
   Modified_User: 'Modified User',
   All_Problem: 'All Problem',
   Public_Problem: 'Public Problem',
@@ -288,7 +287,6 @@ export const m = {
   Auto_Remove_the_Blank_at_the_End_of_Code: 'Automatically Remove Whitespace at The End of Each Line of Code',
   Publish_the_Judging_Result_of_Test_Data: 'Publish the Judging Result of Test Data',
   Edit_Problem: 'Edit Problem',
-  Create_Problem: 'Create Problem',
   Change_Judge_Mode: 'Note: switching the judgment mode may change the evaluation logic!',
   Add_Tag_Error: 'The tag has been added, please do not add it repeatedly!',
 
@@ -367,8 +365,6 @@ export const m = {
   // /views/admin/training/Category.vue
   Add_Category: 'Add Category',
   Update_Category: 'Update Category',
-  To_Add: 'Add',
-  To_Update: 'Update',
   Category_Name: 'Category Name',
   Category_Color: 'Category Color',
   Delete_Category_Tips: 'Are you sure you want to delete this category?',
@@ -421,7 +417,6 @@ export const m = {
   Real_Rank_After_Contest: 'Real Time Rank After Contest',
   Seal_Rank_After_Contest: 'Seal Rank After Contest',
   Edit_Contest: 'Edit Contest',
-  Create_Contest: 'Create Contest',
   Contest_Duration_Check: 'The duration of the contest cannot be less than or equal to zero!',
   Contets_Time_Check: 'The start time should be earlier than the end time!',
   Print_Func: 'Print Function',
