@@ -50,7 +50,7 @@ services:
   hoj-nacos:
     restart: unless-stopped
     ports: !override
-      - "${HOJ_APP_IP:?Set private application IP}:8848:8848"
+      - "${HOJ_NACOS_BIND_IP:-127.0.0.1}:8848:8848"
     environment:
       MYSQL_SERVICE_USER: hoj_registry
       MYSQL_SERVICE_PASSWORD: ${HOJ_REGISTRY_PASSWORD:?Generate app.env}

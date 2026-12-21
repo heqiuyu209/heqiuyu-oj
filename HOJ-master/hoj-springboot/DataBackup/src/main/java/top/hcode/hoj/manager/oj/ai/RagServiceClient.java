@@ -101,7 +101,7 @@ public class RagServiceClient {
                 || !("markdown".equals(dto.getFormat()) || "text".equals(dto.getFormat()) || "pdf".equals(dto.getFormat()) || "video".equals(dto.getFormat())))
             throw new ObjectiveException(400, "知识库入库内容无效");
         if("video".equals(dto.getFormat()))try{VideoTranscript.parse(dto.getContent());}catch(IllegalArgumentException error){throw new ObjectiveException(400,"视频时间轴无效");}
-        JsonNode result = post("ingest", dto, "pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_INGEST_TIMEOUT_MS : 115000);
+        JsonNode result = post("ingest", dto, "pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_INGEST_TIMEOUT_MS - 30000 : 115000);
         if (!sameVersion(result, dto) || !"INDEXED".equals(result.path("state").asText()) || !result.path("chunks").isIntegralNumber() || !result.path("chunks").canConvertToInt()
                 || result.path("chunks").asInt() < 1 || result.path("chunks").asInt() > ("pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_CHUNKS : 400)) throw invalidResult();
         return result.path("chunks").asInt();

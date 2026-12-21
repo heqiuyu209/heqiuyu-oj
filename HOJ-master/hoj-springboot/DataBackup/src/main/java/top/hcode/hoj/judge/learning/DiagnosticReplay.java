@@ -10,7 +10,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -25,16 +24,13 @@ import top.hcode.hoj.utils.Constants;
 import top.hcode.hoj.utils.RedisUtils;
 
 import java.net.SocketTimeoutException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 import static top.hcode.hoj.utils.Constants.Judge.STATUS_PRESENTATION_ERROR;
 import static top.hcode.hoj.utils.Constants.Judge.STATUS_RUNTIME_ERROR;
@@ -49,6 +45,7 @@ public class DiagnosticReplay {
     private static final int TIMEOUT = 5;
     private static final int MAX_ATTEMPTS = 2;
     private static final int DETAIL_BYTES = 256 * 1024;
+    private static final int LOCK_TTL_SECONDS = 30;
     private static final String LOCK_PREFIX = "hoj:learning:replay:";
 
     private final JdbcTemplate jdbc;
@@ -90,26 +87,24 @@ public class DiagnosticReplay {
             return response(cached, true);
         }
 
-        return jdbc.execute((ConnectionCallback<Map<String, Object>>) connection -> {
-            try (Locks locks = new Locks(connection)) {
-                if (!locks.acquire("submit:" + submitId)) {
-                    throw new ObjectiveException(409, "这条提交的诊断重跑正在进行");
-                }
-                Map<String, Object> current = cached(uid, submitId);
-                if (isFinal(current)) {
-                    return response(current, true);
-                }
-                if (mainQueueBusy() || (!locks.acquire("slot:0") && !locks.acquire("slot:1")) || mainQueueBusy()) {
-                    throw new ObjectiveException(429, "主判题繁忙或诊断名额已满，请稍后重试");
-                }
-                Map<String, Object> source = jdbc.queryForMap(
-                        "SELECT code,language FROM judge WHERE uid=? AND pid=? AND submit_id=?",
-                        uid, targetPid, submitId);
-                int attempts = current == null ? 1 : details(current).path("attempts").asInt(1) + 1;
-                JsonNode worker = requestWorker(submitId, problem, source, attempts);
-                return transaction.execute(status -> persist(uid, targetPid, submitId, submission.status, problem, worker));
+        try (RedisLocks locks = new RedisLocks(redis)) {
+            if (!locks.acquire("submit:" + submitId)) {
+                throw new ObjectiveException(409, "这条提交的诊断重跑正在进行");
             }
-        });
+            Map<String, Object> current = cached(uid, submitId);
+            if (isFinal(current)) {
+                return response(current, true);
+            }
+            if (mainQueueBusy() || (!locks.acquire("slot:0") && !locks.acquire("slot:1")) || mainQueueBusy()) {
+                throw new ObjectiveException(429, "主判题繁忙或诊断名额已满，请稍后重试");
+            }
+            Map<String, Object> source = jdbc.queryForMap(
+                    "SELECT code,language FROM judge WHERE uid=? AND pid=? AND submit_id=?",
+                    uid, targetPid, submitId);
+            int attempts = current == null ? 1 : details(current).path("attempts").asInt(1) + 1;
+            JsonNode worker = requestWorker(submitId, problem, source, attempts);
+            return transaction.execute(status -> persist(uid, targetPid, submitId, submission.status, problem, worker));
+        }
     }
 
     private boolean mainQueueBusy() {
@@ -243,39 +238,30 @@ public class DiagnosticReplay {
                 || STATUS_RUNTIME_ERROR.getStatus().equals(status);
     }
 
-    private static final class Locks implements AutoCloseable {
-        private final Connection connection;
+    private static final class RedisLocks implements AutoCloseable {
+        private final RedisUtils redis;
+        private final String ownerToken = UUID.randomUUID().toString();
         private final List<String> held = new ArrayList<>(2);
 
-        Locks(Connection connection) {
-            this.connection = connection;
+        RedisLocks(RedisUtils redis) {
+            this.redis = redis;
         }
 
-        boolean acquire(String suffix) throws SQLException {
+        boolean acquire(String suffix) {
             String name = LOCK_PREFIX + suffix;
-            if (execute("SELECT GET_LOCK(?,0)", name)) {
+            if (redis.getLock(name, LOCK_TTL_SECONDS, ownerToken)) {
                 held.add(name);
                 return true;
             }
             return false;
         }
 
-        private boolean execute(String sql, String name) throws SQLException {
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setString(1, name);
-                try (ResultSet rows = statement.executeQuery()) {
-                    return rows.next() && rows.getInt(1) == 1;
-                }
-            }
-        }
-
         @Override
         public void close() {
             for (int i = held.size() - 1; i >= 0; i--) {
-                try {
-                    execute("SELECT RELEASE_LOCK(?)", held.get(i));
-                } catch (SQLException failed) {
-                    LOG.warn("Unable to release diagnostic lock {}", held.get(i));
+                String name = held.get(i);
+                if (!redis.releaseLock(name, ownerToken)) {
+                    LOG.warn("Unable to release diagnostic lock {}", name);
                 }
             }
         }
