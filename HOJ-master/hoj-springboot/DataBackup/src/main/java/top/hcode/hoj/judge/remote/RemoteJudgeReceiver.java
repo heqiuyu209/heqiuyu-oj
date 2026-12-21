@@ -1,6 +1,5 @@
 package top.hcode.hoj.judge.remote;
 
-import cn.hutool.core.lang.UUID;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -23,13 +22,15 @@ import top.hcode.hoj.pojo.entity.contest.ContestRecord;
 import top.hcode.hoj.pojo.entity.judge.Judge;
 import top.hcode.hoj.pojo.entity.judge.RemoteJudgeAccount;
 import top.hcode.hoj.utils.Constants;
+import top.hcode.hoj.utils.JudgePolling;
 import top.hcode.hoj.utils.RedisUtils;
 
 import javax.annotation.Resource;
 import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
@@ -60,8 +61,6 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
     private RemoteJudgeAccountEntityService remoteJudgeAccountEntityService;
 
     private final static ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(10);
-
-    private final static Map<String, Future> futureTaskMap = new ConcurrentHashMap<>(10);
 
     @Async("judgeTaskAsyncPool")
     public void processWaitingTask() {
@@ -150,7 +149,7 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
 
         // 尝试600s
         AtomicInteger tryNum = new AtomicInteger(0);
-        String key = UUID.randomUUID().toString() + toJudgeDTO.getJudge().getSubmitId();
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = new Runnable() {
             @Override
             public void run() {
@@ -160,13 +159,7 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     judge.setErrorMessage("Submission failed! Please resubmit this submission again!" +
                             "Cause: Waiting for account scheduling timeout.");
                     judgeEntityService.updateById(judge);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        boolean isCanceled = future.cancel(true);
-                        if (isCanceled) {
-                            futureTaskMap.remove(key);
-                        }
-                    }
+                    polling.stop();
                     return;
                 }
                 tryNum.getAndIncrement();
@@ -177,16 +170,11 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     toJudgeDTO.setIsHasSubmitIdRemoteReJudge(false);
                     // 调用判题服务
                     dispatcher.dispatch(Constants.TaskType.REMOTE_JUDGE, toJudgeDTO);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        future.cancel(true);
-                        futureTaskMap.remove(key);
-                    }
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 3, TimeUnit.SECONDS);
-        futureTaskMap.put(key, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 3, TimeUnit.SECONDS);
     }
 
 
@@ -210,8 +198,8 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
 
         // 尝试600s
         AtomicInteger tryNum = new AtomicInteger(0);
-        String key = UUID.randomUUID().toString() + toJudgeDTO.getJudge().getSubmitId();
         boolean finalIsHasSubmitIdRemoteReJudge = isHasSubmitIdRemoteReJudge;
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = new Runnable() {
             @Override
             public void run() {
@@ -221,13 +209,7 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     judge.setErrorMessage("Submission failed! Please resubmit this submission again!" +
                             "Cause: Waiting for account scheduling timeout");
                     judgeEntityService.updateById(judge);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        boolean isCanceled = future.cancel(true);
-                        if (isCanceled) {
-                            futureTaskMap.remove(key);
-                        }
-                    }
+                    polling.stop();
                     return;
                 }
                 tryNum.getAndIncrement();
@@ -239,16 +221,11 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     toJudgeDTO.setIsHasSubmitIdRemoteReJudge(finalIsHasSubmitIdRemoteReJudge);
                     // 调用判题服务
                     dispatcher.dispatch(Constants.TaskType.REMOTE_JUDGE, toJudgeDTO);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        future.cancel(true);
-                        futureTaskMap.remove(key);
-                    }
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 3, TimeUnit.SECONDS);
-        futureTaskMap.put(key, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 3, TimeUnit.SECONDS);
     }
 
     private void fixServerCFJudge(Boolean isHasSubmitIdRemoteReJudge, ToJudgeDTO toJudgeDTO, Judge judge) {
@@ -259,8 +236,8 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
         }
 
         // 尝试600s
-        String key = UUID.randomUUID().toString() + toJudgeDTO.getJudge().getSubmitId();
         AtomicInteger tryNum = new AtomicInteger(0);
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = new Runnable() {
             @Override
             public void run() {
@@ -270,13 +247,7 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     judge.setErrorMessage("Submission failed! Please resubmit this submission again!" +
                             "Cause: Waiting for account scheduling timeout");
                     judgeEntityService.updateById(judge);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        boolean isCanceled = future.cancel(true);
-                        if (isCanceled) {
-                            futureTaskMap.remove(key);
-                        }
-                    }
+                    polling.stop();
                     return;
                 }
                 tryNum.getAndIncrement();
@@ -292,16 +263,11 @@ public class RemoteJudgeReceiver extends AbstractReceiver {
                     toJudgeDTO.setSize(size);
                     // 调用判题服务
                     dispatcher.dispatch(Constants.TaskType.REMOTE_JUDGE, toJudgeDTO);
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        future.cancel(true);
-                        futureTaskMap.remove(key);
-                    }
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 3, TimeUnit.SECONDS);
-        futureTaskMap.put(key, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 3, TimeUnit.SECONDS);
     }
 
     private void dispatchResultLookup(ToJudgeDTO task, Judge judge, String oj) {

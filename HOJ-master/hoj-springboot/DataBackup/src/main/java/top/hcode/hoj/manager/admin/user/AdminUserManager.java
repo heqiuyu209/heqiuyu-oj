@@ -297,7 +297,7 @@ public class AdminUserManager {
         List<UserRole> userRoleList = new LinkedList<>();
         List<UserRecord> userRecordList = new LinkedList<>();
 
-        HashMap<String, Object> userInfo = new HashMap<>(); // 存储账号密码放入redis中，等待导出excel
+        Map<String, String> userInfo = new HashMap<>();
         for (int num = numberFrom; num <= numberTo; num++) {
             String uuid = IdUtil.simpleUUID();
             String password = RandomUtil.randomString(passwordLength);
@@ -317,8 +317,9 @@ public class AdminUserManager {
         boolean result3 = userRecordEntityService.saveBatch(userRecordList);
         if (result1 && result2 && result3) {
             String key = IdUtil.simpleUUID();
-            redisUtils.hmset(key, userInfo, 1800); // 存储半小时
-            // 异步同步系统通知
+            if (!redisUtils.set(Constants.Account.GENERATED_USERS.getCode() + key, userInfo, 1800)) {
+                throw new StatusFailException("保存账号导出数据失败，请稍后重试");
+            }
             List<String> uidList = userInfoList.stream().map(UserInfo::getUuid).collect(Collectors.toList());
             adminNoticeManager.syncNoticeToNewRegisterBatchUser(uidList);
             return MapUtil.builder().put("key", key).map();

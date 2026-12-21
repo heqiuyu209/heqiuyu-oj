@@ -20,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -68,11 +67,7 @@ public class HDUJudge extends RemoteJudgeStrategy {
         remoteJudgeDTO.setSubmitStatus(response.getStatus());
         // 提交频率限制了 等待5秒再次提交
         if (response.getStatus() == 200 && response.body() != null && response.body().contains("Please don't re-submit")) {
-            try {
-                TimeUnit.SECONDS.sleep(5);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
+            waitForSubmission(5);
             response = request.execute();
             remoteJudgeDTO.setSubmitStatus(response.getStatus());
             if (response.getStatus() != 302) {
@@ -85,12 +80,8 @@ public class HDUJudge extends RemoteJudgeStrategy {
         }
         // 获取提交的题目id
         Long maxRunId = getMaxRunId(remoteJudgeDTO.getUsername(), remoteJudgeDTO.getCompleteProblemId());
-        if (maxRunId == -1L) { // 等待2s再次查询，如果还是失败，则表明提交失败了
-            try {
-                TimeUnit.SECONDS.sleep(2);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
+        if (maxRunId == -1L) {
+            waitForSubmission(2);
             maxRunId = getMaxRunId(remoteJudgeDTO.getUsername(), remoteJudgeDTO.getCompleteProblemId());
         }
         remoteJudgeDTO.setCookies(cookies)

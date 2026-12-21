@@ -1,6 +1,5 @@
 package top.hcode.hoj.remoteJudge;
 
-import cn.hutool.core.lang.UUID;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,11 +14,14 @@ import top.hcode.hoj.remoteJudge.entity.RemoteJudgeRes;
 import top.hcode.hoj.remoteJudge.task.RemoteJudgeStrategy;
 import top.hcode.hoj.service.RemoteJudgeService;
 import top.hcode.hoj.util.Constants;
+import top.hcode.hoj.utils.JudgePolling;
+import top.hcode.hoj.utils.JudgeRelease;
 
 import javax.annotation.Resource;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
@@ -41,13 +43,11 @@ public class RemoteJudgeGetResult {
 
     private final static ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(Runtime.getRuntime().availableProcessors() * 2);
 
-    private final static Map<String, Future> futureTaskMap = new ConcurrentHashMap<>(Runtime.getRuntime().availableProcessors() * 2);
-
     public void process(RemoteJudgeStrategy remoteJudgeStrategy) {
 
         RemoteJudgeDTO remoteJudgeDTO = remoteJudgeStrategy.getRemoteJudgeDTO();
-        String key = UUID.randomUUID().toString() + remoteJudgeDTO.getSubmitId();
         AtomicInteger count = new AtomicInteger(0);
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = new Runnable() {
             @Override
             public void run() {
@@ -67,13 +67,7 @@ public class RemoteJudgeGetResult {
                             remoteJudgeDTO.getServerPort(),
                             remoteJudgeDTO.getSubmitId());
 
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        boolean isCanceled = future.cancel(true);
-                        if (isCanceled) {
-                            futureTaskMap.remove(key);
-                        }
-                    }
+                    polling.stop();
                     return;
                 }
 
@@ -122,45 +116,18 @@ public class RemoteJudgeGetResult {
                         finalJudgeRes.setErrorMessage("There is something wrong with the " + remoteJudgeDTO.getOj() + ", please try again later");
                     }
 
-                    // 如果是比赛题目，需要特别适配OI比赛的得分 除AC给100 其它结果给0分
-                    if (remoteJudgeDTO.getCid() != 0) {
-                        int score = 0;
-
-                        if (Objects.equals(finalJudgeRes.getStatus(), Constants.Judge.STATUS_ACCEPTED.getStatus())) {
-                            score = 100;
-                        }
-
-                        finalJudgeRes.setScore(score);
-                        // 写回数据库
-                        judgeEntityService.updateById(finalJudgeRes);
-                        // 同步其它表
-                        judgeContext.updateOtherTable(remoteJudgeDTO.getJudgeId(),
-                                status,
-                                remoteJudgeDTO.getCid(),
-                                remoteJudgeDTO.getUid(),
-                                remoteJudgeDTO.getPid(),
-                                remoteJudgeDTO.getGid(),
-                                score,
-                                finalJudgeRes.getTime());
-
-                    } else {
-                        judgeEntityService.updateById(finalJudgeRes);
-                        // 同步其它表
-                        judgeContext.updateOtherTable(remoteJudgeDTO.getJudgeId(),
-                                status,
-                                remoteJudgeDTO.getCid(),
-                                remoteJudgeDTO.getUid(),
-                                remoteJudgeDTO.getPid(),
-                                remoteJudgeDTO.getGid(),
-                                null,
-                                null);
+                    boolean contest = remoteJudgeDTO.getCid() != 0;
+                    if (contest) {
+                        finalJudgeRes.setScore(Objects.equals(status, Constants.Judge.STATUS_ACCEPTED.getStatus()) ? 100 : 0);
                     }
-
-                    Future future = futureTaskMap.get(key);
-                    if (future != null) {
-                        future.cancel(true);
-                        futureTaskMap.remove(key);
-                    }
+                    JudgeRelease.persist(() -> {
+                        boolean updated = judgeEntityService.updateById(finalJudgeRes);
+                        judgeContext.updateOtherTable(remoteJudgeDTO.getJudgeId(), status,
+                                remoteJudgeDTO.getCid(), remoteJudgeDTO.getUid(), remoteJudgeDTO.getPid(),
+                                remoteJudgeDTO.getGid(), finalJudgeRes.getScore(), contest ? finalJudgeRes.getTime() : null);
+                        return updated;
+                    });
+                    polling.stop();
                 } else {
 
                     Judge judge = new Judge();
@@ -171,9 +138,7 @@ public class RemoteJudgeGetResult {
                 }
             }
         };
-        ScheduledFuture<?> beeperHandle = scheduler.scheduleWithFixedDelay(
-                getResultTask, 0, 2500, TimeUnit.MILLISECONDS);
-        futureTaskMap.put(key, beeperHandle);
+        polling.schedule(scheduler, getResultTask, 2500, TimeUnit.MILLISECONDS);
     }
 
 

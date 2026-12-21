@@ -14,7 +14,6 @@ import top.hcode.hoj.util.Constants;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 /**
  * @ClassName LibreJudge
@@ -87,12 +86,8 @@ public class LibreJudge extends RemoteJudgeStrategy {
         }
         try {
             login();
-        }catch (cn.hutool.core.io.IORuntimeException e){
-            try {
-                TimeUnit.SECONDS.sleep(2);
-            } catch (InterruptedException ignored) {
-            }
-            // 超时重试
+        } catch (cn.hutool.core.io.IORuntimeException e) {
+            waitForSubmission(2);
             login();
         }
         JSONObject json = new JSONObject();
@@ -115,10 +110,7 @@ public class LibreJudge extends RemoteJudgeStrategy {
         if (StringUtils.isNotBlank(submissionId)) {
             remoteJudgeDTO.setSubmitId(Long.parseLong(submissionId));
         } else {
-            //再试一次
-            try {
-                TimeUnit.SECONDS.sleep(3);
-            } catch (InterruptedException ignore){}
+            waitForSubmission(3);
             body = HttpRequest
                     .post(HOST + SUBMIT_URL)
                     .header("Authorization", "Bearer " + remoteJudgeDTO.getCsrfToken())

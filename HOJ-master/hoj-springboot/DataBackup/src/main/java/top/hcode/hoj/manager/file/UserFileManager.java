@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.pojo.vo.ExcelUserVO;
+import top.hcode.hoj.utils.Constants;
 import top.hcode.hoj.utils.RedisUtils;
 
 import javax.servlet.http.HttpServletResponse;
@@ -27,6 +28,10 @@ public class UserFileManager {
     private RedisUtils redisUtils;
 
     public void generateUserExcel(String key, HttpServletResponse response) throws IOException {
+        if (key == null || !key.matches("[a-f0-9]{32}")) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
         response.setContentType("application/vnd.ms-excel");
         response.setCharacterEncoding("utf-8");
         // 这里URLEncoder.encode可以防止中文乱码
@@ -38,11 +43,11 @@ public class UserFileManager {
 
     private List<ExcelUserVO> getGenerateUsers(String key) {
         List<ExcelUserVO> result = new LinkedList<>();
-        Map<Object, Object> userInfo = redisUtils.hmget(key);
-        for (Object hashKey : userInfo.keySet()) {
-            String username = (String) hashKey;
-            String password = (String) userInfo.get(hashKey);
-            result.add(new ExcelUserVO().setUsername(username).setPassword(password));
+        Object cached = redisUtils.get(Constants.Account.GENERATED_USERS.getCode() + key);
+        // 旧版导出链接在 30 分钟内仍可能指向未加前缀的 Redis 哈希。
+        Map<?, ?> userInfo = cached == null ? redisUtils.hmget(key) : (Map<?, ?>) cached;
+        for (Map.Entry<?, ?> entry : userInfo.entrySet()) {
+            result.add(new ExcelUserVO().setUsername((String) entry.getKey()).setPassword((String) entry.getValue()));
         }
         return result;
     }

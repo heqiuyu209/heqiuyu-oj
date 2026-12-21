@@ -16,7 +16,6 @@ import java.net.HttpCookie;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 /**
  * @Author: Himit_ZH
@@ -69,11 +68,7 @@ public class AtCoderJudge extends RemoteJudgeStrategy {
             String timeStr = ReUtil.get("Wait for (\\d+) second to submit again.", response.body(), 1);
             if (timeStr != null) {
                 int time = Integer.parseInt(timeStr);
-                try {
-                    TimeUnit.SECONDS.sleep(time + 1);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
+                waitForSubmission(time + 1);
                 response = trySubmit();
             }
         }
@@ -84,11 +79,7 @@ public class AtCoderJudge extends RemoteJudgeStrategy {
         }
 
         // 停留3秒钟后再获取id，之后归还账号，避免提交频率过快
-        try {
-            TimeUnit.SECONDS.sleep(3);
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
+        waitForSubmission(3);
 
         Long maxRunId = getMaxRunId(remoteJudgeDTO.getUsername(), remoteJudgeDTO.getContestId(), remoteJudgeDTO.getCompleteProblemId());
 

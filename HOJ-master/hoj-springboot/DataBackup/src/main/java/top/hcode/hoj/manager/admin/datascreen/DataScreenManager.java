@@ -226,36 +226,25 @@ public class DataScreenManager {
         return raw == null ? 0 : raw;
     }
 
+    private static String activeUserJoin(Integer grade) {
+        return "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
+                + (grade == null ? "" : "AND u.grade = ? ");
+    }
+
     Map<String, Object> loadCohortSummary(Integer grade, int days) {
         boolean isSiteAvg = grade == null;
-        Integer totalUsersRaw = isSiteAvg
-                ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_info WHERE status = 0", Integer.class)
-                : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_info WHERE status = 0 AND grade = ?", Integer.class, grade);
-        int totalUsers = totalUsersRaw == null ? 0 : totalUsersRaw;
+        int totalUsers = countActiveUsers(grade);
 
-        String gradeJoin = isSiteAvg
-                ? "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
-                : "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND u.grade = ? ";
-
+        String statsSql = "SELECT COUNT(*) AS totalSubmit, "
+                + "COUNT(IF(j.status = 0, 1, NULL)) AS totalAc, "
+                + "COUNT(DISTINCT j.uid) AS activeUsers, "
+                + "COUNT(DISTINCT IF(j.status = 0, CONCAT(j.uid, ':', j.pid), NULL)) AS distinctAcPairs "
+                + "FROM judge j " + activeUserJoin(grade)
+                + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
+                + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
         Map<String, Object> stats = isSiteAvg
-                ? jdbcTemplate.queryForMap(
-                        "SELECT COUNT(*) AS totalSubmit, "
-                                + "COUNT(IF(j.status = 0, 1, NULL)) AS totalAc, "
-                                + "COUNT(DISTINCT j.uid) AS activeUsers, "
-                                + "COUNT(DISTINCT IF(j.status = 0, CONCAT(j.uid, ':', j.pid), NULL)) AS distinctAcPairs "
-                                + "FROM judge j " + gradeJoin
-                                + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
-                                + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
-                        days)
-                : jdbcTemplate.queryForMap(
-                        "SELECT COUNT(*) AS totalSubmit, "
-                                + "COUNT(IF(j.status = 0, 1, NULL)) AS totalAc, "
-                                + "COUNT(DISTINCT j.uid) AS activeUsers, "
-                                + "COUNT(DISTINCT IF(j.status = 0, CONCAT(j.uid, ':', j.pid), NULL)) AS distinctAcPairs "
-                                + "FROM judge j " + gradeJoin
-                                + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
-                                + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
-                        grade, days);
+                ? jdbcTemplate.queryForMap(statsSql, days)
+                : jdbcTemplate.queryForMap(statsSql, grade, days);
 
         long totalSubmit = longVal(stats.get("totalSubmit"));
         long totalAc = longVal(stats.get("totalAc"));
@@ -308,15 +297,10 @@ public class DataScreenManager {
     }
 
     private List<Integer> loadPerUserDistinctAc(Integer grade, int days, int totalUsers) {
-        String sql = grade == null
-                ? "SELECT COUNT(DISTINCT j.pid) AS ac_cnt FROM judge j "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
-                        + "WHERE j.status = 0 AND j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL "
-                        + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) GROUP BY j.uid"
-                : "SELECT COUNT(DISTINCT j.pid) AS ac_cnt FROM judge j "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND u.grade = ? "
-                        + "WHERE j.status = 0 AND j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL "
-                        + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) GROUP BY j.uid";
+        String sql = "SELECT COUNT(DISTINCT j.pid) AS ac_cnt FROM judge j "
+                + activeUserJoin(grade)
+                + "WHERE j.status = 0 AND j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL "
+                + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) GROUP BY j.uid";
         List<Integer> nonZero = grade == null
                 ? jdbcTemplate.queryForList(sql, Integer.class, days)
                 : jdbcTemplate.queryForList(sql, Integer.class, grade, days);
@@ -331,21 +315,13 @@ public class DataScreenManager {
     }
 
     private List<Map<String, Object>> loadCohortDailyTrend(Integer grade, int days, int totalUsers) {
-        String sql = grade == null
-                ? "SELECT DATE_FORMAT(day, '%m-%d') AS date, COUNT(*) AS total, "
-                        + "COUNT(IF(status = 0, 1, NULL)) AS ac, COUNT(DISTINCT uid) AS activeUsers "
-                        + "FROM (SELECT DATE(j.submit_time) AS day, j.status, j.uid FROM judge j "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
-                        + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
-                        + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)) t "
-                        + "GROUP BY day ORDER BY day"
-                : "SELECT DATE_FORMAT(day, '%m-%d') AS date, COUNT(*) AS total, "
-                        + "COUNT(IF(status = 0, 1, NULL)) AS ac, COUNT(DISTINCT uid) AS activeUsers "
-                        + "FROM (SELECT DATE(j.submit_time) AS day, j.status, j.uid FROM judge j "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND u.grade = ? "
-                        + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
-                        + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)) t "
-                        + "GROUP BY day ORDER BY day";
+        String sql = "SELECT DATE_FORMAT(day, '%m-%d') AS date, COUNT(*) AS total, "
+                + "COUNT(IF(status = 0, 1, NULL)) AS ac, COUNT(DISTINCT uid) AS activeUsers "
+                + "FROM (SELECT DATE(j.submit_time) AS day, j.status, j.uid FROM judge j "
+                + activeUserJoin(grade)
+                + "WHERE j.cid = 0 AND j.paper_run_id IS NULL AND j.gid IS NULL AND j.status != -4 "
+                + "AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY)) t "
+                + "GROUP BY day ORDER BY day";
         List<Map<String, Object>> rows = grade == null
                 ? jdbcTemplate.queryForList(sql, days)
                 : jdbcTemplate.queryForList(sql, grade, days);
@@ -447,27 +423,16 @@ public class DataScreenManager {
                     .add(longVal(row.get("pid")));
         }
 
-        String statsSql = grade == null
-                ? "SELECT j.uid, j.pid, t.name AS tag_name, COUNT(*) AS sub_cnt, "
-                        + "SUM(CASE WHEN j.status = 0 THEN 1 ELSE 0 END) AS ac_cnt, "
-                        + "MAX(CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) THEN 1 ELSE 0 END) AS recent_ac "
-                        + "FROM judge j "
-                        + "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 "
-                        + "JOIN problem_tag pt ON pt.pid = j.pid "
-                        + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
-                        + "WHERE j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND j.status != -4 "
-                        + "GROUP BY j.uid, j.pid, t.name"
-                : "SELECT j.uid, j.pid, t.name AS tag_name, COUNT(*) AS sub_cnt, "
-                        + "SUM(CASE WHEN j.status = 0 THEN 1 ELSE 0 END) AS ac_cnt, "
-                        + "MAX(CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) THEN 1 ELSE 0 END) AS recent_ac "
-                        + "FROM judge j "
-                        + "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
-                        + "JOIN user_info u ON u.uuid = j.uid AND u.status = 0 AND u.grade = ? "
-                        + "JOIN problem_tag pt ON pt.pid = j.pid "
-                        + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
-                        + "WHERE j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND j.status != -4 "
-                        + "GROUP BY j.uid, j.pid, t.name";
+        String statsSql = "SELECT j.uid, j.pid, t.name AS tag_name, COUNT(*) AS sub_cnt, "
+                + "SUM(CASE WHEN j.status = 0 THEN 1 ELSE 0 END) AS ac_cnt, "
+                + "MAX(CASE WHEN j.status = 0 AND j.submit_time >= DATE_SUB(CURDATE(), INTERVAL ? DAY) THEN 1 ELSE 0 END) AS recent_ac "
+                + "FROM judge j "
+                + "JOIN problem p ON p.id = j.pid AND p.auth = 1 AND (p.is_group = 0 OR p.is_group IS NULL) "
+                + activeUserJoin(grade)
+                + "JOIN problem_tag pt ON pt.pid = j.pid "
+                + "JOIN tag t ON t.id = pt.tid AND t.gid IS NULL "
+                + "WHERE j.cid = 0 AND j.gid IS NULL AND j.paper_run_id IS NULL AND j.status != -4 "
+                + "GROUP BY j.uid, j.pid, t.name";
 
         List<Map<String, Object>> statRows = grade == null
                 ? jdbcTemplate.queryForList(statsSql, days)

@@ -12,6 +12,7 @@ import top.hcode.hoj.remoteJudge.entity.RemoteJudgeDTO;
 import top.hcode.hoj.remoteJudge.task.RemoteJudgeStrategy;
 import top.hcode.hoj.service.RemoteJudgeService;
 import top.hcode.hoj.util.Constants;
+import top.hcode.hoj.utils.JudgeRelease;
 
 @Component
 @Slf4j(topic = "hoj")
@@ -32,18 +33,18 @@ public class RemoteJudgeToSubmit {
         RemoteJudgeDTO remoteJudgeDTO = remoteJudgeStrategy.getRemoteJudgeDTO();
         log.info("Ready Send Task to RemoteJudgeDTO => {}", remoteJudgeDTO);
 
-        String errLog = null;
+        Long submitId = null;
         try {
-            remoteJudgeStrategy.submit();
+            if (!Thread.currentThread().isInterrupted()) {
+                remoteJudgeStrategy.submit();
+                submitId = remoteJudgeDTO.getSubmitId();
+            }
         } catch (Exception e) {
             log.warn("Remote submission failed for judge task [{}]; type [{}]",
                     remoteJudgeDTO.getJudgeId(), e.getClass().getSimpleName());
         }
 
-        Long submitId = remoteJudgeDTO.getSubmitId();
-        // 提交失败 前端手动按按钮再次提交 修改状态 STATUS_SUBMITTED_FAILED
         if (submitId == null || submitId == -1L) {
-            // 将使用的账号放回对应列表
             log.error("[{}] Submit Failed! Begin to return the account to other task!", remoteJudgeDTO.getOj());
             remoteJudgeService.changeAccountStatus(remoteJudgeDTO.getOj(),
                     remoteJudgeDTO.getUsername());
@@ -57,36 +58,31 @@ public class RemoteJudgeToSubmit {
                 }
             }
 
-            errLog = "[" + remoteJudgeDTO.getOj() + "] Submitted Failed! Failed to obtain the ID submitted by the platform!";
+            String errLog = "[" + remoteJudgeDTO.getOj() + "] Submitted Failed! Failed to obtain the ID submitted by the platform!";
 
-            // 更新此次提交状态为提交失败！
             UpdateWrapper<Judge> judgeUpdateWrapper = new UpdateWrapper<>();
             judgeUpdateWrapper.set("status", Constants.Judge.STATUS_SUBMITTED_FAILED.getStatus())
                     .set("error_message", errLog)
                     .eq("submit_id", remoteJudgeDTO.getJudgeId());
-            judgeEntityService.update(judgeUpdateWrapper);
-            // 更新其它表
-            judgeContext.updateOtherTable(remoteJudgeDTO.getSubmitId(),
-                    Constants.Judge.STATUS_SYSTEM_ERROR.getStatus(),
-                    remoteJudgeDTO.getCid(),
-                    remoteJudgeDTO.getUid(),
-                    remoteJudgeDTO.getPid(),
-                    remoteJudgeDTO.getGid(),
-                    null,
-                    null);
+            JudgeRelease.persist(() -> {
+                boolean updated = judgeEntityService.update(judgeUpdateWrapper);
+                judgeContext.updateOtherTable(remoteJudgeDTO.getJudgeId(), Constants.Judge.STATUS_SYSTEM_ERROR.getStatus(),
+                        remoteJudgeDTO.getCid(), remoteJudgeDTO.getUid(), remoteJudgeDTO.getPid(),
+                        remoteJudgeDTO.getGid(), null, null);
+                return updated;
+            });
             return false;
         }
 
-        // 提交成功顺便更新状态为-->STATUS_PENDING 等待判题中...
-        judgeEntityService.updateById(new Judge()
+        Judge pending = new Judge()
                 .setSubmitId(remoteJudgeDTO.getJudgeId())
                 .setStatus(Constants.Judge.STATUS_PENDING.getStatus())
                 .setVjudgeSubmitId(submitId)
-                .setVjudgeUsername(remoteJudgeDTO.getUsername())
-        );
+                .setVjudgeUsername(remoteJudgeDTO.getUsername());
+        JudgeRelease.persist(() -> judgeEntityService.updateById(pending));
 
         log.info("[{}] Submit Successfully! The submit_id of remote judge is [{}]. Waiting the result of the task!",
-                submitId, remoteJudgeDTO.getOj());
+                remoteJudgeDTO.getOj(), submitId);
         return true;
     }
 }

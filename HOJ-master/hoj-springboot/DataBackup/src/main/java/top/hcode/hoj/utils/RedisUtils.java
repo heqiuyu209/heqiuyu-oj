@@ -2,14 +2,17 @@ package top.hcode.hoj.utils;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * @Author: Himit_ZH
@@ -21,6 +24,19 @@ import java.util.concurrent.TimeUnit;
 @Slf4j(topic = "hoj")
 public final class RedisUtils {
 
+    private static final RedisScript<Long> TIMED_WRITE =
+            RedisScript.of(new ClassPathResource("timed-collection-write.lua"), Long.class);
+    // 旧版续期可能只保存了 JSON 字符串形式的截止时间，未设置 TTL。
+    private static final RedisScript<Long> ACQUIRE_SUBMIT_INTERVAL = new DefaultRedisScript<>(
+            "local ttl = redis.call('PTTL', KEYS[1]) " +
+            "if ttl >= 0 then return 0 end " +
+            "if ttl == -1 then " +
+            "  local deadline = tonumber(cjson.decode(redis.call('GET', KEYS[1]))) " +
+            "  local remaining = deadline - tonumber(ARGV[1]) " +
+            "  if remaining > 0 then redis.call('PEXPIRE', KEYS[1], remaining) return 0 end " +
+            "end " +
+            "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1", Long.class);
+
     private static RedisTemplate<String, Object> redisTemplate;
 
     @Autowired
@@ -28,31 +44,50 @@ public final class RedisUtils {
         RedisUtils.redisTemplate = redisTemplate;
     }
 
-    // =============================common============================
+    private static void logFailure(String operation, Exception failure) {
+        log.error("Redis {} failed ({})", operation, failure.getClass().getSimpleName());
+    }
 
+    @SuppressWarnings("unchecked")
+    private static byte[] serialize(RedisSerializer<?> serializer, Object value) {
+        return ((RedisSerializer<Object>) serializer).serialize(value);
+    }
 
-    // 获取锁
+    private Long writeWithExpiry(String key, long seconds, String command, Consumer<List<byte[]>> encode) {
+        try {
+            if (seconds > (Long.MAX_VALUE - System.currentTimeMillis()) / 1000) {
+                throw new IllegalArgumentException("Redis expiry overflows milliseconds");
+            }
+            List<byte[]> args = new ArrayList<>();
+            args.add(RedisSerializer.string().serialize(command));
+            args.add(RedisSerializer.string().serialize(Long.toString(seconds)));
+            encode.accept(args);
+            return redisTemplate.execute(TIMED_WRITE, RedisSerializer.byteArray(), null,
+                    Collections.singletonList(key), args.toArray());
+        } catch (Exception e) {
+            logFailure(command, e);
+            return null;
+        }
+    }
+
     public boolean getLock(String lockName, int expireTime, String requestId) {
         try {
             expireTime = expireTime <= 0 ? 3600 : expireTime;
 
-            // 使用setIfAbsent实现原子操作：不存在则设置
             Boolean result = redisTemplate.opsForValue().setIfAbsent(lockName, requestId, expireTime, TimeUnit.SECONDS);
             return Boolean.TRUE.equals(result);
         } catch (Exception e) {
-            log.error("获取锁过程出错-->", e);
+            logFailure("getLock", e);
             return false;
         }
     }
 
-    // 释放锁
     public boolean releaseLock(String lockName, String requestId) {
         return compareAndDelete(lockName, requestId);
     }
 
     public boolean compareAndDelete(String key, String expectedValue) {
         try {
-            // 使用Lua脚本保证删除操作的原子性
             String script = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
             Long result = redisTemplate.execute(
@@ -63,7 +98,7 @@ public final class RedisUtils {
 
             return result != null && result > 0;
         } catch (Exception e) {
-            log.error("Redis 校验并删除失败", e);
+            logFailure("compareAndDelete", e);
             return false;
         }
     }
@@ -76,12 +111,9 @@ public final class RedisUtils {
      */
     public boolean expire(String key, long time) {
         try {
-            if (time > 0) {
-                redisTemplate.expire(key, time, TimeUnit.SECONDS);
-            }
-            return true;
+            return time <= 0 || Boolean.TRUE.equals(redisTemplate.expire(key, time, TimeUnit.SECONDS));
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("expire", e);
             return false;
         }
     }
@@ -90,7 +122,7 @@ public final class RedisUtils {
      * 根据key 获取过期时间
      *
      * @param key 键 不能为null
-     * @return 时间(秒) 返回0代表为永久有效
+     * @return 剩余秒数，-1 表示永久有效，-2 表示键不存在
      */
     public Long getExpire(String key) {
         return redisTemplate.getExpire(key, TimeUnit.SECONDS);
@@ -106,7 +138,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.hasKey(key);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("hasKey", e);
             return false;
         }
     }
@@ -166,7 +198,7 @@ public final class RedisUtils {
             redisTemplate.opsForValue().set(key, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("set", e);
             return false;
         }
     }
@@ -182,15 +214,14 @@ public final class RedisUtils {
      */
 
     public boolean set(String key, Object value, long time) {
+        if (time <= 0) {
+            return set(key, value);
+        }
         try {
-            if (time > 0) {
-                redisTemplate.opsForValue().set(key, value, time, TimeUnit.SECONDS);
-            } else {
-                set(key, value);
-            }
+            redisTemplate.opsForValue().set(key, value, time, TimeUnit.SECONDS);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("set", e);
             return false;
         }
     }
@@ -257,7 +288,7 @@ public final class RedisUtils {
             redisTemplate.opsForHash().putAll(key, map);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("hmset", e);
             return false;
         }
     }
@@ -272,16 +303,13 @@ public final class RedisUtils {
      * @return true成功 false失败
      */
     public boolean hmset(String key, Map<String, Object> map, long time) {
-        try {
-            redisTemplate.opsForHash().putAll(key, map);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
+        if (time <= 0) {
+            return hmset(key, map);
         }
+        return writeWithExpiry(key, time, "HSET", args -> map.forEach((field, value) -> {
+            args.add(serialize(redisTemplate.getHashKeySerializer(), field));
+            args.add(serialize(redisTemplate.getHashValueSerializer(), value));
+        })) != null;
     }
 
 
@@ -298,7 +326,7 @@ public final class RedisUtils {
             redisTemplate.opsForHash().put(key, item, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("hset", e);
             return false;
         }
     }
@@ -309,20 +337,11 @@ public final class RedisUtils {
      * @param key   键
      * @param item  项
      * @param value 值
-     * @param time  时间(秒) 注意:如果已存在的hash表有时间,这里将会替换原有的时间
+     * @param time  时间(秒)，正数会替换原有的过期时间
      * @return true 成功 false失败
      */
     public boolean hset(String key, String item, Object value, long time) {
-        try {
-            redisTemplate.opsForHash().put(key, item, value);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
-        }
+        return time <= 0 ? hset(key, item, value) : hmset(key, Collections.singletonMap(item, value), time);
     }
 
 
@@ -384,7 +403,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForSet().members(key);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("sGet", e);
             return null;
         }
     }
@@ -401,7 +420,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForSet().isMember(key, value);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("sHasKey", e);
             return false;
         }
     }
@@ -418,7 +437,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForSet().add(key, values);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("sSet", e);
             return 0;
         }
     }
@@ -430,18 +449,18 @@ public final class RedisUtils {
      * @param key    键
      * @param time   时间(秒)
      * @param values 值 可以是多个
-     * @return 成功个数
+     * @return 新增成员数，重复写入仍刷新正数有效期
      */
     public long sSetAndTime(String key, long time, Object... values) {
-        try {
-            Long count = redisTemplate.opsForSet().add(key, values);
-            if (time > 0)
-                expire(key, time);
-            return count;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return 0;
+        if (time <= 0) {
+            return sSet(key, values);
         }
+        Long count = writeWithExpiry(key, time, "SADD", args -> {
+            for (Object value : values) {
+                args.add(serialize(redisTemplate.getValueSerializer(), value));
+            }
+        });
+        return count == null ? 0 : count;
     }
 
 
@@ -454,7 +473,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForSet().size(key);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("sGetSetSize", e);
             return 0;
         }
     }
@@ -470,10 +489,9 @@ public final class RedisUtils {
 
     public long setRemove(String key, Object... values) {
         try {
-            Long count = redisTemplate.opsForSet().remove(key, values);
-            return count;
+            return redisTemplate.opsForSet().remove(key, values);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("setRemove", e);
             return 0;
         }
     }
@@ -491,7 +509,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForList().range(key, start, end);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lGet", e);
             return null;
         }
     }
@@ -506,7 +524,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForList().size(key);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lGetListSize", e);
             return 0;
         }
     }
@@ -522,7 +540,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForList().index(key, index);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lGetIndex", e);
             return null;
         }
     }
@@ -539,7 +557,7 @@ public final class RedisUtils {
             redisTemplate.opsForList().rightPush(key, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lrPush", e);
             return false;
         }
     }
@@ -555,7 +573,7 @@ public final class RedisUtils {
             redisTemplate.opsForList().leftPush(key, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("llPush", e);
             return false;
         }
     }
@@ -568,16 +586,7 @@ public final class RedisUtils {
      * @param time  时间(秒)
      */
     public boolean lrPush(String key, Object value, long time) {
-        try {
-            redisTemplate.opsForList().rightPush(key, value);
-            if (time > 0)
-                expire(key, time);
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
-        }
-
+        return time <= 0 ? lrPush(key, value) : llPush(key, Collections.singletonList(value), time);
     }
 
 
@@ -593,7 +602,7 @@ public final class RedisUtils {
             redisTemplate.opsForList().rightPushAll(key, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lrPush", e);
             return false;
         }
 
@@ -605,7 +614,7 @@ public final class RedisUtils {
             redisTemplate.opsForList().leftPushAll(key, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("llPushList", e);
             return false;
         }
 
@@ -616,7 +625,7 @@ public final class RedisUtils {
         try {
             return redisTemplate.opsForList().rightPop(key, 10, TimeUnit.SECONDS);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lrPop", e);
             return null;
         }
     }
@@ -627,18 +636,14 @@ public final class RedisUtils {
      * @param key   键
      * @param value 值
      * @param time  时间(秒)
-     * @return
+     * @return 右侧批量追加及过期设置均成功时返回 true
      */
     public boolean llPush(String key, List<Object> value, long time) {
-        try {
-            redisTemplate.opsForList().rightPushAll(key, value);
-            if (time > 0)
-                expire(key, time);
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
+        if (time <= 0) {
+            return lrPush(key, value);
         }
+        return writeWithExpiry(key, time, "RPUSH", args ->
+                value.forEach(item -> args.add(serialize(redisTemplate.getValueSerializer(), item)))) != null;
     }
 
     /**
@@ -655,7 +660,7 @@ public final class RedisUtils {
             redisTemplate.opsForList().set(key, index, value);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lUpdateIndex", e);
             return false;
         }
     }
@@ -671,10 +676,9 @@ public final class RedisUtils {
 
     public long lRemove(String key, long count, Object value) {
         try {
-            Long remove = redisTemplate.opsForList().remove(key, count, value);
-            return remove;
+            return redisTemplate.opsForList().remove(key, count, value);
         } catch (Exception e) {
-            e.printStackTrace();
+            logFailure("lRemove", e);
             return 0;
         }
 
@@ -702,29 +706,10 @@ public final class RedisUtils {
         return redisTemplate.keys(key + "*");
     }
 
-
     public boolean isWithinRateLimit(String key, long limitPeriod) {
-        ValueOperations<String, Object> ops = redisTemplate.opsForValue();
-        long currentTimeMillis = System.currentTimeMillis();
-
-        // Try to set a new value if the key does not exist
-        Boolean isSet = ops.setIfAbsent(key, String.valueOf(currentTimeMillis + limitPeriod * 1000), limitPeriod, TimeUnit.SECONDS);
-
-        if (Boolean.TRUE.equals(isSet)) {
-            // Lock acquired, it means that previous request was out of the limit period.
-            return true;
-        } else {
-            // If the key exists, check the stored time.
-            long expiresAt = Long.parseLong((String) ops.get(key));
-            if (currentTimeMillis < expiresAt) {
-                // current time is less than stored time, limit period has not been reached.
-                return false;
-            } else {
-                // limit period has passed, update the time to current time plus limit period.
-                ops.set(key, String.valueOf(currentTimeMillis + limitPeriod * 1000));
-                return true;
-            }
-        }
+        long now = System.currentTimeMillis();
+        long deadline = Math.addExact(now, Math.multiplyExact(limitPeriod, 1000L));
+        return Long.valueOf(1).equals(redisTemplate.execute(ACQUIRE_SUBMIT_INTERVAL,
+                Collections.singletonList(key), now, Long.toString(deadline), limitPeriod));
     }
-
 }

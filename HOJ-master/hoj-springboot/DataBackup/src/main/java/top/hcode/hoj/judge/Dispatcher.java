@@ -1,7 +1,6 @@
 package top.hcode.hoj.judge;
 
 
-import cn.hutool.core.lang.UUID;
 import cn.hutool.json.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
@@ -22,10 +21,13 @@ import top.hcode.hoj.pojo.entity.judge.Judge;
 import top.hcode.hoj.pojo.entity.judge.JudgeServer;
 import top.hcode.hoj.pojo.entity.judge.RemoteJudgeAccount;
 import top.hcode.hoj.utils.Constants;
+import top.hcode.hoj.utils.JudgePolling;
+import top.hcode.hoj.utils.JudgeRelease;
 import top.hcode.hoj.utils.RedisUtils;
 
-import java.util.Map;
-import java.util.concurrent.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -53,8 +55,6 @@ public class Dispatcher {
     private RedisUtils redisUtils;
 
     private final static ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(20);
-
-    private final static Map<String, Future> futureTaskMap = new ConcurrentHashMap<>(20);
 
     // 每个提交任务尝试300次失败则判为提交失败
     protected final static Integer maxTryNum = 300;
@@ -91,12 +91,12 @@ public class Dispatcher {
 
         Long submitId = data.getJudge().getSubmitId();
         AtomicInteger count = new AtomicInteger(0);
-        String taskKey = UUID.randomUUID().toString() + submitId;
 
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = () -> {
             if (count.get() > maxTryNum) {
                 checkResult(null, submitId);
-                releaseTaskThread(taskKey);
+                polling.stop();
                 return;
             }
             count.getAndIncrement();
@@ -110,12 +110,11 @@ public class Dispatcher {
                 } finally {
                     checkResult(result, submitId);
                     releaseJudgeServer(judgeServer.getId());
-                    releaseTaskThread(taskKey);
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 2, TimeUnit.SECONDS);
-        futureTaskMap.put(taskKey, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 2, TimeUnit.SECONDS);
     }
 
     /**
@@ -137,15 +136,15 @@ public class Dispatcher {
 
         Long submitId = data.getJudge().getSubmitId();
         AtomicInteger count = new AtomicInteger(0);
-        String taskKey = UUID.randomUUID().toString() + submitId;
         final String finalOj = oj;
 
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = () -> {
             if (count.get() > maxTryNum) { // 300次失败则判为提交失败
                 // 远程判题需要将账号归为可用
                 changeRemoteJudgeStatus(finalOj, data.getUsername(), null);
                 checkResult(null, submitId);
-                releaseTaskThread(taskKey);
+                polling.stop();
                 return;
             }
             count.getAndIncrement();
@@ -170,12 +169,11 @@ public class Dispatcher {
                         // 无论成功与否，都要将对应的当前判题机当前判题数减1
                         releaseJudgeServer(judgeServer.getId());
                     }
-                    releaseTaskThread(taskKey);
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 2, TimeUnit.SECONDS);
-        futureTaskMap.put(taskKey, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 2, TimeUnit.SECONDS);
     }
 
     /**
@@ -186,10 +184,11 @@ public class Dispatcher {
     public void testJudge(TestJudgeReq testJudgeReq, String path) {
         AtomicInteger count = new AtomicInteger(0);
         String taskKey = testJudgeReq.getUniqueKey();
+        JudgePolling polling = new JudgePolling();
         Runnable getResultTask = () -> {
             if (taskKey.startsWith("AI_TEST_JUDGE_")) {
                 if (!redisUtils.hasKey(taskKey)) {
-                    releaseTaskThread(taskKey);
+                    polling.stop();
                     return;
                 }
                 if (redisUtils.lGetListSize(Constants.Queue.CONTEST_JUDGE_WAITING.getName()) > 0
@@ -198,7 +197,7 @@ public class Dispatcher {
                 }
             }
             if (count.get() > maxTryNum) { // 300次失败则判为提交失败
-                releaseTaskThread(taskKey);
+                polling.stop();
                 return;
             }
             count.getAndIncrement();
@@ -235,12 +234,11 @@ public class Dispatcher {
                     redisUtils.set(testJudgeReq.getUniqueKey(), testJudgeRes, 60);
                 } finally {
                     releaseJudgeServer(judgeServer.getId());
-                    releaseTaskThread(taskKey);
+                    polling.stop();
                 }
             }
         };
-        ScheduledFuture<?> scheduledFuture = scheduler.scheduleWithFixedDelay(getResultTask, 0, 1, TimeUnit.SECONDS);
-        futureTaskMap.put(taskKey, scheduledFuture);
+        polling.schedule(scheduler, getResultTask, 1, TimeUnit.SECONDS);
     }
 
 
@@ -268,36 +266,17 @@ public class Dispatcher {
 
     private void checkResult(CommonResult<Void> result, Long submitId) {
 
-        Judge judge = new Judge();
+        Judge judge = new Judge().setSubmitId(submitId);
         if (result == null) { // 调用失败
-            judge.setSubmitId(submitId);
             judge.setStatus(Constants.Judge.STATUS_SUBMITTED_FAILED.getStatus());
             judge.setErrorMessage("Failed to connect the judgeServer. Please resubmit this submission again!");
-            judgeEntityService.updateById(judge);
+        } else if (result.getStatus() != ResultStatus.SUCCESS.getStatus()) {
+            judge.setStatus(Constants.Judge.STATUS_SYSTEM_ERROR.getStatus())
+                    .setErrorMessage(result.getMsg());
         } else {
-            if (result.getStatus() != ResultStatus.SUCCESS.getStatus()) { // 如果是结果码不是200 说明调用有错误
-                // 判为系统错误
-                judge.setStatus(Constants.Judge.STATUS_SYSTEM_ERROR.getStatus())
-                        .setErrorMessage(result.getMsg());
-                judgeEntityService.updateById(judge);
-            }
+            return;
         }
-
-    }
-
-    /**
-     * 成功与否，皆需移除任务，释放线程
-     *
-     * @param taskKey
-     */
-    private void releaseTaskThread(String taskKey) {
-        Future future = futureTaskMap.get(taskKey);
-        if (future != null) {
-            boolean isCanceled = future.cancel(true);
-            if (isCanceled) {
-                futureTaskMap.remove(taskKey);
-            }
-        }
+        JudgeRelease.persist(() -> judgeEntityService.updateById(judge));
     }
 
     /**
@@ -309,34 +288,16 @@ public class Dispatcher {
         UpdateWrapper<JudgeServer> judgeServerUpdateWrapper = new UpdateWrapper<>();
         judgeServerUpdateWrapper.setSql("task_number = task_number-1")
                 .eq("id", judgeServerId);
-        boolean isOk = judgeServerEntityService.update(judgeServerUpdateWrapper);
-        if (!isOk) { // 重试八次
+        if (!JudgeRelease.persist(() -> judgeServerEntityService.update(judgeServerUpdateWrapper))) {
             tryAgainUpdateJudge(judgeServerUpdateWrapper);
         }
     }
 
     public void tryAgainUpdateJudge(UpdateWrapper<JudgeServer> updateWrapper) {
-        boolean retryable;
-        int attemptNumber = 0;
-        do {
-            boolean success = judgeServerEntityService.update(updateWrapper);
-            if (success) {
-                return;
-            } else {
-                attemptNumber++;
-                retryable = attemptNumber < 8;
-                if (attemptNumber == 8) {
-                    break;
-                }
-                try {
-                    Thread.sleep(300);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-        } while (retryable);
+        if (!JudgeRelease.retry(() -> judgeServerEntityService.update(updateWrapper))) {
+            log.error("Failed to release judge server slot");
+        }
     }
-
 
     /**
      * 将远程评测的账号变为可用
@@ -372,35 +333,9 @@ public class Dispatcher {
         }
         remoteJudgeAccountUpdateWrapper.eq("oj", remoteJudge);
 
-        boolean isOk = remoteJudgeAccountService.update(remoteJudgeAccountUpdateWrapper);
-
-        if (!isOk) { // 重试8次
-            tryAgainUpdateAccount(remoteJudgeAccountUpdateWrapper, remoteJudge, username);
+        if (!JudgeRelease.run(() -> remoteJudgeAccountService.update(remoteJudgeAccountUpdateWrapper))) {
+            log.error("Failed to release remote judge account for [{}]", remoteJudge);
         }
-    }
-
-
-    private void tryAgainUpdateAccount(UpdateWrapper<RemoteJudgeAccount> updateWrapper, String remoteJudge, String username) {
-        boolean retryable;
-        int attemptNumber = 0;
-        do {
-            boolean success = remoteJudgeAccountService.update(updateWrapper);
-            if (success) {
-                return;
-            } else {
-                attemptNumber++;
-                retryable = attemptNumber < 8;
-                if (attemptNumber == 8) {
-                    log.error("[Remote Judge] Failed to change the account to be available----------->{}", "oj:" + remoteJudge + ",username:" + username);
-                    break;
-                }
-                try {
-                    Thread.sleep(300);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-        } while (retryable);
     }
 
     @Deprecated
@@ -414,34 +349,8 @@ public class Dispatcher {
                 .eq("ip", ip)
                 .eq("is_remote", true)
                 .eq("port", port);
-        boolean isOk = judgeServerEntityService.update(judgeServerUpdateWrapper);
-
-        if (!isOk) { // 重试8次
-            tryAgainUpdateServer(judgeServerUpdateWrapper, ip, port);
+        if (!JudgeRelease.run(() -> judgeServerEntityService.update(judgeServerUpdateWrapper))) {
+            log.error("Failed to release Codeforces submission slot");
         }
-    }
-
-    @Deprecated
-    private void tryAgainUpdateServer(UpdateWrapper<JudgeServer> updateWrapper, String ip, Integer port) {
-        boolean retryable;
-        int attemptNumber = 0;
-        do {
-            boolean success = judgeServerEntityService.update(updateWrapper);
-            if (success) {
-                return;
-            } else {
-                attemptNumber++;
-                retryable = attemptNumber < 8;
-                if (attemptNumber == 8) {
-                    log.error("[Remote Judge] Change Codeforces Judge Server Status to `true` Failed! =======>{}", "ip:" + ip + ",port:" + port);
-                    break;
-                }
-                try {
-                    Thread.sleep(300);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-        } while (retryable);
     }
 }

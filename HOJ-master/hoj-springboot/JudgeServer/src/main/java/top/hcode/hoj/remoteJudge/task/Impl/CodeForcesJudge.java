@@ -6,7 +6,6 @@ import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.http.HttpUtil;
 import cn.hutool.http.Method;
-import cn.hutool.json.JSONException;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +19,6 @@ import top.hcode.hoj.util.CodeForcesUtils;
 import top.hcode.hoj.util.Constants;
 
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j(topic = "hoj")
 public class CodeForcesJudge extends RemoteJudgeStrategy {
@@ -109,66 +107,14 @@ public class CodeForcesJudge extends RemoteJudgeStrategy {
                 throw new RuntimeException(log);
             }
         }
-        // 获取提交的题目id
-//        Long maxRunId = getMaxRunId(nowTime);
-        try {
-            TimeUnit.SECONDS.sleep(2);
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
+        waitForSubmission(2);
         Long maxRunId = getMaxIdByParseHtmlWithRetry();
         remoteJudgeDTO.setSubmitId(maxRunId);
     }
 
-    @SuppressWarnings("unchecked")
-    private Long getMaxRunId(long nowTime) {
-
-        RemoteJudgeDTO remoteJudgeDTO = getRemoteJudgeDTO();
-
-        int retryNum = 0;
-        // 防止cf的nginx限制访问频率，重试5次
-        while (retryNum != 10) {
-            HttpResponse httpResponse = getMaxIdForSubmissionResult(remoteJudgeDTO.getUsername(), 30);
-            if (httpResponse.getStatus() == 200) {
-                try {
-                    Map<String, Object> json;
-                    try {
-                        json = JSONUtil.parseObj(httpResponse.body());
-                    } catch (JSONException e) {
-                        // 接口限制，导致返回数据非json，此处替换成页面解析
-                        return getMaxIdByParseHtml();
-                    }
-                    List<Map<String, Object>> results = (List<Map<String, Object>>) json.get("result");
-                    for (Map<String, Object> result : results) {
-                        Long runId = Long.valueOf(result.get("id").toString());
-                        long creationTimeSeconds = Long.parseLong(result.get("creationTimeSeconds").toString());
-                        if (creationTimeSeconds < nowTime && retryNum < 8) {
-                            continue;
-                        }
-                        Map<String, Object> problem = (Map<String, Object>) result.get("problem");
-                        if (remoteJudgeDTO.getContestId().equals(problem.get("contestId").toString()) &&
-                                remoteJudgeDTO.getProblemNum().equals(problem.get("index").toString())) {
-                            return runId;
-                        }
-                    }
-                } catch (Exception e) {
-                    String log = String.format("[Codeforces] Failed to get run id for problem: [%s], error:%s", remoteJudgeDTO.getCompleteProblemId(), e.toString());
-                    throw new RuntimeException(log);
-                }
-            }
-            retryNum++;
-        }
-        return -1L;
-    }
-
-
     // CF的这个接口有每两秒的访问限制，所以需要加锁，保证只有一次查询
     public static synchronized HttpResponse getMaxIdForSubmissionResult(String username, Integer count) {
-        try {
-            TimeUnit.SECONDS.sleep(3);
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
+        waitForSubmission(3);
         String url = HOST + String.format(SUBMISSION_RESULT_URL, username, count);
         return HttpUtil.createGet(url)
                 .timeout(30000)
@@ -185,10 +131,7 @@ public class CodeForcesJudge extends RemoteJudgeStrategy {
                 if (count == 3) {
                     throw e;
                 }
-                try {
-                    TimeUnit.SECONDS.sleep(2);
-                } catch (InterruptedException ignored) {
-                }
+                waitForSubmission(2);
             }
         }
         return null;

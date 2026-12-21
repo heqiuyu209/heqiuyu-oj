@@ -10,6 +10,7 @@ import top.hcode.hoj.pojo.entity.judge.RemoteJudgeAccount;
 import top.hcode.hoj.dao.JudgeServerEntityService;
 import top.hcode.hoj.dao.RemoteJudgeAccountEntityService;
 import top.hcode.hoj.service.RemoteJudgeService;
+import top.hcode.hoj.utils.JudgeRelease;
 
 /**
  * @Author: Himit_ZH
@@ -37,34 +38,9 @@ public class RemoteJudgeServiceImpl implements RemoteJudgeService {
         }
         remoteJudgeAccountUpdateWrapper.eq("oj", remoteJudge);
 
-        boolean isOk = remoteJudgeAccountEntityService.update(remoteJudgeAccountUpdateWrapper);
-
-        if (!isOk) { // 重试8次
-            tryAgainUpdateAccount(remoteJudgeAccountUpdateWrapper, remoteJudge, username);
+        if (!JudgeRelease.run(() -> remoteJudgeAccountEntityService.update(remoteJudgeAccountUpdateWrapper))) {
+            log.error("Failed to release remote judge account for [{}]", remoteJudge);
         }
-    }
-
-    private void tryAgainUpdateAccount(UpdateWrapper<RemoteJudgeAccount> updateWrapper, String remoteJudge, String username) {
-        boolean retryable;
-        int attemptNumber = 0;
-        do {
-            boolean success = remoteJudgeAccountEntityService.update(updateWrapper);
-            if (success) {
-                return;
-            } else {
-                attemptNumber++;
-                retryable = attemptNumber < 8;
-                if (attemptNumber == 8) {
-                    log.error("Remote Judge：Change Account status to `true` Failed ----------->{}", "oj:" + remoteJudge + ",username:" + username);
-                    break;
-                }
-                try {
-                    Thread.sleep(300);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-        } while (retryable);
     }
 
     @Override
@@ -78,33 +54,8 @@ public class RemoteJudgeServiceImpl implements RemoteJudgeService {
                 .eq("ip", ip)
                 .eq("is_remote", true)
                 .eq("port", port);
-        boolean isOk = judgeServerEntityService.update(judgeServerUpdateWrapper);
-
-        if (!isOk) { // 重试8次
-            tryAgainUpdateServer(judgeServerUpdateWrapper, ip, port);
+        if (!JudgeRelease.run(() -> judgeServerEntityService.update(judgeServerUpdateWrapper))) {
+            log.error("Failed to release Codeforces submission slot");
         }
-    }
-
-    private void tryAgainUpdateServer(UpdateWrapper<JudgeServer> updateWrapper, String ip, Integer port) {
-        boolean retryable;
-        int attemptNumber = 0;
-        do {
-            boolean success = judgeServerEntityService.update(updateWrapper);
-            if (success) {
-                return;
-            } else {
-                attemptNumber++;
-                retryable = attemptNumber < 8;
-                if (attemptNumber == 8) {
-                    log.error("Remote Judge：Change CF Judge Server Status to `true` Failed! =======>{}", "ip:" + ip + ",port:" + port);
-                    break;
-                }
-                try {
-                    Thread.sleep(300);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-        } while (retryable);
     }
 }
