@@ -829,4 +829,7 @@ export const m = {
   KA_Attach_Btn: 'Attach Now',
   KA_Attach_Done: 'Attached to "{target}"',
   KA_Attach_Exists: 'Already in "{target}" (heading synced)',
+  KA_Open_Public_Btn: 'View Live',
+  KA_Mode_Edit_Md: 'Edit',
+  KA_Mode_Preview_Md: 'Preview',
 }

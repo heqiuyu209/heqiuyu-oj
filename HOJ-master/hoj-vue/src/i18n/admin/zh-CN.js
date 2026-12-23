@@ -828,4 +828,7 @@ export const m = {
   KA_Attach_Btn: '一键挂载',
   KA_Attach_Done: '已挂载到「{target}」',
   KA_Attach_Exists: '已在「{target}」中，已同步更新标题',
+  KA_Open_Public_Btn: '前台查看',
+  KA_Mode_Edit_Md: '编辑',
+  KA_Mode_Preview_Md: '预览',
 }
