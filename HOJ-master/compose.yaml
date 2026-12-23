@@ -151,6 +151,7 @@ services:
       - ./sqlAndsetting/ai-cbm-cloud.sql:/docker-entrypoint-initdb.d/31-ai-cbm-cloud.sql:ro
       - ./sqlAndsetting/knowledge-video-lecture-url.sql:/docker-entrypoint-initdb.d/32-knowledge-video-lecture-url.sql:ro
       - ./sqlAndsetting/skill-tree-config.sql:/docker-entrypoint-initdb.d/33-skill-tree-config.sql:ro
+      - ./sqlAndsetting/learning-review-note.sql:/docker-entrypoint-initdb.d/34-learning-review-note.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

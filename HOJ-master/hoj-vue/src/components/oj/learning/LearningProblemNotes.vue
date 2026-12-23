@@ -5,7 +5,16 @@
     <div class="learning-note-actions">
       <small v-if="error" class="learning-note-error" role="alert">{{ error }}</small>
       <small v-else class="muted">保存在当前浏览器。</small>
-      <LearningNoteExport :key="scope" :problem="problem" :read-code="readCode" :notes="notes" :diagrams="diagrams" />
+      <div class="learning-note-right-actions">
+        <el-button
+          v-if="allowAi && problem && problem.problemId"
+          type="text"
+          size="mini"
+          :loading="syncingCloud"
+          @click="saveToTimeline"
+        >沉淀到复盘时间线</el-button>
+        <LearningNoteExport :key="scope" :problem="problem" :read-code="readCode" :notes="notes" :diagrams="diagrams" />
+      </div>
     </div>
   </div>
 </template>
@@ -24,7 +33,7 @@ export default {
   name: 'LearningProblemNotes',
   components: { LearningNoteEditor, LearningNoteExport },
   props: { notesKey: { type: String, required: true }, active: Boolean, allowAi: Boolean, problem: Object, readCode: Function },
-  data: () => ({ notes: '', savedText: '', diagrams: [], error: '', savingText: false, generation: 0 }),
+  data: () => ({ notes: '', savedText: '', diagrams: [], error: '', savingText: false, syncingCloud: false, generation: 0 }),
   computed: {
     scope() { return this.notesKey + ':' + this.$store.getters.authEpoch; },
     scratchpadKey() { return 'sketch:' + this.notesKey.slice('notes:'.length); },
@@ -116,6 +125,32 @@ export default {
         }
       }
     },
+    async saveToTimeline() {
+      if (!this.allowAi || !this.problem || !this.problem.problemId) return;
+      const body = (this.notes || '').trim();
+      if (!body) {
+        this.$message.info('请先写下本题思路或复盘内容');
+        return;
+      }
+      this.syncingCloud = true;
+      try {
+        const pid = String(this.problem.problemId);
+        const title = pid + (this.problem.title ? ' ' + this.problem.title : '') + ' 做题复盘';
+        await api.createReviewNote({
+          title,
+          contentMd: body + '\n\n@problem:' + pid + ' #做题沉淀',
+          sourceKind: 'PROBLEM',
+          sourceRef: pid,
+          tags: ['做题沉淀'],
+          links: [{ type: 'problem', ref: pid, label: pid }],
+        });
+        this.$message.success('已沉淀到学习工作台「复盘时间线」');
+      } catch (err) {
+        this.$message.error((err && err.message) || '沉淀失败，请稍后重试');
+      } finally {
+        this.syncingCloud = false;
+      }
+    },
     scratchpadDiagrams() {
       const items = readPreference(this.scratchpadKey, []);
       return resolveScratchpadItems(Array.isArray(items) ? items : []).filter(item => item.kind === 'diagram');
@@ -186,5 +221,6 @@ export default {
 <style scoped>
 .learning-problem-notes { min-width: 0; min-height: 0; display: flex; flex-direction: column; flex: 1; }
 .learning-note-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.learning-note-right-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .learning-note-error { color: var(--error, #c53939); }
 </style>

@@ -91,6 +91,14 @@
           >
             一键加入待补题待办（{{ selectedPids.length }}）
           </el-button>
+          <el-button
+            size="small"
+            icon="el-icon-notebook-2"
+            :loading="creatingNote"
+            @click="generateReviewNote"
+          >
+            生成赛后复盘笔记
+          </el-button>
           <router-link to="/learning" class="upsolve-workbench-link">去学习工作台查看</router-link>
         </div>
       </div>
@@ -111,6 +119,7 @@ export default {
   data: () => ({
     loading: false,
     adding: false,
+    creatingNote: false,
     error: '',
     review: null,
     selectedPids: [],
@@ -205,6 +214,56 @@ export default {
       if (category === 'UPSOLVED') return 'primary';
       if (category === 'SOLVED') return 'success';
       return 'info';
+    },
+    async generateReviewNote() {
+      if (!this.review || this.creatingNote) return;
+      this.creatingNote = true;
+      try {
+        const isVp = this.sourceType === 'VP';
+        const lines = [];
+        if (isVp) {
+          lines.push('## VP 赛后复盘 @vp:' + this.sourceId);
+        } else {
+          lines.push('## 比赛赛后复盘 #' + this.sourceId);
+        }
+        lines.push('');
+        lines.push('#赛后复盘 ' + (isVp ? '#VP复盘' : '#补题清单'));
+        lines.push('');
+        const focusItems = (this.review.items || []).filter(item =>
+          ['UNSOLVED_ATTEMPTED', 'HIGH_PENALTY_SOLVED', 'UNSOLVED_UNTOUCHED'].includes(item.category)
+        );
+        const links = isVp ? [{ type: 'vp', ref: String(this.sourceId), label: 'VP #' + this.sourceId }] : [];
+        if (focusItems.length) {
+          lines.push('### 待复盘与补题列表');
+          focusItems.forEach(item => {
+            const ref = item.problemId ? String(item.problemId) : String(item.displayId);
+            lines.push('- @problem:' + ref + ' ' + item.title + '（' + this.categoryLabel(item) + '）');
+            links.push({ type: 'problem', ref, label: ref });
+            if (item.lectures && item.lectures.length) {
+              item.lectures.forEach(doc => {
+                lines.push('  - 参考讲义：@doc:' + doc.documentId + ' ' + doc.title);
+                links.push({ type: 'doc', ref: String(doc.documentId), label: doc.title });
+              });
+            }
+          });
+        } else {
+          lines.push('### 总结');
+          lines.push('- 本场题目已全部通过，记录关键解题技巧与优化点。');
+        }
+        await api.createReviewNote({
+          title: (isVp ? 'VP #' : '比赛 #') + this.sourceId + ' 赛后复盘',
+          contentMd: lines.join('\n'),
+          sourceKind: isVp ? 'VP' : 'CONTEST',
+          sourceRef: String(this.sourceId),
+          tags: isVp ? ['赛后复盘', 'VP复盘'] : ['赛后复盘'],
+          links,
+        });
+        this.$message.success('已生成赛后复盘笔记，可在学习工作台查看');
+      } catch (e) {
+        this.$message.error(errorMessage(e));
+      } finally {
+        this.creatingNote = false;
+      }
     },
     async addSelectedToTodo() {
       if (!this.selectedPids.length || this.adding) return;
