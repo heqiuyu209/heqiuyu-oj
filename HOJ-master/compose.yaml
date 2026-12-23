@@ -152,6 +152,7 @@ services:
       - ./sqlAndsetting/knowledge-video-lecture-url.sql:/docker-entrypoint-initdb.d/32-knowledge-video-lecture-url.sql:ro
       - ./sqlAndsetting/skill-tree-config.sql:/docker-entrypoint-initdb.d/33-skill-tree-config.sql:ro
       - ./sqlAndsetting/learning-review-note.sql:/docker-entrypoint-initdb.d/34-learning-review-note.sql:ro
+      - ./sqlAndsetting/algorithm-trd.sql:/docker-entrypoint-initdb.d/35-algorithm-trd.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

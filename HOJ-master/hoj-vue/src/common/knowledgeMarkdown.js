@@ -141,7 +141,7 @@ function lineRangeAttr(map, trackSourceLines) {
 }
 
 export function renderKnowledgeDocument(content, options = {}) {
-  const { allowLinks = false, trackSourceLines = false, videoJumpBaseUrl = null } = options || {};
+  const { allowLinks = false, trackSourceLines = false, videoJumpBaseUrl = null, allowSaveTrd = false } = options || {};
   const validVideoBase = safeVideoBaseUrl(videoJumpBaseUrl);
   const canJumpTimestamps = !!(validVideoBase && isBilibiliVideoUrl(validVideoBase));
   const parser = new MarkdownIt({ html: false, breaks: true, linkify: false, maxNesting: 64 });
@@ -296,10 +296,16 @@ export function renderKnowledgeDocument(content, options = {}) {
       + (i === 0 ? '' : ' hidden') + '>'
       + '<code class="language-' + escapeAttr(item.lang) + '">' + parser.utils.escapeHtml(item.content) + '</code></pre>'
     )).join('');
+    const actionsHtml = allowSaveTrd
+      ? '<div class="knowledge-code-actions">'
+        + '<button type="button" class="knowledge-code-copy knowledge-code-trd" data-save-trd>收藏到 TRD</button>'
+        + '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>'
+        + '</div>'
+      : '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>';
     return '<div class="knowledge-code-tabs"' + lineRangeAttr(token.map, trackSourceLines) + '>'
       + '<div class="knowledge-code-tabs-bar">'
       + '<div class="knowledge-code-tablist" role="tablist" aria-label="代码语言切换">' + tabsHtml + '</div>'
-      + '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>'
+      + actionsHtml
       + '</div>' + panelsHtml + '</div>';
   };
 
@@ -309,10 +315,16 @@ export function renderKnowledgeDocument(content, options = {}) {
     const lang = normalizeCodeLang(rawInfo);
     const label = CODE_TAB_LABELS[lang] || (rawInfo ? rawInfo.toUpperCase() : 'TEXT');
     const langClass = lang ? 'language-' + escapeAttr(lang) : 'language-text';
+    const actionsHtml = allowSaveTrd
+      ? '<div class="knowledge-code-actions">'
+        + '<button type="button" class="knowledge-code-copy knowledge-code-trd" data-save-trd>收藏到 TRD</button>'
+        + '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>'
+        + '</div>'
+      : '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>';
     return '<div class="knowledge-code-block"' + lineRangeAttr(token.map, trackSourceLines) + '>'
       + '<div class="knowledge-code-tabs-bar">'
       + '<span class="knowledge-code-lang">' + parser.utils.escapeHtml(label) + '</span>'
-      + '<button type="button" class="knowledge-code-copy" data-copy-code>复制代码</button>'
+      + actionsHtml
       + '</div>'
       + '<pre class="knowledge-code-panel is-active"' + lineRangeAttr(token.map, trackSourceLines) + '>'
       + '<code class="' + langClass + '">' + parser.utils.escapeHtml(token.content) + '</code></pre></div>';

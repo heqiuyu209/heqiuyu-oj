@@ -21,7 +21,7 @@
         </template>
         <template v-else>
           <div v-if="safeSourceVideoUrl" class="knowledge-pdf-source knowledge-video-origin-card"><div><strong><i class="el-icon-video-play" /> 配套原视频</strong><p class="knowledge-muted">{{ safeSourceVideoUrl }}</p></div><a :href="safeSourceVideoUrl" target="_blank" rel="noopener noreferrer" class="el-button el-button--primary el-button--small">打开原视频</a></div>
-          <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" :video-jump-base-url="safeSourceVideoUrl" @toc="onTocUpdate" />
+          <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" :video-jump-base-url="safeSourceVideoUrl" :allow-save-trd="knowledgeAllowed" :trd-context="{ title: document.title, documentId: document.id }" @toc="onTocUpdate" />
         </template>
       </article>
       <aside v-if="showToc" class="knowledge-surface knowledge-toc" aria-label="讲义目录">

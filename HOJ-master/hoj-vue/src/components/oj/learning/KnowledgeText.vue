@@ -11,6 +11,7 @@
   <pre v-else class="knowledge-prose knowledge-plain">{{ content }}</pre>
 </template>
 <script>
+import api from '@/common/api';
 import { renderKnowledgeDocument } from '@/common/knowledgeMarkdown';
 const CODE_LANG_STORAGE_KEY = 'hoj_knowledge_code_lang';
 
@@ -54,6 +55,8 @@ export default {
     allowLinks: Boolean,
     videoJumpBaseUrl: { type: String, default: null },
     sourceRange: { type: Object, default: null },
+    allowSaveTrd: Boolean,
+    trdContext: { type: Object, default: null },
   },
   computed: {
     pages() { return this.content.split('\n\f\n'); },
@@ -63,6 +66,7 @@ export default {
         allowLinks: this.allowLinks,
         trackSourceLines: !!this.sourceRange,
         videoJumpBaseUrl: this.videoJumpBaseUrl,
+        allowSaveTrd: this.allowSaveTrd,
       });
     },
     rendered() {
@@ -113,6 +117,37 @@ export default {
         if (['c', 'cpp', 'python', 'java'].includes(lang)) {
           savePreferredLang(lang);
           this.applyPreferredCodeLang(lang);
+        }
+        return;
+      }
+      const saveTrdBtn = event.target.closest && event.target.closest('[data-save-trd]');
+      if (saveTrdBtn) {
+        const wrapper = saveTrdBtn.closest('.knowledge-code-tabs, .knowledge-code-block');
+        if (!wrapper) return;
+        const activeCode = wrapper.querySelector('.knowledge-code-panel.is-active code, pre code');
+        if (!activeCode) return;
+        const text = activeCode.textContent || '';
+        const className = activeCode.className || '';
+        const langMatch = className.match(/language-([a-z0-9]+)/i);
+        const language = langMatch ? langMatch[1].toLowerCase() : 'cpp';
+        const ctx = this.trdContext || {};
+        saveTrdBtn.disabled = true;
+        try {
+          await api.createTrdSnippet({
+            title: (ctx.title ? ctx.title + ' 代码模板' : '讲义代码模板').slice(0, 160),
+            domainCode: ctx.domainCode || 'basics',
+            language,
+            visibility: 'PRIVATE',
+            code: text,
+            sourceDocId: ctx.documentId ? String(ctx.documentId) : '',
+            notesMd: ctx.title ? '收藏自站内讲义：《' + ctx.title + '》' : '',
+          });
+          saveTrdBtn.textContent = '已收藏';
+          saveTrdBtn.classList.add('is-copied');
+          if (this.$message) this.$message.success('已收藏到个人 TRD 模板库');
+        } catch (err) {
+          saveTrdBtn.disabled = false;
+          if (this.$message) this.$message.error((err && err.message) || '收藏失败，请登录后重试');
         }
         return;
       }
@@ -169,6 +204,7 @@ export default {
 .knowledge-prose /deep/ .knowledge-code-tab:hover { color: var(--text); background: var(--soft); }
 .knowledge-prose /deep/ .knowledge-code-tab.is-active { color: var(--accent); background: var(--soft); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
 .knowledge-prose /deep/ .knowledge-code-lang { font-size: 12px; font-weight: 600; color: var(--muted); padding: 2px 6px; letter-spacing: .04em; }
+.knowledge-prose /deep/ .knowledge-code-actions { display: inline-flex; align-items: center; gap: 6px; }
 .knowledge-prose /deep/ .knowledge-code-copy { border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .knowledge-prose /deep/ .knowledge-code-copy:hover, .knowledge-prose /deep/ .knowledge-code-copy.is-copied { color: var(--accent); border-color: var(--accent); }
 .knowledge-prose /deep/ .knowledge-code-panel { margin: 0; border: 0; border-radius: 0; padding: 14px 16px; background: var(--soft); overflow: auto; line-height: 1.65; }

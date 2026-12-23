@@ -10,6 +10,7 @@
     </nav>
     <KnowledgeLearningRoute v-if="knowledgeAllowed && view === 'learn'" :key="knowledgeIdentity" @denied="handleDenied" />
     <SkillTreeCanvas v-else-if="knowledgeAllowed && view === 'tree'" :key="knowledgeIdentity + ':tree'" :uid="currentUid" />
+    <AlgorithmTrdWorkspace v-else-if="knowledgeAllowed && view === 'trd'" :key="knowledgeIdentity + ':trd'" />
     <div v-else-if="knowledgeAllowed" :class="['knowledge-layout', { 'directory-only': view === 'library' || (view === 'search' && !restrictDocuments) }]">
       <aside v-if="view === 'library' || restrictDocuments" class="knowledge-surface knowledge-library" aria-label="已发布资料">
         <div class="knowledge-library-heading"><h2>{{ view === 'search' ? '勾选限定资料' : '已发布资料' }}</h2><el-button type="text" icon="el-icon-refresh" :disabled="directoryLoading" @click="loadDirectory">刷新</el-button></div>
@@ -88,9 +89,10 @@ import KnowledgeText from '@/components/oj/learning/KnowledgeText';
 import KnowledgeAnswer from '@/components/oj/learning/KnowledgeAnswer';
 import KnowledgeLearningRoute from '@/components/oj/learning/KnowledgeLearningRoute';
 import SkillTreeCanvas from '@/components/oj/learning/SkillTreeCanvas';
+import AlgorithmTrdWorkspace from '@/components/oj/learning/AlgorithmTrdWorkspace';
 import '@/styles/knowledge.css';
 export default {
-  name: 'Knowledge', mixins: [knowledgeAccess], components: { KnowledgeText, KnowledgeAnswer, KnowledgeLearningRoute, SkillTreeCanvas },
+  name: 'Knowledge', mixins: [knowledgeAccess], components: { KnowledgeText, KnowledgeAnswer, KnowledgeLearningRoute, SkillTreeCanvas, AlgorithmTrdWorkspace },
   data: () => ({
     documents: [], total: 0, page: 1, keyword: '', directoryLoading: false, directoryError: '', directoryRequest: 0,
     indexConfigured: null, question: '', restrictDocuments: false, selectedIds: [], pending: false, explaining: false,
@@ -99,7 +101,7 @@ export default {
   computed: {
     view() {
       const view = this.$route.query.view;
-      return view === 'library' || view === 'search' || view === 'tree' ? view : 'learn';
+      return view === 'library' || view === 'search' || view === 'tree' || view === 'trd' ? view : 'learn';
     },
     currentUid() {
       return (this.$store.getters.userInfo && this.$store.getters.userInfo.uid) || '';
@@ -108,6 +110,7 @@ export default {
       return [
         { id: 'learn', label: '学习路线', to: { name: 'Knowledge' } },
         { id: 'tree', label: '技能树', to: { name: 'Knowledge', query: { view: 'tree' } } },
+        { id: 'trd', label: 'TRD 模板库', to: { name: 'Knowledge', query: { view: 'trd' } } },
         { id: 'library', label: '资料库', to: { name: 'Knowledge', query: { view: 'library' } } },
         { id: 'search', label: '查知识', to: { name: 'Knowledge', query: { view: 'search' } } },
       ];
@@ -120,14 +123,14 @@ export default {
       return Array.isArray(questions) && questions.every(question => typeof question === 'string' && question.trim()) ? questions : [];
     },
   },
-  watch: { view(view) { if (view !== 'learn' && view !== 'tree') this.loadDirectory(); } },
+  watch: { view(view) { if (view === 'library' || view === 'search') this.loadDirectory(); } },
   methods: {
     clearResult() {
       this.searchRequest++; this.pending = false; this.explaining = false; this.result = null;
       this.error = ''; this.modelSettingsError = false; this.submittedSearch = null;
     },
     clearKnowledgeData() { this.clearResult(); this.directoryRequest++; this.documents = []; this.total = 0; this.directoryLoading = false; this.directoryError = ''; this.indexConfigured = null; this.question = ''; this.restrictDocuments = false; this.selectedIds = []; this.page = 1; this.keyword = ''; },
-    onKnowledgeReady() { if (this.view !== 'learn' && this.view !== 'tree') this.loadDirectory(); },
+    onKnowledgeReady() { if (this.view === 'library' || this.view === 'search') this.loadDirectory(); },
     async loadDirectory() {
       if (!this.knowledgeAllowed) return;
       const epoch = this.knowledgeEpoch, request = ++this.directoryRequest; this.directoryLoading = true; this.directoryError = '';
