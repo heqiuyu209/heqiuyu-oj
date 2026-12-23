@@ -33,6 +33,13 @@ PROBLEM_TABLES = [
     "problem_tag",
 ]
 
+OBJECTIVE_TABLES = [
+    "objective_question",
+    "objective_question_version",
+    "objective_set",
+    "paper",
+]
+
 TRAINING_TABLES = [
     "training",
     "training_problem",
@@ -202,6 +209,7 @@ def main():
     parser.add_argument("--database", default="hoj")
     parser.add_argument("--include-problems", action="store_true")
     parser.add_argument("--include-trainings", action="store_true")
+    parser.add_argument("--include-objectives", action="store_true")
     parser.add_argument("--include-skill-tree", action="store_true")
     parser.add_argument("--include-team-trd", action="store_true")
     parser.add_argument("--include-files", action="store_true")
@@ -212,6 +220,7 @@ def main():
 
     include_problems = args.include_problems or args.include_all
     include_trainings = args.include_trainings or args.include_all
+    include_objectives = args.include_objectives or args.include_all
     include_skill_tree = args.include_skill_tree or args.include_all
     include_team_trd = args.include_team_trd or args.include_all
     include_files = args.include_files or args.include_all
@@ -228,6 +237,8 @@ def main():
     if include_trainings:
         replace_candidates.extend(TRAINING_TABLES)
         upsert_candidates.extend(UPSERT_TRAINING_CATEGORY_TABLES)
+    if include_objectives:
+        replace_candidates.extend(OBJECTIVE_TABLES)
     if include_skill_tree:
         replace_candidates.extend(SKILL_TREE_TABLES)
 
