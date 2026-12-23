@@ -51,6 +51,7 @@ class AiAssistantManagerTest {
         guard = new AiAccessGuard() {
             @Override protected long now() { return time; }
             @Override public void acquire(String uid, String requestId) { acquired++; onAcquire.run(); }
+            @Override public void acquire(String uid, String requestId, long leaseMs) { acquire(uid, requestId); }
             @Override public void release(String uid, String requestId) { released++; }
             @Override public void allowRecommendationRead(String uid) { requireChat(uid); }
         };

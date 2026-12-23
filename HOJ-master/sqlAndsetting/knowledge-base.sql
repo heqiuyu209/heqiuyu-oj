@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS knowledge_lecture_source (
   source_version int NOT NULL,
   source_title varchar(200) NOT NULL,
   source_uploader_name varchar(255) DEFAULT NULL,
+  source_url varchar(2048) DEFAULT NULL,
   PRIMARY KEY (document_id,version),
   CONSTRAINT fk_knowledge_lecture_version FOREIGN KEY (document_id,version)
     REFERENCES knowledge_version(document_id,version) ON DELETE CASCADE

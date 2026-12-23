@@ -38,12 +38,15 @@
                     <strong><i class="el-icon-reading" /> {{ $t('m.KA_Lecture_Origin') }}</strong>
                     <p>{{ $t('m.KA_Lecture_Source', { title: lectureOrigin.sourceTitle, v: lectureOrigin.sourceVersion }) }}</p>
                     <p>{{ $t('m.KA_Lecture_Uploader', { name: lectureOrigin.sourceUploaderName || $t('m.KA_Historic_Admin') }) }}</p>
+                    <p v-if="lectureOrigin.sourceUrl"><a :href="lectureOrigin.sourceUrl" target="_blank" rel="noopener noreferrer">{{ lectureOrigin.sourceUrl }}</a></p>
                   </div>
                   <el-button v-if="!savedReadError && selectedState && !lectureOrigin" size="small" icon="el-icon-reading"
                     :disabled="saving || busy || dirty || conflict || selectedState.state === 'DELETED'"
                     @click="showLectureDraft = true">{{ $t('m.KA_Gen_Lecture_Btn') }}</el-button>
                   <KnowledgeLectureDraft v-if="showLectureDraft" :id="selectedId" :version="selectedVersion"
-                    :source-title="form.title" :source="form.format === 'pdf' ? sourceInfo : null" :identity="identity" @close="showLectureDraft = false" @saved="openLectureDraft" />
+                    :source-title="form.title" :source-format="form.format"
+                    :video-source-url="form.format === 'video' && sourceInfo ? sourceInfo.sourceUrl : null"
+                    :source="form.format === 'pdf' ? sourceInfo : null" :identity="identity" @close="showLectureDraft = false" @saved="openLectureDraft" />
                   <p v-if="selectedState && !pdfFile" class="knowledge-index-status" role="status"><i :class="['RUNNING', 'QUEUED'].includes(selectedState.jobState) || selectedState.state === 'EXTRACTING' ? 'el-icon-loading' : 'el-icon-document'" /> v{{ selectedVersion }} · {{ stateDescription(selectedState) }}</p>
                   <div v-if="selectedState && (selectedState.state === 'EXTRACTING' || selectedState.jobState === 'RUNNING' && indexProgress)" class="knowledge-ingest-progress">
                     <span v-if="selectedState.state === 'EXTRACTING'"><i class="el-icon-loading" /> {{ $t('m.KA_Stage_Extracting') }}<template v-if="indexProgress && indexProgress.elapsedSeconds != null"> · {{ formatElapsed(indexProgress.elapsedSeconds) }}</template></span>
@@ -142,7 +145,33 @@
                     </div>
                     <div :class="['pdf-review-workspace', {'pdf-review-comparing': pdfPreviewOpen}]">
                       <KnowledgePdfPreview ref="pdfPreview" :key="identity+':'+editorEpoch+':'+selectedId+':'+selectedVersion" :resource="{id:selectedId,version:selectedVersion,maintenance:true}" :identity="identity" :allowed="canMaintain && formOpen && !detailLoading" :pages="sourceInfo.pages" :page="pdfReviewPage" @page-change="selectPdfReviewPage" @open-change="pdfPreviewOpen=$event" />
-                      <div><el-pagination v-if="pdfPages.length > 10" small layout="prev, pager, next" :total="pdfPages.length" :page-size="10" :current-page="Math.floor((pdfReviewPage-1)/10)+1" @current-change="selectPdfReviewPage(($event-1)*10+1)" /><el-form-item v-for="(text, index) in pdfPages.slice(pdfReviewStart, pdfReviewStart+10)" :key="pdfReviewStart+index" :data-pdf-edit-page="pdfReviewStart+index+1" :label="$t('m.KA_Pdf_Page_Label', { page: pdfReviewStart+index+1 })"><el-button type="text" size="small" @click="comparePdfPage(pdfReviewStart+index+1)">{{ $t('m.KA_Pdf_Compare_Btn') }}</el-button><small v-if="pdfPageHint(pdfReviewStart+index+1)" class="knowledge-muted pdf-page-hint">{{ pdfPageHint(pdfReviewStart+index+1) }}</small><el-input :value="text" type="textarea" :rows="5" :disabled="saving || busy || conflict || fileLoading" :maxlength="contentLimit * 2" @input="updatePdfPage(pdfReviewStart+index, $event)" /></el-form-item></div>
+                      <div>
+                        <div class="pdf-review-nav">
+                          <el-select v-if="pdfOutlineTopics.length" v-model="pdfOutlineJump" filterable clearable size="small" class="pdf-outline-select" :placeholder="$t('m.KA_Pdf_Outline_Jump_PH')" @change="jumpToOutlinePage">
+                            <el-option v-for="(entry, i) in pdfOutlineTopics" :key="'ol-'+i" :value="entry.page" :label="entry.title + ' · ' + $t('m.KA_Pdf_Page_Label', { page: entry.page })">
+                              <span :style="{ paddingLeft: Math.max(0, (entry.level - 1) * 10) + 'px' }">{{ entry.title }}</span>
+                              <small class="knowledge-muted pdf-outline-page">{{ entry.page }}</small>
+                            </el-option>
+                          </el-select>
+                          <el-checkbox v-if="pdfCollapsedCount > 0" v-model="collapseEmptyPdfPages" size="small">{{ $t('m.KA_Pdf_Collapse_Toggle', { count: pdfCollapsedCount }) }}</el-checkbox>
+                        </div>
+                        <el-pagination v-if="pdfPages.length > 10" small layout="prev, pager, next" :total="pdfPages.length" :page-size="10" :current-page="Math.floor((pdfReviewPage-1)/10)+1" @current-change="selectPdfReviewPage(($event-1)*10+1)" />
+                        <template v-for="(text, index) in pdfPages.slice(pdfReviewStart, pdfReviewStart+10)">
+                          <div v-if="isPdfPageCollapsed(pdfReviewStart+index+1, text)" :key="'col-'+(pdfReviewStart+index)" :data-pdf-edit-page="pdfReviewStart+index+1" class="pdf-page-collapsed">
+                            <span><strong>{{ $t('m.KA_Pdf_Page_Label', { page: pdfReviewStart+index+1 }) }}</strong> · {{ pdfPageCollapsedLabel(pdfReviewStart+index+1) }}</span>
+                            <div class="pdf-page-collapsed-actions">
+                              <el-button type="text" size="small" @click="comparePdfPage(pdfReviewStart+index+1)">{{ $t('m.KA_Pdf_Compare_Btn') }}</el-button>
+                              <el-button type="text" size="small" @click="toggleExpandPdfPage(pdfReviewStart+index+1)">{{ $t('m.KA_Pdf_Expand_Page') }}</el-button>
+                            </div>
+                          </div>
+                          <el-form-item v-else :key="'ed-'+(pdfReviewStart+index)" :data-pdf-edit-page="pdfReviewStart+index+1" :label="$t('m.KA_Pdf_Page_Label', { page: pdfReviewStart+index+1 })">
+                            <el-button type="text" size="small" @click="comparePdfPage(pdfReviewStart+index+1)">{{ $t('m.KA_Pdf_Compare_Btn') }}</el-button>
+                            <el-button v-if="isBlankOrTocPage(pdfReviewStart+index+1, text)" type="text" size="small" @click="toggleExpandPdfPage(pdfReviewStart+index+1)">{{ $t('m.KA_Pdf_Collapse_Page') }}</el-button>
+                            <small v-if="pdfPageHint(pdfReviewStart+index+1)" class="knowledge-muted pdf-page-hint">{{ pdfPageHint(pdfReviewStart+index+1) }}</small>
+                            <el-input :value="text" type="textarea" :rows="5" :disabled="saving || busy || conflict || fileLoading" :maxlength="contentLimit * 2" @input="updatePdfPage(pdfReviewStart+index, $event)" />
+                          </el-form-item>
+                        </template>
+                      </div>
                     </div>
                   </div>
                   <el-form-item v-else-if="form.format !== 'video' && !pdfFile && !(selectedState && selectedState.state === 'EXTRACTING') && (selectedId || createMode === 'write' || previewImportedText)">
@@ -153,7 +182,13 @@
                     <el-input v-model="form.content" type="textarea" :rows="16" :readonly="form.format === 'pdf'" :disabled="saving || busy || conflict || fileLoading" :maxlength="contentLimit * 2" :placeholder="pdfFile ? $t('m.KA_Body_Pdf_PH') : $t('m.KA_Body_Text_PH')" />
                     <small class="knowledge-muted">{{ contentLength.toLocaleString() }} / {{ contentLimit.toLocaleString() }} {{ $t('m.KA_Body_Hint') }}</small>
                   </el-form-item>
-                  <KnowledgeVideo v-if="form.format === 'video' && sourceInfo" :key="identity+':'+selectedId+':'+selectedVersion" :resource="{ id: selectedId, version: selectedVersion, maintenance: true }" :content="form.content" :source="sourceInfo" :editable="!saving && !busy && !conflict" :allowed="canMaintain" @input="form.content=$event;form.reviewedVideo=true;error=''" />
+                  <template v-if="form.format === 'video' && sourceInfo">
+                    <div class="knowledge-actions video-saved-toolbar">
+                      <el-button size="small" icon="el-icon-magic-stick" :loading="cleaning" :disabled="saving || busy || conflict || cleaning || proofreading || !form.content" @click="cleanCurrentContent">{{ $t('m.KV_Clean_Btn') }}</el-button>
+                      <el-button size="small" type="primary" plain icon="el-icon-cpu" :loading="proofreading" :disabled="saving || busy || conflict || cleaning || proofreading || !form.content" @click="proofreadCurrentVideo">{{ $t('m.KV_Proofread_Btn') }}</el-button>
+                    </div>
+                    <KnowledgeVideo :key="identity+':'+selectedId+':'+selectedVersion" :resource="{ id: selectedId, version: selectedVersion, maintenance: true }" :content="form.content" :source="sourceInfo" :editable="!saving && !busy && !conflict && !proofreading" :allowed="canMaintain" @input="form.content=$event;form.reviewedVideo=true;error=''" />
+                  </template>
                   <div v-if="!pdfFile && !(selectedState && selectedState.state === 'EXTRACTING') && (selectedId || createMode === 'write' || uploadedTextFileName)" class="knowledge-save-block">
                     <el-checkbox v-model="form.reviewFirst" :disabled="saving || busy || conflict || fileLoading">{{ $t('m.KA_Review_First_Check') }}</el-checkbox>
                     <div class="knowledge-actions knowledge-editor-save">
@@ -270,7 +305,7 @@ import '@/styles/knowledge.css';
 const empty = () => ({ title: '', content: '', format: 'markdown', visibility: 'ADMIN', ocr: false, reviewedOcr: false, reviewedPdf: false, reviewFirst: true });
 export default {
   name: 'KnowledgeAdmin', mixins: [authoringGuard], components: { KnowledgeLectureDraft, KnowledgeVideo, KnowledgePdfPreview, KnowledgeVideoImports },
-  data: () => ({ activeTab: 'documents', createMode: 'upload', uploadedTextFileName: '', previewImportedText: false, dragActive: false, reextracting: false, cleaning: false, indexProgress: null, indexProgressLoading: false, showLectureDraft: false, lectureOrigin: null, pdfReviewPage: 1, pdfPreviewOpen: false, videoConfigured: false, items: [], total: 0, page: 1, keyword: '', listLoading: false, listError: '', indexConfigured: null, listRequest: 0, detailRequest: 0, selectedId: null, selectedVersion: null, detail: null, loadedRevision: null, detailLoading: false, formOpen: false, form: empty(), nonce: '', saving: false, busy: false, fileLoading: false, error: '', editorEpoch: 0, pdfFile: null, pdfTransfer: null, savedReadError: false, attachmentId: '', sourceInfo: null, downloading: false, reviewQueue: { pendingDocuments: [], processingDocuments: [], pendingCount: 0 }, reviewVideoTasks: [], reviewLoading: false, reviewError: '', selectedVideoTaskId: null }),
+  data: () => ({ activeTab: 'documents', createMode: 'upload', uploadedTextFileName: '', previewImportedText: false, dragActive: false, reextracting: false, cleaning: false, proofreading: false, collapseEmptyPdfPages: true, expandedPdfPages: {}, pdfOutlineJump: null, indexProgress: null, indexProgressLoading: false, showLectureDraft: false, lectureOrigin: null, pdfReviewPage: 1, pdfPreviewOpen: false, videoConfigured: false, items: [], total: 0, page: 1, keyword: '', listLoading: false, listError: '', indexConfigured: null, listRequest: 0, detailRequest: 0, selectedId: null, selectedVersion: null, detail: null, loadedRevision: null, detailLoading: false, formOpen: false, form: empty(), nonce: '', saving: false, busy: false, fileLoading: false, error: '', editorEpoch: 0, pdfFile: null, pdfTransfer: null, savedReadError: false, attachmentId: '', sourceInfo: null, downloading: false, reviewQueue: { pendingDocuments: [], processingDocuments: [], pendingCount: 0 }, reviewVideoTasks: [], reviewLoading: false, reviewError: '', selectedVideoTaskId: null }),
   computed: {
     identity() { return [this.$store.getters.userInfo.uid, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
     canMaintain() { return (this.$store.getters.userInfo.roleList || []).some(role => role === 'root' || role === 'admin'); },
@@ -312,6 +347,8 @@ export default {
     canReviewPdf() { return this.form.format === 'pdf' && !this.pdfFile && this.sourceInfo && !this.sourceInfo.extracting && ['NATIVE', 'NATIVE_REVIEWED', 'OCR', 'OCR_REVIEWED'].includes(this.sourceInfo.extractionMode); },
     pdfReviewStart() { return Math.floor((this.pdfReviewPage - 1) / 10) * 10; },
     pdfPages() { return this.canReviewPdf ? this.form.content.split('\n\f\n') : []; },
+    pdfOutlineTopics() { return this.sourceInfo && this.sourceInfo.layout && this.sourceInfo.layout.outline || []; },
+    pdfCollapsedCount() { return this.pdfPages.reduce((sum, text, idx) => sum + (this.isBlankOrTocPage(idx + 1, text) ? 1 : 0), 0); },
     hasBody() { return ['pdf', 'video'].includes(this.form.format) ? !!(this.pdfFile || this.sourceInfo && this.form.sourceVersion) : !!this.form.content.trim(); },
   },
   watch: {
@@ -368,11 +405,30 @@ export default {
       if (layout.tocPages.includes(page)) return this.$t('m.KA_Toc_Hint');
       return layout.visualPages.includes(page) ? this.$t('m.KA_Visual_Hint') : '';
     },
+    isTocPdfPage(page) {
+      const layout = this.sourceInfo && this.sourceInfo.layout;
+      return !!(layout && Array.isArray(layout.tocPages) && layout.tocPages.includes(page));
+    },
+    isBlankOrTocPage(page, text) {
+      return !(text && text.trim()) || this.isTocPdfPage(page);
+    },
+    isPdfPageCollapsed(page, text) {
+      return this.collapseEmptyPdfPages && !this.expandedPdfPages[page] && this.isBlankOrTocPage(page, text);
+    },
+    pdfPageCollapsedLabel(page) {
+      return this.isTocPdfPage(page) ? this.$t('m.KA_Pdf_Collapsed_Toc') : this.$t('m.KA_Pdf_Collapsed_Blank');
+    },
+    toggleExpandPdfPage(page) {
+      this.$set(this.expandedPdfPages, page, !this.expandedPdfPages[page]);
+    },
+    jumpToOutlinePage(page) {
+      if (Number.isInteger(page)) this.selectPdfReviewPage(page);
+    },
     comparePdfPage(page) { this.selectPdfReviewPage(page); if (this.$refs.pdfPreview) this.$refs.pdfPreview.open(); },
     selectPdfReviewPage(page) { if (!Number.isInteger(page) || page < 1 || page > this.pdfPages.length) return; this.pdfReviewPage = page; this.$nextTick(() => { const target = this.$el.querySelector('[data-pdf-edit-page="'+page+'"]'); if (target) target.scrollIntoView({block:'nearest'}); }); },
     updatePdfPage(index, text) { if (!this.canReviewPdf || !this.canMaintain || this.saving || this.busy || this.conflict) return; if (text.includes('\f')) { this.error = '单页校订不能包含换页符。'; return; } const pages = this.pdfPages.slice(); pages[index] = text; this.form.content = pages.join('\n\f\n'); this.form.reviewedPdf = true; this.error = ''; },
     current(identity, epoch) { return this.canMaintain && identity === this.identity && (epoch == null || epoch === this.editorEpoch); },
-    resetEditor() { this.clearPdfTransfer(); this.createMode = 'upload'; this.uploadedTextFileName = ''; this.previewImportedText = false; this.dragActive = false; this.reextracting = false; this.cleaning = false; this.indexProgress = null; this.indexProgressLoading = false; this.savedReadError = false; this.showLectureDraft = false; this.lectureOrigin = null; this.pdfReviewPage = 1; this.pdfPreviewOpen = false; this.editorEpoch++; this.detailRequest++; this.formOpen = false; this.selectedId = null; this.selectedVersion = null; this.detail = null; this.loadedRevision = null; this.detailLoading = false; this.form = empty(); this.nonce = ''; this.saving = false; this.busy = false; this.fileLoading = false; this.error = ''; this.pdfFile = null; this.attachmentId = ''; this.sourceInfo = null; this.downloading = false; this.markAuthoringClean(); },
+    resetEditor() { this.clearPdfTransfer(); this.createMode = 'upload'; this.uploadedTextFileName = ''; this.previewImportedText = false; this.dragActive = false; this.reextracting = false; this.cleaning = false; this.proofreading = false; this.collapseEmptyPdfPages = true; this.expandedPdfPages = {}; this.pdfOutlineJump = null; this.indexProgress = null; this.indexProgressLoading = false; this.savedReadError = false; this.showLectureDraft = false; this.lectureOrigin = null; this.pdfReviewPage = 1; this.pdfPreviewOpen = false; this.editorEpoch++; this.detailRequest++; this.formOpen = false; this.selectedId = null; this.selectedVersion = null; this.detail = null; this.loadedRevision = null; this.detailLoading = false; this.form = empty(); this.nonce = ''; this.saving = false; this.busy = false; this.fileLoading = false; this.error = ''; this.pdfFile = null; this.attachmentId = ''; this.sourceInfo = null; this.downloading = false; this.markAuthoringClean(); },
     async loadList() { if (!this.canMaintain) return; const identity = this.identity, request = ++this.listRequest; this.listLoading = true; this.listError = ''; try { const data = responseData(await api.knowledgeAdminList({ page: this.page, keyword: this.keyword })); if (!this.current(identity) || request !== this.listRequest) return; this.items = data.items; this.total = data.total; this.indexConfigured = data.indexConfigured; this.videoConfigured = data.videoConfigured === true; this.loadReviewQueue(); } catch (error) { if (this.current(identity) && request === this.listRequest) this.listError = errorMessage(error); } finally { if (this.current(identity) && request === this.listRequest) this.listLoading = false; } },
     async loadReviewQueue() {
       if (!this.canMaintain || this.reviewLoading) return;
@@ -412,7 +468,7 @@ export default {
     async newDocument() { const identity = this.identity; if (!await confirmAuthoringDiscard(this) || !this.current(identity)) return; this.resetEditor(); this.formOpen = true; this.nonce = requestId(); this.markAuthoringClean(); },
     async closeEditor() { const identity = this.identity; if (await confirmAuthoringDiscard(this) && this.current(identity)) this.resetEditor(); },
     async openDocument(id, version) { const identity = this.identity; if (!await confirmAuthoringDiscard(this) || !this.current(identity)) return; this.resetEditor(); this.selectedId = id; this.formOpen = true; this.detailLoading = true; const epoch = this.editorEpoch, request = ++this.detailRequest; try { const data = responseData(await api.knowledgeAdminDetail(id)); if (!this.current(identity, epoch) || request !== this.detailRequest) return; this.detail = data; this.loadedRevision = data.revision; this.indexConfigured = data.indexConfigured; await this.loadVersion(version || data.latestVersion, identity, epoch); } catch (error) { if (this.current(identity, epoch)) this.error = errorMessage(error); } finally { if (this.current(identity, epoch)) this.detailLoading = false; this.$nextTick(() => { if (this.current(identity, epoch)) this.markAuthoringClean(); }); } },
-    async loadVersion(version, identity, epoch) { this.indexProgress = null; this.indexProgressLoading = false; this.pdfReviewPage = 1; this.pdfPreviewOpen = false; const data = responseData(await api.knowledgeAdminVersion(this.selectedId, version)); if (!this.current(identity, epoch)) return; this.selectedVersion = version; this.form = { title: data.title, format: data.format, content: data.content, visibility: this.detail.visibility, ocr: !!(data.source && ['OCR', 'OCR_REVIEWED'].includes(data.source.extractionMode)), reviewedOcr: false, reviewedPdf: false, reviewedVideo: false, reviewFirst: data.state === 'PENDING_REVIEW', ...(['pdf', 'video'].includes(data.format) ? { sourceVersion: version } : {}) }; this.pdfFile = null; this.attachmentId = ''; this.sourceInfo = data.source || null; this.lectureOrigin = data.lecture || null; this.nonce = requestId(); this.error = ''; this.refreshIndexProgress(); },
+    async loadVersion(version, identity, epoch) { this.indexProgress = null; this.indexProgressLoading = false; this.pdfReviewPage = 1; this.pdfPreviewOpen = false; this.collapseEmptyPdfPages = true; this.expandedPdfPages = {}; this.pdfOutlineJump = null; const data = responseData(await api.knowledgeAdminVersion(this.selectedId, version)); if (!this.current(identity, epoch)) return; this.selectedVersion = version; this.form = { title: data.title, format: data.format, content: data.content, visibility: this.detail.visibility, ocr: !!(data.source && ['OCR', 'OCR_REVIEWED'].includes(data.source.extractionMode)), reviewedOcr: false, reviewedPdf: false, reviewedVideo: false, reviewFirst: data.state === 'PENDING_REVIEW', ...(['pdf', 'video'].includes(data.format) ? { sourceVersion: version } : {}) }; this.pdfFile = null; this.attachmentId = ''; this.sourceInfo = data.source || null; this.lectureOrigin = data.lecture || null; this.nonce = requestId(); this.error = ''; this.refreshIndexProgress(); },
     async selectVersion(version) { const identity = this.identity; if (!await confirmAuthoringDiscard(this) || !this.current(identity)) return; this.editorEpoch++; const epoch = this.editorEpoch; this.detailRequest++; this.detailLoading = true; try { await this.loadVersion(version, identity, epoch); } catch (error) { if (this.current(identity, epoch)) this.error = errorMessage(error); } finally { if (this.current(identity, epoch)) { this.detailLoading = false; this.markAuthoringClean(); } } },
     async refreshDetail() {
       const identity = this.identity, epoch = this.editorEpoch, id = this.selectedId, request = ++this.detailRequest;
@@ -540,6 +596,7 @@ export default {
             ...this.form,
             content: data.content,
             ...(this.form.format === 'pdf' ? { reviewedPdf: true } : {}),
+            ...(this.form.format === 'video' ? { reviewedVideo: true } : {}),
           };
           this.$message.success(this.$t('m.KA_Clean_Done'));
         } else {
@@ -549,6 +606,50 @@ export default {
         if (this.current(identity, epoch)) this.error = errorMessage(error);
       } finally {
         if (this.current(identity, epoch)) this.cleaning = false;
+      }
+    },
+    async proofreadCurrentVideo() {
+      if (this.saving || this.busy || this.cleaning || this.proofreading || this.form.format !== 'video' || !this.form.content) return;
+      const identity = this.identity, epoch = this.editorEpoch;
+      this.proofreading = true; this.error = '';
+      try {
+        const model = responseData(await api.aiSettings());
+        if (!this.current(identity, epoch)) return;
+        if (model && model.contestBlocked) {
+          this.$message.warning(this.$t('m.KV_Proofread_Contest_Blocked'));
+          return;
+        }
+        if (!model || !model.configured || !model.fingerprint) {
+          this.$message.info(this.$t('m.KV_Proofread_No_Model'));
+          return;
+        }
+        try {
+          await this.$confirm(
+            this.$t('m.KV_Proofread_Confirm', { model: model.model }),
+            this.$t('m.KV_Proofread_Btn'),
+            { confirmButtonText: this.$t('m.KA_Confirm_Continue'), cancelButtonText: this.$t('m.KA_Cancel'), type: 'info' }
+          );
+        } catch (_) {
+          return;
+        }
+        if (!this.current(identity, epoch)) return;
+        const data = responseData(await api.knowledgeProofreadVideo({
+          content: this.form.content,
+          title: this.form.title || '',
+          modelFingerprint: model.fingerprint,
+          allowModelExcerpts: true,
+        }));
+        if (!this.current(identity, epoch)) return;
+        this.form = { ...this.form, content: data.content, reviewedVideo: true };
+        if (data.failedBatches > 0) {
+          this.$message.warning(this.$t('m.KV_Proofread_Partial', { changed: data.changedCount, total: data.totalSegments, failed: data.failedBatches }));
+        } else {
+          this.$message.success(this.$t('m.KV_Proofread_Done', { changed: data.changedCount, total: data.totalSegments }));
+        }
+      } catch (error) {
+        if (this.current(identity, epoch)) this.error = errorMessage(error);
+      } finally {
+        if (this.current(identity, epoch)) this.proofreading = false;
       }
     },
     async approveIndex() {
@@ -722,6 +823,13 @@ export default {
 .pdf-import-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .pdf-transfer { margin: 12px 0; }
 .pdf-page-hint { display: block; margin-bottom: 6px; }
+.pdf-review-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
+.pdf-outline-select { min-width: 220px; flex: 1; max-width: 360px; }
+.pdf-outline-page { float: right; margin-left: 10px; }
+.pdf-page-collapsed { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin: 10px 0; border: 1px dashed var(--line); border-radius: 8px; background: var(--soft); color: var(--muted); font-size: 13px; }
+.pdf-page-collapsed strong { color: var(--text); }
+.pdf-page-collapsed-actions { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.video-saved-toolbar { margin: 8px 0 14px; }
 .knowledge-ingest-progress { margin: 10px 0 16px; color: var(--muted); }
 .knowledge-ingest-progress .el-progress { margin-top: 6px; }
 .knowledge-index-status { padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--soft); }

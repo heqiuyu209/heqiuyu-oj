@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS knowledge_video_source (
   version int NOT NULL,
   asset_id char(32) NOT NULL,
   source_name varchar(200) NOT NULL,
+  source_url varchar(2048) DEFAULT NULL,
   source_hash char(64) NOT NULL,
   byte_length bigint NOT NULL,
   duration_ms bigint NOT NULL,

@@ -149,6 +149,7 @@ services:
       - ./sqlAndsetting/perf-indexes.sql:/docker-entrypoint-initdb.d/29-perf-indexes.sql:ro
       - ./sqlAndsetting/knowledge-async-review.sql:/docker-entrypoint-initdb.d/30-knowledge-async-review.sql:ro
       - ./sqlAndsetting/ai-cbm-cloud.sql:/docker-entrypoint-initdb.d/31-ai-cbm-cloud.sql:ro
+      - ./sqlAndsetting/knowledge-video-lecture-url.sql:/docker-entrypoint-initdb.d/32-knowledge-video-lecture-url.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

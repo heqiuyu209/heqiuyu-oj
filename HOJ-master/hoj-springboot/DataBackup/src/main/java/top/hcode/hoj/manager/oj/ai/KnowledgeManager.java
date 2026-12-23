@@ -108,8 +108,8 @@ public class KnowledgeManager {
         }
         if(dto instanceof KnowledgeVideoUpload){
             KnowledgeVideoUpload video=(KnowledgeVideoUpload)dto;
-            jdbc.update("INSERT INTO knowledge_video_source(document_id,version,asset_id,source_name,source_hash,byte_length,duration_ms,mime,language,engine,model_hash,extraction_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id,version,video.assetId,video.sourceName,video.sourceHash,video.byteLength,video.duration,video.mime,video.language,video.engine,video.modelHash,video.mode);
+            jdbc.update("INSERT INTO knowledge_video_source(document_id,version,asset_id,source_name,source_url,source_hash,byte_length,duration_ms,mime,language,engine,model_hash,extraction_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    id,version,video.assetId,video.sourceName,video.sourceUrl,video.sourceHash,video.byteLength,video.duration,video.mime,video.language,video.engine,video.modelHash,video.mode);
         }
         if (asyncPdf) {
             queue(id, version, "EXTRACT");
@@ -142,8 +142,8 @@ public class KnowledgeManager {
                     id, dto.getTitle(), dto.getVisibility(), actor, dto.getRequestId(), inputHash, time(), time());
             version(id, 1, actor, dto);
             if (source != null) {
-                jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name)"
-                        + " VALUES(?,1,?,?,?,?)", id, source.id, source.version, source.title, source.uploader);
+                jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name,source_url)"
+                        + " VALUES(?,1,?,?,?,?,?)", id, source.id, source.version, source.title, source.uploader, source.sourceUrl);
             }
             command(id, actor, dto, 1);
             return detail(id);
@@ -160,7 +160,7 @@ public class KnowledgeManager {
     }
 
     static final class LectureSource {
-        final String id, hash, title, format, content, uploader;
+        final String id, hash, title, format, content, uploader, sourceUrl;
         final int version;
         final com.fasterxml.jackson.databind.JsonNode layout;
 
@@ -172,6 +172,7 @@ public class KnowledgeManager {
             this.format = (String) row.get("format");
             this.content = (String) row.get("content");
             this.uploader = (String) row.get("uploader");
+            this.sourceUrl = KnowledgeLectureManager.normalizeVideoSourceUrl((String) row.get("source_url"));
             this.layout = row.get("pages") == null ? null
                     : PdfLayout.read((String) row.get("layout_json"), ((Number) row.get("pages")).intValue());
         }
@@ -181,11 +182,12 @@ public class KnowledgeManager {
         admin();
         id(id);
         List<Map<String,Object>> rows = jdbc.queryForList(
-                "SELECT v.title,v.format,v.content_hash,v.content,u.username AS uploader,s.pages,l.layout_json "
+                "SELECT v.title,v.format,v.content_hash,v.content,u.username AS uploader,s.pages,l.layout_json,vs.source_url AS source_url "
                 + "FROM knowledge_version v JOIN knowledge_document d ON d.id=v.document_id "
                 + "LEFT JOIN user_info u ON u.uuid=v.created_by "
                 + "LEFT JOIN knowledge_source s ON s.document_id=v.document_id AND s.version=v.version "
                 + "LEFT JOIN knowledge_pdf_layout l ON l.document_id=v.document_id AND l.version=v.version "
+                + "LEFT JOIN knowledge_video_source vs ON vs.document_id=v.document_id AND vs.version=v.version "
                 + "WHERE d.id=? AND d.state='ACTIVE' AND v.version=? AND v.state<>'DELETED'", id, version);
         if (rows.isEmpty()) throw new ObjectiveException(404, "来源资料或版本不存在");
         return new LectureSource(id, version, rows.get(0));
@@ -254,8 +256,8 @@ public class KnowledgeManager {
                 target++;
                 version(id, target, actor, dto);
                 if (isLecture) {
-                    jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name) "
-                            + "SELECT document_id,?,source_document_id,source_version,source_title,source_uploader_name "
+                    jdbc.update("INSERT INTO knowledge_lecture_source(document_id,version,source_document_id,source_version,source_title,source_uploader_name,source_url) "
+                            + "SELECT document_id,?,source_document_id,source_version,source_title,source_uploader_name,source_url "
                             + "FROM knowledge_lecture_source WHERE document_id=? AND version=?", target, id, latest);
                 }
             }
@@ -448,9 +450,14 @@ public class KnowledgeManager {
         if ("pdf".equals(result.get("format"))) result.put("source", sourceMetadata(id, version));
         if ("video".equals(result.get("format"))) result.put("source", videoMetadata(id,version));
         List<Map<String,Object>> origins = jdbc.queryForList("SELECT source_document_id AS sourceId,source_version AS sourceVersion,"
-                + "source_title AS sourceTitle,source_uploader_name AS sourceUploaderName "
+                + "source_title AS sourceTitle,source_uploader_name AS sourceUploaderName,source_url AS sourceUrl "
                 + "FROM knowledge_lecture_source WHERE document_id=? AND version=?", id, version);
-        if (!origins.isEmpty()) result.put("lecture", origins.get(0));
+        if (!origins.isEmpty()) {
+            Map<String,Object> origin = origins.get(0);
+            String normalized = KnowledgeLectureManager.normalizeVideoSourceUrl((String) origin.get("sourceUrl"));
+            if (normalized != null) origin.put("sourceUrl", normalized); else origin.remove("sourceUrl");
+            result.put("lecture", origin);
+        }
         admin(); return result;
     }
 
@@ -472,8 +479,12 @@ public class KnowledgeManager {
         return result;
     }
     private Map<String,Object> videoMetadata(String id,int version){
-        List<Map<String,Object>> rows=jdbc.queryForList("SELECT source_name AS name,source_hash AS hash,byte_length AS byteLength,duration_ms AS durationMs,mime,language,extraction_mode AS extractionMode FROM knowledge_video_source WHERE document_id=? AND version=?",id,version);
-        if(rows.isEmpty())throw new ObjectiveException(503,"视频原件信息不可用，请联系管理员");return rows.get(0);
+        List<Map<String,Object>> rows=jdbc.queryForList("SELECT source_name AS name,source_url AS sourceUrl,source_hash AS hash,byte_length AS byteLength,duration_ms AS durationMs,mime,language,extraction_mode AS extractionMode FROM knowledge_video_source WHERE document_id=? AND version=?",id,version);
+        if(rows.isEmpty())throw new ObjectiveException(503,"视频原件信息不可用，请联系管理员");
+        Map<String,Object> meta=rows.get(0);
+        String normalized=KnowledgeLectureManager.normalizeVideoSourceUrl((String)meta.get("sourceUrl"));
+        if(normalized!=null)meta.put("sourceUrl",normalized);else meta.remove("sourceUrl");
+        return meta;
     }
 
     public static final class Context {
@@ -734,13 +745,16 @@ public class KnowledgeManager {
     public Map<String,Object> read(String id,Integer version) {
         String uid=uid();access.requireChat(uid);Map<String,Object> doc=document(id,false);active(doc);
         if(doc.get("published_version")==null || !maintainer()&&!"PUBLIC".equals(doc.get("visibility")) || version!=null&&version.longValue()!=number(doc.get("published_version"))) throw new ObjectiveException(404,"资料不存在或已撤回");
-        Map<String,Object> row=jdbc.queryForMap("SELECT v.version,v.title,v.format,v.content_hash,v.content,v.state,u.username AS uploaderName,CASE WHEN l.document_id IS NULL THEN 0 ELSE 1 END AS reviewedLecture,l.source_uploader_name AS sourceUploaderName "
+        Map<String,Object> row=jdbc.queryForMap("SELECT v.version,v.title,v.format,v.content_hash,v.content,v.state,u.username AS uploaderName,CASE WHEN l.document_id IS NULL THEN 0 ELSE 1 END AS reviewedLecture,l.source_uploader_name AS sourceUploaderName,l.source_url AS sourceVideoUrl "
                 + "FROM knowledge_version v LEFT JOIN user_info u ON u.uuid=v.created_by "
                 + "LEFT JOIN knowledge_lecture_source l ON l.document_id=v.document_id AND l.version=v.version WHERE v.document_id=? AND v.version=?",id,doc.get("published_version"));
         if(!"INDEXED".equals(row.get("state"))) throw new ObjectiveException(404,"资料不存在或已撤回");
         Map<String,Object> source="pdf".equals(row.get("format"))?sourceMetadata(id,((Number)row.get("version")).intValue()):null;
         if("video".equals(row.get("format")))source=videoMetadata(id,((Number)row.get("version")).intValue());
         Map<String,Object> current=document(id,false);if(!Objects.equals(doc.get("revision"),current.get("revision"))) throw changed();access.requireChat(uid);
-        Map<String,Object> result=new LinkedHashMap<>();for(String key:Arrays.asList("version","title","format","content","uploaderName","reviewedLecture","sourceUploaderName"))result.put(key,row.get(key));result.put("id",id);if(source!=null)result.put("source",source);return result;
+        Map<String,Object> result=new LinkedHashMap<>();for(String key:Arrays.asList("version","title","format","content","uploaderName","reviewedLecture","sourceUploaderName"))result.put(key,row.get(key));result.put("id",id);
+        String sourceVideoUrl=KnowledgeLectureManager.normalizeVideoSourceUrl((String)row.get("sourceVideoUrl"));
+        if(sourceVideoUrl!=null)result.put("sourceVideoUrl",sourceVideoUrl);
+        if(source!=null)result.put("source",source);return result;
     }
 }

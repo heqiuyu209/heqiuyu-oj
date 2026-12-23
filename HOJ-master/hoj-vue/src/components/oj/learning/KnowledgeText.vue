@@ -18,12 +18,13 @@ export default {
     content: { type: String, default: '' },
     format: { type: String, default: 'text' },
     allowLinks: Boolean,
+    videoJumpBaseUrl: { type: String, default: null },
     sourceRange: { type: Object, default: null },
   },
   computed: {
     pages() { return this.content.split('\n\f\n'); },
     rendered() {
-      return renderKnowledgeMarkdown(this.content, this.allowLinks, !!this.sourceRange);
+      return renderKnowledgeMarkdown(this.content, this.allowLinks, !!this.sourceRange, this.videoJumpBaseUrl);
     },
   },
 };
@@ -53,4 +54,7 @@ export default {
 .knowledge-prose /deep/ .knowledge-math-display .katex-display { margin: 0; }
 .knowledge-prose /deep/ .knowledge-math-display:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .knowledge-prose /deep/ .knowledge-math-fallback { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.knowledge-prose /deep/ .knowledge-video-ts { display: inline-block; padding: 0 6px; margin: 0 2px; border-radius: 5px; background: var(--soft); color: var(--accent); font-family: Consolas, monospace; font-size: .9em; text-decoration: none; }
+.knowledge-prose /deep/ .knowledge-video-ts:hover { text-decoration: underline; }
+.knowledge-prose /deep/ .knowledge-video-ext-link { color: var(--accent); font-weight: 500; }
 </style>

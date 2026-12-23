@@ -844,7 +844,7 @@ public class AiAssistantManager {
         if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
         String requestId=UUID.randomUUID().toString();boolean acquired=false;boolean quotaConsumed=false;boolean upstreamDone=false;
         try{
-            access.acquire(uid,requestId);acquired=true;
+            access.acquire(uid,requestId,160_000L);acquired=true;
             String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
             access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
             quotaConsumed=consumeSharedQuota(uid,row);

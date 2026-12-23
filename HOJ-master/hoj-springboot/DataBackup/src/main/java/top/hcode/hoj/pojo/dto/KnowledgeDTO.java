@@ -41,6 +41,7 @@ public final class KnowledgeDTO {
         private String requestId;
         private String title;
         private List<Integer> sections;
+        private boolean wholeVideo;
         private boolean allowModelExcerpts;
         private String modelFingerprint;
     }

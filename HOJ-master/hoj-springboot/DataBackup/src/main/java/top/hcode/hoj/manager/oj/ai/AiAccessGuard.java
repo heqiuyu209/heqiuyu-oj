@@ -58,8 +58,12 @@ public class AiAccessGuard {
     }
     @org.springframework.transaction.annotation.Transactional
     public void acquire(String uid, String requestId) {
-        acquireUntil(uid, requestId, now() + 70_000L);
-        providerSlot(uid, requestId, now()+70_000L);
+        acquire(uid, requestId, 70_000L);
+    }
+    @org.springframework.transaction.annotation.Transactional
+    public void acquire(String uid, String requestId, long leaseMs) {
+        acquireUntil(uid, requestId, now() + leaseMs);
+        providerSlot(uid, requestId, now() + leaseMs);
     }
     @org.springframework.beans.factory.annotation.Value("${hoj.ai.tutoring.concurrent:12}") private int providerLimit;
     public void providerSlot(String uid,String id,long deadline) {

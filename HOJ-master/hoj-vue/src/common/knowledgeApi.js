@@ -21,7 +21,7 @@ export default {
   knowledgeReextractPdf: (id, version, data) =>
     axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/reextract', data, { timeout: 30000 }),
   knowledgeLectureDraft: (id, version, data) =>
-    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 90000 }),
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 180000 }),
   knowledgeUpload: (id, data) => axios.post(admin + '/documents' + (id ? '/' + encodeURIComponent(id) + '/versions' : ''), data),
   knowledgeUploadPdf: (id, file, metadata, onUploadProgress) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
     onUploadProgress, params: { async: true, ...metadata }, headers: { 'Content-Type': 'application/pdf' }, timeout: 300000,
@@ -34,6 +34,7 @@ export default {
   knowledgeImportVideoUrl: (payload, options = {}) => axios.post(admin + '/video-imports/url', payload, {
     ...options, timeout: 30000,
   }),
+  knowledgeProofreadVideo: data => axios.post(admin + '/video-proofread', data, { timeout: 300000 }),
   knowledgeVideoCommand: (id, action, data) => axios.post(admin + '/video-imports/' + encodeURIComponent(id) + '/' + action, data),
   knowledgeVideoAccess: (resource, current = () => true) => {
     const path = videoAccessPath(resource);

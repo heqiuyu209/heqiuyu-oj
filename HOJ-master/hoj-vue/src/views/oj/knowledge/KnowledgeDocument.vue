@@ -18,7 +18,10 @@
           <KnowledgeText v-if="pdfTextOpen" ref="body" :content="document.content" format="pdf" />
         </details>
       </template>
-      <KnowledgeText v-else ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" />
+      <template v-else>
+        <div v-if="safeSourceVideoUrl" class="knowledge-pdf-source knowledge-video-origin-card"><div><strong><i class="el-icon-video-play" /> 配套原视频</strong><p class="knowledge-muted">{{ safeSourceVideoUrl }}</p></div><a :href="safeSourceVideoUrl" target="_blank" rel="noopener noreferrer" class="el-button el-button--primary el-button--small">打开原视频</a></div>
+        <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" :video-jump-base-url="safeSourceVideoUrl" />
+      </template>
     </article>
   </section>
 </template>
@@ -30,6 +33,7 @@ import KnowledgeText from '@/components/oj/learning/KnowledgeText';
 import KnowledgeVideo from '@/components/oj/learning/KnowledgeVideo';
 import KnowledgePdfPreview from '@/components/oj/learning/KnowledgePdfPreview';
 import { knowledgePdfBlob, saveKnowledgePdf } from '@/common/knowledgeDownload';
+import { safeVideoBaseUrl } from '@/common/knowledgeMarkdown';
 import '@/styles/knowledge.css';
 
 function citationOffset(value) {
@@ -41,6 +45,7 @@ export default {
   name: 'KnowledgeDocument', mixins: [knowledgeAccess], components: { KnowledgeText, KnowledgeVideo, KnowledgePdfPreview },
   computed: {
     hasPdf() { return !!(this.document && this.document.format === 'pdf' && this.document.source); },
+    safeSourceVideoUrl() { return safeVideoBaseUrl(this.document && this.document.sourceVideoUrl); },
     pdfExtractionLabel() {
       const labels = { OCR: '本地 OCR 识别文字，请以原件核对公式和代码。', OCR_REVIEWED: '本地 OCR · 管理员校订文字', NATIVE_REVIEWED: '原有文字 · 管理员校订' };
       return labels[this.document.source.extractionMode] || '按 PDF 原页码提取的文字';

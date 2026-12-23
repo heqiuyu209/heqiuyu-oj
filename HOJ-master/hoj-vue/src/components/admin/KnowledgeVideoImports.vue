@@ -34,7 +34,7 @@
           <div v-if="selected.state === 'READY'" class="video-review-form">
             <label>{{ $t('m.KV_Save_Title_Label') }}<el-input v-model="draftTitle" maxlength="200" :disabled="saving" /></label>
             <el-checkbox v-if="selected.targetDocumentId" v-model="asNew" :disabled="saving">{{ $t('m.KV_Save_As_New') }}</el-checkbox>
-            <div class="knowledge-actions video-review-save"><el-button type="primary" :loading="saving && !uploading" :disabled="saving || !draftTitle.trim()" @click="save">{{ $t('m.KV_Save_Btn') }}</el-button><el-button size="small" icon="el-icon-magic-stick" :loading="cleaning" :disabled="saving || cleaning" @click="cleanCaptions">{{ $t('m.KV_Clean_Btn') }}</el-button><small class="knowledge-muted">{{ reviewed ? $t('m.KV_Save_Reviewed_Hint') : $t('m.KV_Save_Raw_Hint') }}{{ $t('m.KV_Save_Publish_Hint') }}</small></div>
+            <div class="knowledge-actions video-review-save"><el-button type="primary" :loading="saving && !uploading" :disabled="saving || proofreading || !draftTitle.trim()" @click="save">{{ $t('m.KV_Save_Btn') }}</el-button><el-button size="small" icon="el-icon-magic-stick" :loading="cleaning" :disabled="saving || cleaning || proofreading" @click="cleanCaptions">{{ $t('m.KV_Clean_Btn') }}</el-button><el-button size="small" type="primary" plain icon="el-icon-cpu" :loading="proofreading" :disabled="saving || cleaning || proofreading || !captions" @click="proofreadCaptions">{{ $t('m.KV_Proofread_Btn') }}</el-button><small class="knowledge-muted">{{ reviewed ? $t('m.KV_Save_Reviewed_Hint') : $t('m.KV_Save_Raw_Hint') }}{{ $t('m.KV_Save_Publish_Hint') }}</small></div>
             <KnowledgeVideo :key="selected.id" :resource="{ id: selected.id, draft: true }" :content="captions" :source="{ name: selected.sourceName, extractionMode: 'ASR' }" :editable="!saving" :allowed="canMaintain" @input="captions=$event;reviewed=true;error=''" />
           </div>
           <div class="knowledge-actions video-task-actions">
@@ -64,7 +64,7 @@ export default {
     title: { type: String, default: '' },
     scope: { type: String, default: 'ADMIN' },
   },
-  data() { return { sourceMode: 'file', videoUrl: '', uploadTitle: this.title, visibility: this.scope, language: 'auto', file: null, fileIdentity: '', nonce: requestId(), tasks: [], configured: null, selected: null, captions: '', draftTitle: '', reviewed: false, asNew: false, saveNonce: '', saving: false, cleaning: false, uploading: false, uploadProgress: 0, refreshing: false, error: '', generation: 0, listRequest: 0, detailRequest: 0 }; },
+  data() { return { sourceMode: 'file', videoUrl: '', uploadTitle: this.title, visibility: this.scope, language: 'auto', file: null, fileIdentity: '', nonce: requestId(), tasks: [], configured: null, selected: null, captions: '', draftTitle: '', reviewed: false, asNew: false, saveNonce: '', saving: false, cleaning: false, proofreading: false, uploading: false, uploadProgress: 0, refreshing: false, error: '', generation: 0, listRequest: 0, detailRequest: 0 }; },
   computed: {
     identity() { const getters = this.$store.getters; return [getters.userInfo.uid, getters.authEpoch, (getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
     canMaintain() { return (this.$store.getters.userInfo.roleList || []).some(role => ['root','admin'].includes(role)); },
@@ -84,7 +84,7 @@ export default {
     scope(value) { if (this.targetId) this.visibility = value; },
     initialTaskId(value) { if (value && this.canMaintain && (!this.selected || this.selected.id !== value)) this.select(value); },
     videoUrl() { this.nonce = requestId(); },
-    identity() { this.generation++; this.listRequest++; this.detailRequest++; if (this.uploadCancellation) this.uploadCancellation.cancel(); this.file = null; this.fileIdentity = ''; this.videoUrl = ''; this.selected = null; this.captions = ''; this.tasks = []; this.error = ''; this.saving = false; this.cleaning = false; this.uploading = false; this.refreshing = false; this.markAuthoringClean(); if (this.canMaintain) this.refresh(); },
+    identity() { this.generation++; this.listRequest++; this.detailRequest++; if (this.uploadCancellation) this.uploadCancellation.cancel(); this.file = null; this.fileIdentity = ''; this.videoUrl = ''; this.selected = null; this.captions = ''; this.tasks = []; this.error = ''; this.saving = false; this.cleaning = false; this.proofreading = false; this.uploading = false; this.refreshing = false; this.markAuthoringClean(); if (this.canMaintain) this.refresh(); },
   },
   mounted() { this.markAuthoringClean(); this.refresh(); if (this.initialTaskId && this.canMaintain) this.select(this.initialTaskId); this.timer = setInterval(() => { if (!document.hidden && !this.saving) this.refresh(); }, 5000); },
   beforeDestroy() { this.generation++; clearInterval(this.timer); if (this.uploadCancellation) this.uploadCancellation.cancel(); },
@@ -181,6 +181,51 @@ export default {
         if (this.current(identity, generation)) this.error = errorMessage(error);
       } finally {
         if (this.current(identity, generation)) this.cleaning = false;
+      }
+    },
+    async proofreadCaptions() {
+      if (this.saving || this.cleaning || this.proofreading || !this.captions) return;
+      const identity = this.identity, generation = this.generation;
+      this.proofreading = true; this.error = '';
+      try {
+        const model = responseData(await api.aiSettings());
+        if (!this.current(identity, generation)) return;
+        if (model && model.contestBlocked) {
+          this.$message.warning(this.$t('m.KV_Proofread_Contest_Blocked'));
+          return;
+        }
+        if (!model || !model.configured || !model.fingerprint) {
+          this.$message.info(this.$t('m.KV_Proofread_No_Model'));
+          return;
+        }
+        try {
+          await this.$confirm(
+            this.$t('m.KV_Proofread_Confirm', { model: model.model }),
+            this.$t('m.KV_Proofread_Btn'),
+            { confirmButtonText: this.$t('m.KA_Confirm_Continue'), cancelButtonText: this.$t('m.KA_Cancel'), type: 'info' }
+          );
+        } catch (_) {
+          return;
+        }
+        if (!this.current(identity, generation)) return;
+        const data = responseData(await api.knowledgeProofreadVideo({
+          content: this.captions,
+          title: this.draftTitle || this.selected && this.selected.title || '',
+          modelFingerprint: model.fingerprint,
+          allowModelExcerpts: true,
+        }));
+        if (!this.current(identity, generation)) return;
+        this.captions = data.content;
+        this.reviewed = true;
+        if (data.failedBatches > 0) {
+          this.$message.warning(this.$t('m.KV_Proofread_Partial', { changed: data.changedCount, total: data.totalSegments, failed: data.failedBatches }));
+        } else {
+          this.$message.success(this.$t('m.KV_Proofread_Done', { changed: data.changedCount, total: data.totalSegments }));
+        }
+      } catch (error) {
+        if (this.current(identity, generation)) this.error = errorMessage(error);
+      } finally {
+        if (this.current(identity, generation)) this.proofreading = false;
       }
     },
     async save() {

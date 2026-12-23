@@ -79,7 +79,49 @@ function blockMath(state, start, end, silent) {
   return false;
 }
 
-export function renderKnowledgeMarkdown(content, allowLinks = false, trackSourceLines = false) {
+export function safeVideoBaseUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\s\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.') || parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '80' && parsed.port !== '443') return null;
+    return parsed.href;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function isBilibiliVideoUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname === 'www.bilibili.com' && /^\/video\/BV[0-9A-Za-z]{10}\/?$/.test(parsed.pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
+export function videoTimestampUrl(baseUrl, label) {
+  const safe = safeVideoBaseUrl(baseUrl);
+  if (!safe || !isBilibiliVideoUrl(safe) || typeof label !== 'string') return null;
+  const match = label.match(/^(?:([0-9]{1,2}):)?([0-5][0-9]):([0-5][0-9])$/);
+  if (!match) return null;
+  const hours = match[1] ? Number(match[1]) : 0;
+  const seconds = hours * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 7200) return null;
+  return safe + (safe.includes('?') ? '&' : '?') + 't=' + seconds;
+}
+
+function isAllowedVideoHref(href, baseUrl) {
+  if (typeof href !== 'string' || !baseUrl) return false;
+  return href === baseUrl || href.startsWith(baseUrl + '?') || href.startsWith(baseUrl + '&');
+}
+
+export function renderKnowledgeMarkdown(content, allowLinks = false, trackSourceLines = false, videoJumpBaseUrl = null) {
+  const validVideoBase = safeVideoBaseUrl(videoJumpBaseUrl);
+  const canJumpTimestamps = !!(validVideoBase && isBilibiliVideoUrl(validVideoBase));
   const parser = new MarkdownIt({ html: false, breaks: true, linkify: false, maxNesting: 64 });
   if (trackSourceLines) {
     parser.core.ruler.after('inline', 'knowledge_source_lines', state => {
@@ -87,6 +129,63 @@ export function renderKnowledgeMarkdown(content, allowLinks = false, trackSource
         if (token.map && !token.hidden && token.type !== 'inline') {
           token.attrSet('data-knowledge-lines', token.map.join(':'));
         }
+      }
+    });
+  }
+  if (canJumpTimestamps) {
+    parser.core.ruler.after('inline', 'knowledge_video_timestamps', state => {
+      const tsPattern = /\[((?:[0-9]{1,2}:)?[0-5][0-9]:[0-5][0-9])\]/g;
+      for (const blockToken of state.tokens) {
+        if (blockToken.type !== 'inline' || !blockToken.children) continue;
+        const nextChildren = [];
+        let linkDepth = 0;
+        for (const child of blockToken.children) {
+          if (child.type === 'link_open') {
+            linkDepth++;
+            nextChildren.push(child);
+            continue;
+          }
+          if (child.type === 'link_close') {
+            linkDepth = Math.max(0, linkDepth - 1);
+            nextChildren.push(child);
+            continue;
+          }
+          if (linkDepth > 0 || child.type !== 'text' || !child.content || !child.content.includes(':')) {
+            nextChildren.push(child);
+            continue;
+          }
+          tsPattern.lastIndex = 0;
+          let last = 0;
+          let match;
+          let replaced = false;
+          while ((match = tsPattern.exec(child.content)) !== null) {
+            const href = videoTimestampUrl(validVideoBase, match[1]);
+            if (!href) continue;
+            replaced = true;
+            if (match.index > last) {
+              const before = new state.Token('text', '', 0);
+              before.content = child.content.slice(last, match.index);
+              nextChildren.push(before);
+            }
+            const open = new state.Token('link_open', 'a', 1);
+            open.attrSet('href', href);
+            open.attrSet('class', 'knowledge-video-ts');
+            open.attrSet('title', '跳转到原视频 ' + match[1]);
+            const label = new state.Token('text', '', 0);
+            label.content = match[0];
+            const close = new state.Token('link_close', 'a', -1);
+            nextChildren.push(open, label, close);
+            last = match.index + match[0].length;
+          }
+          if (!replaced) {
+            nextChildren.push(child);
+          } else if (last < child.content.length) {
+            const after = new state.Token('text', '', 0);
+            after.content = child.content.slice(last);
+            nextChildren.push(after);
+          }
+        }
+        blockToken.children = nextChildren;
       }
     });
   }
@@ -116,8 +215,22 @@ export function renderKnowledgeMarkdown(content, allowLinks = false, trackSource
   };
   parser.renderer.rules.image = (tokens, index) => parser.utils.escapeHtml(tokens[index].content || '');
   if (!allowLinks) {
-    parser.renderer.rules.link_open = () => '<span>';
-    parser.renderer.rules.link_close = () => '</span>';
+    const openStack = [];
+    parser.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+      const href = tokens[index].attrGet('href');
+      if (validVideoBase && isAllowedVideoHref(href, validVideoBase)) {
+        openStack.push(true);
+        tokens[index].attrSet('target', '_blank');
+        tokens[index].attrSet('rel', 'noopener noreferrer');
+        if (!tokens[index].attrGet('class')) {
+          tokens[index].attrSet('class', 'knowledge-video-ext-link');
+        }
+        return renderer.renderToken(tokens, index, options);
+      }
+      openStack.push(false);
+      return '<span>';
+    };
+    parser.renderer.rules.link_close = () => (openStack.pop() ? '</a>' : '</span>');
   } else {
     parser.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
       tokens[index].attrSet('target', '_blank'); tokens[index].attrSet('rel', 'noopener noreferrer');

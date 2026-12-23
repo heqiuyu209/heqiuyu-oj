@@ -74,6 +74,7 @@ class AiAgentToolsTest {
         guard = new AiAccessGuard() {
             @Override protected long now() { return time; }
             @Override public void acquire(String uid, String requestId) { acquired++; }
+            @Override public void acquire(String uid, String requestId, long leaseMs) { acquire(uid, requestId); }
             @Override public void release(String uid, String requestId) { released++; }
         };
         ReflectionTestUtils.setField(guard, "jdbc", jdbc);

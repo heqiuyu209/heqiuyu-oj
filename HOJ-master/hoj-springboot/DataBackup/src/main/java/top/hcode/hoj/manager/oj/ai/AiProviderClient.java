@@ -24,6 +24,9 @@ import java.util.concurrent.*;
 /** Student-configured provider. Each structured request exposes one allowed function. */
 @Component
 public class AiProviderClient {
+    private static final long DEFAULT_TIMEOUT_MS = 60_000L;
+    private static final long LONG_FORM_TIMEOUT_MS = 150_000L;
+    private static final int DEFAULT_SOCKET_TIMEOUT_MS = 45_000;
     @Autowired private AiEndpointPolicy endpoints;
     @Autowired private ObjectMapper json;
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -121,6 +124,9 @@ public class AiProviderClient {
     /** Bounded structured transformations need room for a whole document and reject explicit truncation. */
     public String chat(String baseUrl,String model,String apiKey,List<Map<String,String>> messages,int outputTokens){
         if(outputTokens<256 || outputTokens>8192)throw new IllegalArgumentException("Invalid model output budget");
+        if(outputTokens>=4096){
+            return request(baseUrl,model,apiKey,messages,outputTokens,true,System.currentTimeMillis()+LONG_FORM_TIMEOUT_MS).content;
+        }
         return request(baseUrl,model,apiKey,messages,outputTokens,true).content;
     }
     public Completion tutor(String baseUrl, String model, String apiKey, List<Map<String, String>> messages,
@@ -309,13 +315,15 @@ public class AiProviderClient {
                                 long expiresAt, boolean stream, java.util.function.Consumer<Runnable> beforeSend,
                                 ResponseReader<T> reader, boolean tolerateToolsUnsupported) {
         HttpPost request = new HttpPost(uri);
-        long remaining = Math.min(60_000L, expiresAt - System.currentTimeMillis());
+        long maxWindow = outputTokens >= 4096 ? LONG_FORM_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+        long remaining = Math.min(maxWindow, expiresAt - System.currentTimeMillis());
         if (remaining <= 0) throw new ObjectiveException(504, "连接超时：本次模型请求已超时，可稍后重试");
+        int socketTimeout = (int) Math.min(Math.max(remaining, 1_000L), outputTokens >= 4096 ? LONG_FORM_TIMEOUT_MS : DEFAULT_SOCKET_TIMEOUT_MS);
         ScheduledFuture<?> deadline = deadlines.schedule(request::abort, remaining, TimeUnit.MILLISECONDS);
         try (CloseableHttpClient client = HttpClients.custom()
                 .setDnsResolver(host -> endpoints.resolve(host))
                 .disableRedirectHandling().disableAutomaticRetries().disableCookieManagement().disableAuthCaching().disableContentCompression()
-                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setConnectionRequestTimeout(1000).setSocketTimeout(45000).build()).build()) {
+                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(5000).setConnectionRequestTimeout(1000).setSocketTimeout(socketTimeout).build()).build()) {
             request.setHeader("Authorization", "Bearer " + apiKey);
             request.setHeader("Accept", stream ? "text/event-stream, application/json" : "application/json");
             for (int attempt = 0; attempt < 2; attempt++) {

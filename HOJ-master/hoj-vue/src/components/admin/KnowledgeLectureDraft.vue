@@ -9,6 +9,14 @@
           <el-input v-model.trim="title" maxlength="200" :disabled="generating" aria-label="讲义标题"
             placeholder="例如：异或运算与 Nim 游戏" @input="resetRequest" />
         </el-form-item>
+        <el-form-item v-if="sourceFormat === 'video'" label="整理模式">
+          <el-radio-group v-model="wholeVideo" size="small" :disabled="generating" @change="onModeChange">
+            <el-radio-button :label="true">整片整理（教学方式 + 内容 + 时间轴）</el-radio-button>
+            <el-radio-button :label="false">按片段选取</el-radio-button>
+          </el-radio-group>
+          <p v-if="wholeVideo" class="knowledge-muted lecture-video-hint">将对整份清洗后的视频字幕提炼教学脉络、算法原理、代码要点、易错点与关键时间轴（突破 3 段限制）。<span v-if="videoSourceUrl">将自动附带原视频跳转：{{ videoSourceUrl }}</span></p>
+        </el-form-item>
+        <template v-if="!(sourceFormat === 'video' && wholeVideo)">
         <el-form-item v-if="topics.length" label="章节与知识点" class="lecture-topics">
           <el-select :value="topic" filterable clearable :disabled="generating || loadingExcerpt"
             aria-label="选择章节与知识点" placeholder="搜索目录标题" @change="changeTopic">
@@ -42,6 +50,7 @@
           </details>
         </div>
         <small class="knowledge-muted">最多选 3 段。模型会依据所选片段生成一份待校订的讲义。</small>
+        </template>
         <div class="lecture-consent">
           <p v-if="loadingModel" class="knowledge-muted" role="status">正在核对本人模型配置</p>
           <p v-else-if="model && model.contestBlocked" class="knowledge-muted">参赛期间暂停使用模型，比赛结束后可生成草稿。</p>
@@ -50,8 +59,8 @@
           <p v-if="modelError" class="knowledge-error" role="alert">{{ modelError }}</p>
           <el-button v-if="modelError || model && !model.configured" type="text" size="small" :disabled="loadingModel || generating"
             @click="loadModel">重新读取模型设置</el-button>
-          <el-checkbox v-model="consent" :disabled="generating || !modelReady || !selected.length">
-            同意把讲义标题和所选片段发送至本人配置的模型
+          <el-checkbox v-model="consent" :disabled="generating || !modelReady || !hasSelection">
+            同意把讲义标题和{{ isWholeVideo ? '整份视频字幕' : '所选片段' }}发送至本人配置的模型
           </el-checkbox>
         </div>
         <p v-if="error" class="knowledge-error" role="alert">{{ error }}</p>
@@ -77,28 +86,44 @@ export default {
     id: { type: String, required: true },
     version: { type: Number, required: true },
     sourceTitle: { type: String, required: true },
+    sourceFormat: { type: String, default: '' },
+    videoSourceUrl: { type: String, default: null },
     source: { type: Object, default: null },
     identity: { type: String, default: '' },
   },
   data: () => ({
-    title: '', topic: null, section: 1, total: 1, originalPage: 1, excerpt: null, selected: [],
+    title: '', wholeVideo: false, topic: null, section: 1, total: 1, originalPage: 1, excerpt: null, selected: [],
     consent: false, model: null, nonce: null,
     loadingExcerpt: false, loadingModel: false, generating: false,
     excerptError: '', modelError: '', error: '',
   }),
   computed: {
     topics() { return this.source && this.source.layout && this.source.layout.outline || []; },
+    isWholeVideo() { return this.sourceFormat === 'video' && this.wholeVideo; },
+    hasSelection() { return this.isWholeVideo || this.selected.length > 0; },
     included() { return this.excerpt && this.selected.some(part => part.section === this.excerpt.section); },
     modelReady() { return this.model && this.model.configured && !this.model.contestBlocked && !!this.model.fingerprint; },
-    canGenerate() { return !!this.title && this.selected.length > 0 && this.modelReady && this.consent && !this.generating; },
+    canGenerate() { return !!this.title && this.hasSelection && this.modelReady && this.consent && !this.generating; },
   },
   mounted() {
+    this.wholeVideo = this.sourceFormat === 'video';
+    if (this.wholeVideo && !this.title) {
+      this.title = Array.from((this.sourceTitle || '').trim()).slice(0, 190).join('') + ' 教学讲义';
+    }
     this.topic = this.topics.length ? 1 : null;
-    this.loadExcerpt(1);
+    if (!this.isWholeVideo) {
+      this.loadExcerpt(1);
+    }
     this.loadModel();
   },
   methods: {
     resetRequest() { this.consent = false; this.nonce = null; this.error = ''; },
+    onModeChange() {
+      this.resetRequest();
+      if (!this.isWholeVideo && !this.excerpt && !this.loadingExcerpt) {
+        this.loadExcerpt(1);
+      }
+    },
     changeTopic(topic) {
       this.topic = Number.isInteger(topic) ? topic : null;
       this.loadExcerpt(1);
@@ -146,7 +171,8 @@ export default {
         const draft = responseData(await api.knowledgeLectureDraft(this.id, this.version, {
           requestId: this.nonce,
           title: this.title,
-          sections: this.selected.map(part => part.section),
+          wholeVideo: this.isWholeVideo,
+          sections: this.isWholeVideo ? [] : this.selected.map(part => part.section),
           allowModelExcerpts: true,
           modelFingerprint: this.model.fingerprint,
         }));
@@ -177,6 +203,7 @@ export default {
 .lecture-picked summary { cursor: pointer; color: var(--accent); }
 .lecture-consent { margin: 16px 0; border-top: 1px solid var(--line); padding-top: 10px; overflow-wrap: anywhere; }
 .lecture-consent .el-checkbox { white-space: normal; }
+.lecture-video-hint { margin: 8px 0 0; line-height: 1.65; overflow-wrap: anywhere; }
 .lecture-draft-actions { justify-content: flex-end; }
 .lecture-draft-actions .el-button { margin: 0; }
 </style>
