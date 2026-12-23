@@ -29,6 +29,10 @@ public final class KnowledgeTextCleaner {
     );
     private static final Pattern MULTI_BLANK_LINES = Pattern.compile("\\n{3,}");
     private static final Pattern CJK_INTER_SPACE = Pattern.compile("([\\u4E00-\\u9FFF]) (?=[\\u4E00-\\u9FFF])");
+    private static final Pattern CHAR_HALLUCINATION = Pattern.compile("([^0-9\\s])\\1{5,}");
+    private static final Pattern DELIM_LOOP = Pattern.compile("(.{2,40}?)(?:[，,、；;.\\s]+\\1){2,}");
+    private static final Pattern CONTIG_LOOP = Pattern.compile("([^0-9]{3,40}?)\\1{2,}");
+    private static final Pattern EDGE_PUNCT = Pattern.compile("^[，,、；;.\\s]+|[，,、；;.\\s]+$");
 
     private KnowledgeTextCleaner() {
     }
@@ -159,7 +163,67 @@ public final class KnowledgeTextCleaner {
                 .replace('\n', ' ');
         cleaned = cleaned.replaceAll(" {2,}", " ").trim();
         cleaned = CJK_INTER_SPACE.matcher(cleaned).replaceAll("$1");
+        cleaned = collapseSubtitleHallucinations(cleaned);
         return cleaned.trim();
+    }
+
+    private static String collapseSubtitleHallucinations(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        boolean changed = false;
+        String cleaned = CHAR_HALLUCINATION.matcher(text).replaceAll("");
+        if (!cleaned.equals(text)) {
+            changed = true;
+        }
+        cleaned = cleaned.trim();
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        Pattern[] patterns = new Pattern[]{DELIM_LOOP, CONTIG_LOOP};
+        for (Pattern pattern : patterns) {
+            int baseLen = cleaned.length();
+            int removed = 0;
+            Matcher matcher = pattern.matcher(cleaned);
+            StringBuffer sb = new StringBuffer(baseLen);
+            while (matcher.find()) {
+                String unit = matcher.group(1).trim();
+                if (isAllDigits(unit)) {
+                    matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                    continue;
+                }
+                removed += matcher.group(0).length() - unit.length();
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(unit));
+            }
+            matcher.appendTail(sb);
+            if (removed > 0) {
+                changed = true;
+                if (baseLen > 0 && (double) removed / baseLen >= 0.6d) {
+                    return "";
+                }
+                cleaned = sb.toString().trim();
+                if (cleaned.isEmpty()) {
+                    return "";
+                }
+            }
+        }
+        if (changed) {
+            cleaned = EDGE_PUNCT.matcher(cleaned).replaceAll("").replaceAll(" {2,}", " ").trim();
+        }
+        return cleaned;
+    }
+
+    private static boolean isAllDigits(String s) {
+        if (s.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static String cleanVideoTranscriptJson(String jsonContent, ObjectMapper mapper) {

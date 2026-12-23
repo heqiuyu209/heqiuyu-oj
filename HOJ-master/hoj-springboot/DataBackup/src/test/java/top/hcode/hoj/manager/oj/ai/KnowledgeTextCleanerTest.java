@@ -77,4 +77,25 @@ class KnowledgeTextCleanerTest {
         assertEquals(1, transcript.segments.size());
         assertEquals("前缀和算法", transcript.segments.get(0).text);
     }
+
+    @Test
+    void cleanSubtitleTextCollapsesHallucinationLoopsAndPreservesNumbers() {
+        assertEquals("", KnowledgeTextCleaner.cleanSubtitleText("远远远远远远远远远远"));
+        assertEquals("这是暴力的地界",
+                KnowledgeTextCleaner.cleanSubtitleText("远远远远远远远远远远 这是暴力的地界"));
+        String loop = "Dijkstra, Bellman-Ford, Fenwick, Dijkstra, Bellman-Ford, Fenwick, "
+                + "Dijkstra, Bellman-Ford, Fenwick, Dijkstra, Bellman-Ford, Fenwick";
+        assertEquals("", KnowledgeTextCleaner.cleanSubtitleText(loop));
+        assertEquals("模数取 1000000007 和 998244353",
+                KnowledgeTextCleaner.cleanSubtitleText("模数取 1000000007 和 998244353"));
+
+        String json = "{\"schema\":1,\"durationMs\":15000,\"segments\":["
+                + "{\"startMs\":0,\"endMs\":5000,\"text\":\"" + loop + "\"},"
+                + "{\"startMs\":5000,\"endMs\":10000,\"text\":\"远远远远远远远远 优先队列复杂度 O(m log m)\"}"
+                + "]}";
+        VideoTranscript cleaned = VideoTranscript.parse(
+                KnowledgeTextCleaner.cleanVideoTranscriptJson(json, new ObjectMapper()));
+        assertEquals(1, cleaned.segments.size());
+        assertEquals("优先队列复杂度 O(m log m)", cleaned.segments.get(0).text);
+    }
 }

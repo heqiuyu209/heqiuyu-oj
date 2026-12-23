@@ -9,6 +9,7 @@ import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.controller.KnowledgeVideoResponse;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoImports;
+import top.hcode.hoj.manager.oj.ai.KnowledgeVideoProofreader;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoSources;
 import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import top.hcode.hoj.pojo.dto.KnowledgeVideoDTO;
@@ -24,6 +25,7 @@ import java.util.function.Supplier;
 @RequestMapping("/api/admin/knowledge")
 public class KnowledgeVideoAdminController {
     @Autowired private KnowledgeVideoImports imports;
+    @Autowired private KnowledgeVideoProofreader proofreader;
     @Autowired private KnowledgeVideoSources sources;
     @Autowired private KnowledgeVideoSession sessions;
     @ModelAttribute public void noCache(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
@@ -54,6 +56,12 @@ public class KnowledgeVideoAdminController {
     @PostMapping("/video-imports/url")
     public CommonResult<Map<String,Object>> importFromUrl(@RequestBody KnowledgeVideoDTO.UrlImport dto) {
         return call(() -> imports.importFromUrl(dto));
+    }
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/video-proofread")
+    public CommonResult<Map<String,Object>> proofread(@RequestBody KnowledgeVideoDTO.Proofread dto) {
+        return call(() -> proofreader.proofread(dto));
     }
 
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)

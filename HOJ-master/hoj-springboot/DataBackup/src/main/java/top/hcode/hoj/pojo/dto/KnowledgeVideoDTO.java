@@ -23,6 +23,12 @@ public final class KnowledgeVideoDTO {
         private String targetDocumentId;
         private Long expectedRevision;
     }
+    @Getter @Setter public static class Proofread {
+        private String content;
+        private String title;
+        private String modelFingerprint;
+        private boolean allowModelExcerpts;
+    }
     @Getter @Setter public static class Asset {
         private String assetId;
         private String sourceHash;
