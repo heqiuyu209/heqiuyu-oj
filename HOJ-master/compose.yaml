@@ -153,6 +153,7 @@ services:
       - ./sqlAndsetting/skill-tree-config.sql:/docker-entrypoint-initdb.d/33-skill-tree-config.sql:ro
       - ./sqlAndsetting/learning-review-note.sql:/docker-entrypoint-initdb.d/34-learning-review-note.sql:ro
       - ./sqlAndsetting/algorithm-trd.sql:/docker-entrypoint-initdb.d/35-algorithm-trd.sql:ro
+      - ./sqlAndsetting/mcp-api-token.sql:/docker-entrypoint-initdb.d/36-mcp-api-token.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

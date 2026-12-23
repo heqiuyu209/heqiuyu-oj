@@ -48,6 +48,7 @@
         </div>
         <ExternalAccounts v-else-if="activeName === 'Platforms' && currentUid" :uid="currentUid" />
         <CaptureConnection v-else-if="activeName === 'Capture' && currentUid" :key="currentUid + ':' + $store.getters.authEpoch" />
+        <McpTokenManager v-else-if="activeName === 'Mcp' && currentUid" :key="'mcp:' + currentUid + ':' + $store.getters.authEpoch" />
       </el-card>
     </div>
   </section>
@@ -55,13 +56,15 @@
 <script>
 import ExternalAccounts from '@/components/oj/learning/ExternalAccounts';
 import CaptureConnection from '@/components/oj/setting/CaptureConnection';
+import McpTokenManager from '@/components/oj/setting/McpTokenManager';
 import { canvasZoomOptions, learningShortcuts, setCanvasZoomShortcut } from '@/common/learningShortcuts';
 const Account = () => import('@/components/oj/setting/Account');
 const UserInfo = () => import('@/components/oj/setting/UserInfo');
-const VALID_KEYS = ['Account', 'UserInfo', 'Platforms', 'Capture', 'Shortcuts'];
+const VALID_KEYS = ['Account', 'UserInfo', 'Platforms', 'Capture', 'Mcp', 'Shortcuts'];
 export default {
   components: {
     CaptureConnection,
+    McpTokenManager,
     ExternalAccounts,
     Account,
     UserInfo,
@@ -73,6 +76,7 @@ export default {
         { key: 'UserInfo', icon: 'el-icon-user', label: this.$t('m.UserInfo_Setting'), desc: '头像、昵称与个人简介' },
         { key: 'Platforms', icon: 'el-icon-connection', label: '跨平台账号关联', desc: 'CF / AtCoder / 牛客同步' },
         { key: 'Capture', icon: 'el-icon-collection', label: '浏览器题面采集', desc: 'HOJKit 插件连接与授权' },
+        { key: 'Mcp', icon: 'el-icon-cpu', label: 'MCP / 外部 Agent', desc: 'Codex 与 DeepSeek Harness 令牌' },
         { key: 'Shortcuts', icon: 'el-icon-key', label: '快捷键设置', desc: '草稿画板与操作习惯' },
       ];
     },
