@@ -1,0 +1,1200 @@
+{
+  "version": "skill-tree-v1",
+  "domains": [
+    {
+      "code": "basics",
+      "name": "基础算法",
+      "color": "#217e9d",
+      "sortOrder": 0
+    },
+    {
+      "code": "search",
+      "name": "搜索",
+      "color": "#5278a5",
+      "sortOrder": 1
+    },
+    {
+      "code": "dp",
+      "name": "动态规划",
+      "color": "#7b6eaa",
+      "sortOrder": 2
+    },
+    {
+      "code": "data-structure",
+      "name": "数据结构",
+      "color": "#398774",
+      "sortOrder": 3
+    },
+    {
+      "code": "graph",
+      "name": "图论",
+      "color": "#418bb0",
+      "sortOrder": 4
+    },
+    {
+      "code": "math",
+      "name": "数学",
+      "color": "#ac8351",
+      "sortOrder": 5
+    },
+    {
+      "code": "string",
+      "name": "字符串",
+      "color": "#b06a86",
+      "sortOrder": 6
+    },
+    {
+      "code": "geometry",
+      "name": "计算几何",
+      "color": "#718d4a",
+      "sortOrder": 7
+    }
+  ],
+  "nodes": [
+    {
+      "code": "basics.general",
+      "name": "算法基础",
+      "domainCode": "basics",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "c-input-output",
+        "c-control-flow",
+        "c-arrays-strings",
+        "c-functions"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "basics.complexity",
+      "name": "复杂度分析",
+      "domainCode": "basics",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-enumeration"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "basics.simulation",
+      "name": "模拟",
+      "domainCode": "basics",
+      "layer": 0,
+      "order": 2,
+      "prerequisites": [],
+      "lessonIds": [
+        "c-arrays-strings"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.enumeration",
+      "name": "枚举",
+      "domainCode": "basics",
+      "layer": 0,
+      "order": 3,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-enumeration"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.sorting",
+      "name": "排序",
+      "domainCode": "basics",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "basics.complexity"
+      ],
+      "lessonIds": [
+        "cpp-stl",
+        "algo-sort"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.binary-search",
+      "name": "二分",
+      "domainCode": "basics",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "basics.sorting"
+      ],
+      "lessonIds": [
+        "algo-binary-search"
+      ],
+      "targetSolved": 4
+    },
+    {
+      "code": "basics.prefix-sum",
+      "name": "前缀和与差分",
+      "domainCode": "basics",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "basics.general"
+      ],
+      "lessonIds": [
+        "algo-prefix-sums"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.two-pointers",
+      "name": "双指针",
+      "domainCode": "basics",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "basics.enumeration"
+      ],
+      "lessonIds": [
+        "algo-two-pointers"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.greedy",
+      "name": "贪心",
+      "domainCode": "basics",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "basics.sorting"
+      ],
+      "lessonIds": [
+        "algo-greedy"
+      ],
+      "targetSolved": 4
+    },
+    {
+      "code": "basics.divide-conquer",
+      "name": "分治",
+      "domainCode": "basics",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "basics.sorting"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.constructive",
+      "name": "构造",
+      "domainCode": "basics",
+      "layer": 2,
+      "order": 3,
+      "prerequisites": [
+        "basics.simulation",
+        "basics.two-pointers"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.bitmask",
+      "name": "位运算",
+      "domainCode": "basics",
+      "layer": 1,
+      "order": 3,
+      "prerequisites": [
+        "basics.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "basics.randomized",
+      "name": "随机化",
+      "domainCode": "basics",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "basics.bitmask",
+        "basics.constructive"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "basics.meet-in-middle",
+      "name": "折半搜索",
+      "domainCode": "basics",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "basics.binary-search",
+        "basics.bitmask"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "search.general",
+      "name": "搜索基础",
+      "domainCode": "search",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-search"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "search.dfs",
+      "name": "深度优先搜索",
+      "domainCode": "search",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "search.general"
+      ],
+      "lessonIds": [
+        "algo-search"
+      ],
+      "targetSolved": 4
+    },
+    {
+      "code": "search.bfs",
+      "name": "广度优先搜索",
+      "domainCode": "search",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "search.general"
+      ],
+      "lessonIds": [
+        "algo-graphs"
+      ],
+      "targetSolved": 4
+    },
+    {
+      "code": "search.backtracking",
+      "name": "回溯与剪枝",
+      "domainCode": "search",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "search.dfs"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "search.bidirectional",
+      "name": "双向搜索",
+      "domainCode": "search",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "search.bfs"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "search.iterative",
+      "name": "迭代加深",
+      "domainCode": "search",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "search.dfs"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "search.astar",
+      "name": "启发式搜索",
+      "domainCode": "search",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "search.bfs",
+        "search.bidirectional"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "search.dancing-links",
+      "name": "精确覆盖与舞蹈链",
+      "domainCode": "search",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "search.backtracking"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "dp.general",
+      "name": "动态规划基础",
+      "domainCode": "dp",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-dp"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "dp.knapsack",
+      "name": "背包 DP",
+      "domainCode": "dp",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "dp.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "dp.linear",
+      "name": "线性 DP",
+      "domainCode": "dp",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "dp.general"
+      ],
+      "lessonIds": [
+        "algo-dp"
+      ],
+      "targetSolved": 4
+    },
+    {
+      "code": "dp.interval",
+      "name": "区间 DP",
+      "domainCode": "dp",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "dp.linear"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "dp.tree",
+      "name": "树形 DP",
+      "domainCode": "dp",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "dp.dag"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "dp.bitmask",
+      "name": "状态压缩 DP",
+      "domainCode": "dp",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "dp.knapsack"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "dp.digit",
+      "name": "数位 DP",
+      "domainCode": "dp",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "dp.counting"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "dp.probability",
+      "name": "概率与期望 DP",
+      "domainCode": "dp",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "dp.dag",
+        "dp.counting"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "dp.counting",
+      "name": "计数 DP",
+      "domainCode": "dp",
+      "layer": 2,
+      "order": 3,
+      "prerequisites": [
+        "dp.linear",
+        "dp.dag"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "dp.dag",
+      "name": "DAG 上的 DP",
+      "domainCode": "dp",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "dp.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "dp.optimization",
+      "name": "DP 优化",
+      "domainCode": "dp",
+      "layer": 3,
+      "order": 2,
+      "prerequisites": [
+        "dp.interval",
+        "dp.linear"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.general",
+      "name": "数据结构基础",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-structures"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "data-structure.stack-queue",
+      "name": "栈与队列",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-structures"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.heap",
+      "name": "堆与优先队列",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 3,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-structures"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.dsu",
+      "name": "并查集",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 2,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.fenwick",
+      "name": "树状数组",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 5,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "data-structure.segment-tree",
+      "name": "线段树",
+      "domainCode": "data-structure",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "data-structure.fenwick",
+        "data-structure.heap",
+        "data-structure.sparse-table"
+      ],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "data-structure.sparse-table",
+      "name": "ST 表",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 4,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.balanced-tree",
+      "name": "平衡树",
+      "domainCode": "data-structure",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "data-structure.dsu"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.persistent",
+      "name": "可持久化数据结构",
+      "domainCode": "data-structure",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "data-structure.segment-tree"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "data-structure.hld",
+      "name": "树链剖分",
+      "domainCode": "data-structure",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "data-structure.segment-tree"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "data-structure.lct",
+      "name": "动态树",
+      "domainCode": "data-structure",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "data-structure.hld",
+        "data-structure.balanced-tree"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "data-structure.mo",
+      "name": "莫队算法",
+      "domainCode": "data-structure",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "data-structure.block"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "data-structure.block",
+      "name": "分块",
+      "domainCode": "data-structure",
+      "layer": 0,
+      "order": 6,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.general",
+      "name": "图论基础",
+      "domainCode": "graph",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-graphs"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "graph.traversal",
+      "name": "图的遍历",
+      "domainCode": "graph",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [
+        "algo-graphs"
+      ],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.trees",
+      "name": "树与倍增",
+      "domainCode": "graph",
+      "layer": 0,
+      "order": 2,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.shortest-path",
+      "name": "最短路",
+      "domainCode": "graph",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "graph.traversal"
+      ],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "graph.mst",
+      "name": "最小生成树",
+      "domainCode": "graph",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "graph.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.topological",
+      "name": "拓扑排序",
+      "domainCode": "graph",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "graph.traversal"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.scc",
+      "name": "强连通分量",
+      "domainCode": "graph",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "graph.topological"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.biconnected",
+      "name": "双连通分量",
+      "domainCode": "graph",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "graph.traversal"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "graph.matching",
+      "name": "二分图匹配",
+      "domainCode": "graph",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "graph.traversal"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.flow",
+      "name": "网络流",
+      "domainCode": "graph",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "graph.matching",
+        "graph.shortest-path"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.lca",
+      "name": "最近公共祖先",
+      "domainCode": "graph",
+      "layer": 1,
+      "order": 3,
+      "prerequisites": [
+        "graph.trees"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "graph.sat",
+      "name": "2-SAT",
+      "domainCode": "graph",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "graph.scc"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "graph.euler",
+      "name": "欧拉图",
+      "domainCode": "graph",
+      "layer": 1,
+      "order": 4,
+      "prerequisites": [
+        "graph.traversal"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "graph.centroid",
+      "name": "点分治",
+      "domainCode": "graph",
+      "layer": 2,
+      "order": 3,
+      "prerequisites": [
+        "graph.lca"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "graph.virtual-tree",
+      "name": "虚树",
+      "domainCode": "graph",
+      "layer": 3,
+      "order": 2,
+      "prerequisites": [
+        "graph.lca",
+        "graph.centroid"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.general",
+      "name": "数学基础",
+      "domainCode": "math",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.number-theory",
+      "name": "数论",
+      "domainCode": "math",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "math.gcd",
+        "math.sieve"
+      ],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "math.gcd",
+      "name": "最大公约数与扩展欧几里得",
+      "domainCode": "math",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.sieve",
+      "name": "素数与筛法",
+      "domainCode": "math",
+      "layer": 0,
+      "order": 2,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.modular",
+      "name": "模运算与逆元",
+      "domainCode": "math",
+      "layer": 0,
+      "order": 3,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.combinatorics",
+      "name": "组合数学",
+      "domainCode": "math",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "math.modular"
+      ],
+      "lessonIds": [],
+      "targetSolved": 4
+    },
+    {
+      "code": "math.probability",
+      "name": "概率与期望",
+      "domainCode": "math",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "math.combinatorics"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.game",
+      "name": "博弈论",
+      "domainCode": "math",
+      "layer": 1,
+      "order": 3,
+      "prerequisites": [
+        "math.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.linear-algebra",
+      "name": "线性代数",
+      "domainCode": "math",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "math.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.matrix",
+      "name": "矩阵与快速幂",
+      "domainCode": "math",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "math.linear-algebra",
+        "math.modular"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "math.polynomial",
+      "name": "多项式与 FFT/NTT",
+      "domainCode": "math",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "math.combinatorics",
+        "math.modular"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.mobius",
+      "name": "莫比乌斯反演",
+      "domainCode": "math",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "math.number-theory",
+        "math.crt"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.crt",
+      "name": "中国剩余定理",
+      "domainCode": "math",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "math.number-theory"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.numerical",
+      "name": "数值计算",
+      "domainCode": "math",
+      "layer": 2,
+      "order": 3,
+      "prerequisites": [
+        "math.linear-algebra"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "math.integration",
+      "name": "积分与数值积分",
+      "domainCode": "math",
+      "layer": 3,
+      "order": 2,
+      "prerequisites": [
+        "math.numerical"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.general",
+      "name": "字符串基础",
+      "domainCode": "string",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [
+        "c-arrays-strings",
+        "cpp-containers"
+      ],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.hash",
+      "name": "字符串哈希",
+      "domainCode": "string",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "string.kmp",
+      "name": "KMP",
+      "domainCode": "string",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "string.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "string.z-function",
+      "name": "Z 函数",
+      "domainCode": "string",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "string.hash"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.trie",
+      "name": "字典树",
+      "domainCode": "string",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "string.general"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "string.aho-corasick",
+      "name": "AC 自动机",
+      "domainCode": "string",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "string.kmp",
+        "string.trie"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "string.suffix-array",
+      "name": "后缀数组",
+      "domainCode": "string",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "string.hash",
+        "string.z-function"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.suffix-automaton",
+      "name": "后缀自动机",
+      "domainCode": "string",
+      "layer": 3,
+      "order": 0,
+      "prerequisites": [
+        "string.aho-corasick",
+        "string.suffix-array"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.palindrome",
+      "name": "回文算法",
+      "domainCode": "string",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "string.hash"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "string.lyndon",
+      "name": "Lyndon 分解",
+      "domainCode": "string",
+      "layer": 3,
+      "order": 1,
+      "prerequisites": [
+        "string.z-function"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "geometry.general",
+      "name": "计算几何基础",
+      "domainCode": "geometry",
+      "layer": 0,
+      "order": 0,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "geometry.vectors",
+      "name": "向量与点线位置关系",
+      "domainCode": "geometry",
+      "layer": 0,
+      "order": 1,
+      "prerequisites": [],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "geometry.convex-hull",
+      "name": "凸包",
+      "domainCode": "geometry",
+      "layer": 1,
+      "order": 0,
+      "prerequisites": [
+        "geometry.vectors"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "geometry.intersection",
+      "name": "扫描线与几何交",
+      "domainCode": "geometry",
+      "layer": 1,
+      "order": 1,
+      "prerequisites": [
+        "geometry.vectors"
+      ],
+      "lessonIds": [],
+      "targetSolved": 3
+    },
+    {
+      "code": "geometry.half-plane",
+      "name": "半平面交",
+      "domainCode": "geometry",
+      "layer": 2,
+      "order": 1,
+      "prerequisites": [
+        "geometry.intersection"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "geometry.circle",
+      "name": "圆与球",
+      "domainCode": "geometry",
+      "layer": 1,
+      "order": 2,
+      "prerequisites": [
+        "geometry.general",
+        "geometry.vectors"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "geometry.rotating-calipers",
+      "name": "旋转卡壳",
+      "domainCode": "geometry",
+      "layer": 2,
+      "order": 0,
+      "prerequisites": [
+        "geometry.convex-hull"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    },
+    {
+      "code": "geometry.closest-pair",
+      "name": "平面最近点对",
+      "domainCode": "geometry",
+      "layer": 2,
+      "order": 2,
+      "prerequisites": [
+        "geometry.intersection"
+      ],
+      "lessonIds": [],
+      "targetSolved": 2
+    }
+  ]
+}

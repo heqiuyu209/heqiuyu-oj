@@ -24,6 +24,7 @@ public class LearningProfileManager {
         boolean objective, solved;
         Integer rating;
         Set<String> groups = new HashSet<>();
+        Set<String> topics = new HashSet<>();
     }
     private <T> T read(Object value, TypeReference<T> type) {
         try { return json.readValue((String) value, type); }
@@ -49,6 +50,28 @@ public class LearningProfileManager {
             if (topic != null) groups.computeIfAbsent(((Number) row.get("pid")).longValue(), key -> new HashSet<>()).add(topic.getGroupCode());
         }
         return groups;
+    }
+
+    public Map<Long, Set<String>> publicProgrammingTopics(String uid) {
+        Map<Long, Set<String>> topics = new HashMap<>();
+        for (Map<String, Object> row : programmingTags(uid)) {
+            AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name"));
+            if (topic != null) topics.computeIfAbsent(((Number) row.get("pid")).longValue(), key -> new HashSet<>()).add(topic.getCode());
+        }
+        return topics;
+    }
+
+    public Map<String, int[]> publicObjectiveTopicCounts(String uid) {
+        Map<Long, String> tags = problemTagCatalog.publicTagNamesById();
+        Map<String, int[]> counts = new HashMap<>();
+        for (Evidence item : concepts(uid, tags, true).values()) {
+            for (String code : item.topics) {
+                int[] pair = counts.computeIfAbsent(code, key -> new int[2]);
+                pair[0] += 1;
+                if (item.solved) pair[1] += 1;
+            }
+        }
+        return counts;
     }
 
     public Set<String> solvedPracticeTags(String uid) {
@@ -99,11 +122,14 @@ public class LearningProfileManager {
         return result;
     }
     private Map<Long, Evidence> concepts(String uid, Map<Long, String> tags) {
+        return concepts(uid, tags, false);
+    }
+
+    private Map<Long, Evidence> concepts(String uid, Map<Long, String> tags, boolean includeTopics) {
         Map<Long, Evidence> concepts = new HashMap<>();
         for (Map<String, Object> row : jdbc.queryForList("SELECT r.*,q.content_json AS current_question_json FROM objective_run r JOIN objective_question q ON q.id=r.question_id WHERE r.uid=? AND r.set_id IS NULL AND r.mode='PRACTICE' AND r.state='FINISHED' AND q.published=1 AND q.practice_enabled=1 AND q.created_by<>r.uid AND r.answers_json<>'{}'", uid)) {
             ObjectiveDTO.Question current = read(row.get("current_question_json"), new TypeReference<ObjectiveDTO.Question>() {});
             String policy = current.getAnswerPolicy() == null ? "AFTER_ANSWER" : current.getAnswerPolicy();
-            // A side-channel profile must never reveal correctness while feedback is locked.
             if (!objectives.released(policy, current.getAnswerReleaseAt(), true, true, now())) continue;
             List<ObjectiveDTO.Question> snapshot = read(row.get("snapshot_json"), new TypeReference<List<ObjectiveDTO.Question>>() {});
             Map<String, List<String>> answers = read(row.get("answers_json"), new TypeReference<Map<String, List<String>>>() {});
@@ -114,7 +140,11 @@ public class LearningProfileManager {
                 Evidence item = concepts.computeIfAbsent(question.getId(), id -> { Evidence entry = new Evidence(); entry.key = "OBJECTIVE:" + id; entry.objective = true; return entry; });
                 item.solved |= objectives.score(question, selected) == objectives.maxScore(question);
                 if (!tags.isEmpty() && current.getTagIds() != null) for (Long tagId : current.getTagIds()) {
-                    AlgorithmCatalog.Topic topic = catalog.topicForTag(tags.get(tagId)); if (topic != null) item.groups.add(topic.getGroupCode());
+                    AlgorithmCatalog.Topic topic = catalog.topicForTag(tags.get(tagId));
+                    if (topic != null) {
+                        item.groups.add(topic.getGroupCode());
+                        if (includeTopics) item.topics.add(topic.getCode());
+                    }
                 }
             }
         }

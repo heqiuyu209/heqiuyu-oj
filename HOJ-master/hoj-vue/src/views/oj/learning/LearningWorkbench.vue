@@ -44,6 +44,9 @@
         <el-tab-pane label="薄弱点推荐" name="recommendations" lazy>
           <LearningRecommendations :uid="uid" />
         </el-tab-pane>
+        <el-tab-pane label="技能树" name="skillTree" lazy>
+          <SkillTreeCanvas :uid="uid" />
+        </el-tab-pane>
         <el-tab-pane label="能力画像" name="ability" lazy>
           <AbilityProfile :uid="uid" />
         </el-tab-pane>
@@ -65,6 +68,7 @@ import LearningTodoList from '@/components/oj/learning/LearningTodoList';
 import LearningClaimList from '@/components/oj/learning/LearningClaimList';
 import AbilityProfile from '@/components/oj/learning/AbilityProfile';
 import LearningRecommendations from '@/components/oj/learning/LearningRecommendations';
+import SkillTreeCanvas from '@/components/oj/learning/SkillTreeCanvas';
 import LearningProblemHistory from '@/components/oj/learning/LearningProblemHistory';
 import FollowingHub from '@/components/oj/learning/FollowingHub';
 
@@ -76,6 +80,7 @@ export default {
     LearningClaimList,
     AbilityProfile,
     LearningRecommendations,
+    SkillTreeCanvas,
     LearningProblemHistory,
     FollowingHub,
   },

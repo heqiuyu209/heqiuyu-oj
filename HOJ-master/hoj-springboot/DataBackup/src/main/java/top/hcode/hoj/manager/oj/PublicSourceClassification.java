@@ -16,6 +16,14 @@ public final class PublicSourceClassification {
 
     /** Groups for the requested original keys only. Unknown or ambiguous relations stay separate. */
     public Map<String, Set<String>> groups(Collection<String> requested) {
+        return classify(requested, false);
+    }
+
+    public Map<String, Set<String>> topics(Collection<String> requested) {
+        return classify(requested, true);
+    }
+
+    private Map<String, Set<String>> classify(Collection<String> requested, boolean byTopic) {
         Set<String> targets = new HashSet<>();
         for (String key : requested)
             if (key.startsWith("atcoder:") || key.startsWith("nowcoder:")) targets.add(key);
@@ -30,7 +38,7 @@ public final class PublicSourceClassification {
                 AlgorithmCatalog.Topic topic = catalog.topicForTag((String) row.get("name"));
                 if (topic == null) continue;
                 String key = ProblemIdentity.local(((Number) row.get("id")).longValue(), (String) row.get("problem_id"), true);
-                if (key.startsWith(prefix)) donors.computeIfAbsent(key, ignored -> new HashSet<>()).add(topic.getGroupCode());
+                if (key.startsWith(prefix)) donors.computeIfAbsent(key, ignored -> new HashSet<>()).add(byTopic ? topic.getCode() : topic.getGroupCode());
             }
         }
         if (donors.isEmpty()) return result;
