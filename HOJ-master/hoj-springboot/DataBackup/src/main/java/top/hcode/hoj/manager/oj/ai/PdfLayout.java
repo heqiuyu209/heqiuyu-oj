@@ -62,4 +62,21 @@ final class PdfLayout {
             throw new IllegalArgumentException("Invalid PDF layout", error);
         }
     }
+
+    static String sectionTitleForPage(JsonNode layout, int page) {
+        if (layout == null || page < 1) return null;
+        JsonNode outline = layout.path("outline");
+        if (!outline.isArray()) return null;
+        String matched = null;
+        for (JsonNode topic : outline) {
+            if (!topic.isObject()) continue;
+            JsonNode p = topic.path("page");
+            if (!p.isIntegralNumber() || !p.canConvertToInt()) continue;
+            int topicPage = p.asInt();
+            if (topicPage > page) break;
+            String title = topic.path("title").asText("").trim();
+            if (!title.isEmpty()) matched = title;
+        }
+        return matched;
+    }
 }

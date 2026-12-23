@@ -674,10 +674,41 @@ public class KnowledgeManager {
         }
     }
 
+    private Map<String, com.fasterxml.jackson.databind.JsonNode> loadPdfLayouts(List<KnowledgeDTO.Hit> hits) {
+        Set<String> keys = new LinkedHashSet<>();
+        List<String> clauses = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        for (KnowledgeDTO.Hit hit : hits) {
+            if (hit.getPage() == null) continue;
+            String key = hit.getDocumentId() + ":" + hit.getVersion();
+            if (keys.add(key)) {
+                clauses.add("(document_id=? AND version=?)");
+                args.add(hit.getDocumentId());
+                args.add(hit.getVersion());
+            }
+        }
+        if (clauses.isEmpty()) return Collections.emptyMap();
+        Map<String, com.fasterxml.jackson.databind.JsonNode> layouts = new HashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT document_id,version,layout_json FROM knowledge_pdf_layout WHERE " + String.join(" OR ", clauses),
+                args.toArray());
+        for (Map<String, Object> row : rows) {
+            String raw = (String) row.get("layout_json");
+            if (raw == null || raw.isEmpty()) continue;
+            try {
+                layouts.put(row.get("document_id") + ":" + row.get("version"), CLEAN_JSON.readTree(raw));
+            } catch (Exception ignored) {
+            }
+        }
+        return layouts;
+    }
+
     private ObjectiveException changed(){return new ObjectiveException(409,"资料已更新或撤回，请重新检索");}
     public Map<String,Object> view(Context context) {
-        verify(context);List<Map<String,Object>> items=new ArrayList<>();int i=0;
-        for(KnowledgeDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());item.put("headingPath",hit.getHeadingPath());item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}
+        verify(context);
+        Map<String, com.fasterxml.jackson.databind.JsonNode> pdfLayouts = loadPdfLayouts(context.hits);
+        List<Map<String,Object>> items=new ArrayList<>();int i=0;
+        for(KnowledgeDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());String headingPath=hit.getHeadingPath();if(hit.getPage()!=null){com.fasterxml.jackson.databind.JsonNode layout=pdfLayouts.get(hit.getDocumentId()+":"+hit.getVersion());String section=PdfLayout.sectionTitleForPage(layout,hit.getPage());if(section!=null&&!section.isEmpty())headingPath=section+" · "+headingPath;}item.put("headingPath",headingPath);item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}
         for(int position=0;position<items.size();position++){
             Map<String,Object> item=items.get(position);KnowledgeDTO.Hit hit=context.hits.get(position);
             if (hit.getSourceStart() != null) {

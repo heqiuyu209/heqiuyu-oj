@@ -68,6 +68,32 @@ class KnowledgeVideoUrlFetcherTest {
     }
 
     @Test
+    void usesHonestUserAgentWithoutBrowserSpoofing() {
+        String ua = KnowledgeVideoUrlFetcher.userAgent();
+        assertEquals("HOJ-Knowledge-Importer/1.0", ua);
+        assertFalse(ua.contains("Mozilla"));
+        assertFalse(ua.contains("Chrome"));
+    }
+
+    @Test
+    void resolvesPdfOutlineSectionTitleForPage() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode layout = mapper.readTree(
+                "{\"outline\":[{\"title\":\"0x10 整除\",\"page\":6,\"level\":1},"
+                        + "{\"title\":\"0x22.2 扩展欧几里德算法\",\"page\":46,\"level\":3},"
+                        + "{\"title\":\"0x24.3 拓展中国剩余定理\",\"page\":56,\"level\":3}],"
+                        + "\"tocPages\":[],\"visualPages\":[]}");
+        assertNull(PdfLayout.sectionTitleForPage(null, 46));
+        assertNull(PdfLayout.sectionTitleForPage(layout, 5));
+        assertEquals("0x10 整除", PdfLayout.sectionTitleForPage(layout, 6));
+        assertEquals("0x10 整除", PdfLayout.sectionTitleForPage(layout, 45));
+        assertEquals("0x22.2 扩展欧几里德算法", PdfLayout.sectionTitleForPage(layout, 46));
+        assertEquals("0x22.2 扩展欧几里德算法", PdfLayout.sectionTitleForPage(layout, 55));
+        assertEquals("0x24.3 拓展中国剩余定理", PdfLayout.sectionTitleForPage(layout, 56));
+        assertEquals("0x24.3 拓展中国剩余定理", PdfLayout.sectionTitleForPage(layout, 90));
+    }
+
+    @Test
     void urlImportControllerEnforcesMethodLevelShiroRoles() {
         DefaultSecurityManager security = new DefaultSecurityManager(new AuthorizingRealm() {
             @Override

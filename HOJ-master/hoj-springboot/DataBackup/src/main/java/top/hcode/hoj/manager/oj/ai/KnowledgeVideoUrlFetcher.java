@@ -33,8 +33,11 @@ public class KnowledgeVideoUrlFetcher {
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int SOCKET_TIMEOUT_MS = 60_000;
     private static final int MAX_DURATION_SECONDS = 7200;
-    private static final String USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private static final String USER_AGENT = "HOJ-Knowledge-Importer/1.0";
+
+    static String userAgent() {
+        return USER_AGENT;
+    }
 
     private static final Pattern BVID_PATTERN = Pattern.compile("(BV[0-9A-Za-z]{10})");
     private static final Pattern AID_PATTERN = Pattern.compile("/video/av([0-9]+)", Pattern.CASE_INSENSITIVE);
@@ -79,7 +82,7 @@ public class KnowledgeVideoUrlFetcher {
         } catch (ObjectiveException e) {
             throw e;
         } catch (AiEndpointPolicy.NonPublicAddressException e) {
-            throw new ObjectiveException(400, "禁止抓取内网或本机视频地址");
+            throw new VideoServiceFailure(400, "禁止抓取内网或本机视频地址", "VIDEO_NON_PUBLIC_URL");
         } catch (IOException e) {
             throw new ObjectiveException(502, "视频链接抓取失败，请检查链接是否可公开访问");
         }
@@ -98,7 +101,11 @@ public class KnowledgeVideoUrlFetcher {
                 ? "https://api.bilibili.com/x/web-interface/view?bvid=" + bvid
                 : "https://api.bilibili.com/x/web-interface/view?aid=" + aid;
         JsonNode viewRoot = fetchJson(client, URI.create(viewUrl), "https://www.bilibili.com/");
-        if (viewRoot.path("code").asInt(-1) != 0) {
+        int viewCode = viewRoot.path("code").asInt(-1);
+        if (viewCode != 0) {
+            if (viewCode == -412 || viewCode == -352 || viewCode == -403) {
+                throw new VideoServiceFailure(403, "视频平台拒绝直抓（风控或权限限制），请改用本地上传或直链", "VIDEO_PLATFORM_BLOCKED");
+            }
             throw new ObjectiveException(400, "B 站视频不存在或不可公开访问");
         }
         JsonNode data = viewRoot.path("data");
@@ -178,6 +185,14 @@ public class KnowledgeVideoUrlFetcher {
                 continue;
             }
             try {
+                if (status == 403 || status == 412 || status == 451) {
+                    get.abort();
+                    throw new VideoServiceFailure(403, "视频平台拒绝直抓（风控或权限限制），请改用本地上传或直链", "VIDEO_PLATFORM_BLOCKED");
+                }
+                if (status == 429) {
+                    get.abort();
+                    throw new VideoServiceFailure(429, "视频平台请求过于频繁，请稍后重试", "VIDEO_DOWNLOAD_FAILED");
+                }
                 if (status < 200 || status >= 300) {
                     get.abort();
                     throw new ObjectiveException(502, "视频链接返回异常状态码 (" + status + ")");
@@ -253,6 +268,12 @@ public class KnowledgeVideoUrlFetcher {
             int status = response.getStatusLine().getStatusCode();
             HttpEntity entity = response.getEntity();
             String body = entity == null ? "" : EntityUtils.toString(entity, StandardCharsets.UTF_8);
+            if (status == 403 || status == 412 || status == 451) {
+                throw new VideoServiceFailure(403, "视频平台拒绝直抓（风控或权限限制），请改用本地上传或直链", "VIDEO_PLATFORM_BLOCKED");
+            }
+            if (status == 429) {
+                throw new VideoServiceFailure(429, "视频平台请求过于频繁，请稍后重试", "VIDEO_DOWNLOAD_FAILED");
+            }
             if (status < 200 || status >= 300) {
                 throw new ObjectiveException(502, "视频平台元数据请求失败 (" + status + ")");
             }

@@ -37,7 +37,7 @@ public class KnowledgeVideoImports {
     private static final Set<String> ERRORS=new HashSet<>(Arrays.asList("VIDEO_NO_AUDIO","VIDEO_UNSUPPORTED_CODEC","VIDEO_DURATION_LIMIT",
             "VIDEO_RESOURCE_LIMIT","VIDEO_MODEL_CHANGED","VIDEO_SOURCE_CHANGED","VIDEO_ASSET_MISSING","VIDEO_RUNTIME_UNAVAILABLE",
             "VIDEO_ASR_UNAVAILABLE","VIDEO_ASSETS_UNAVAILABLE","VIDEO_INVALID","VIDEO_INVALID_SLICE","VIDEO_ASR_FAILED",
-            "VIDEO_SERVICE_UNAVAILABLE","INVALID_VIDEO_RESULT","VIDEO_TRANSCRIPT_LIMIT","VIDEO_DOWNLOAD_FAILED"));
+            "VIDEO_SERVICE_UNAVAILABLE","INVALID_VIDEO_RESULT","VIDEO_TRANSCRIPT_LIMIT","VIDEO_DOWNLOAD_FAILED","VIDEO_NON_PUBLIC_URL","VIDEO_PLATFORM_BLOCKED"));
     private volatile boolean stopping;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(task->{Thread thread=new Thread(task,"knowledge-video-worker");thread.setDaemon(true);return thread;});
     @PostConstruct public void start(){worker.scheduleWithFixedDelay(()->{try{if(!stopping)processOne();}catch(Exception error){LOG.debug("Video import worker tick failed: {}",error.getClass().getSimpleName());}},10000,1000,TimeUnit.MILLISECONDS);}
@@ -230,7 +230,7 @@ public class KnowledgeVideoImports {
             }
             else if("PROBE".equals(job.get("stage"))){KnowledgeVideoDTO.Probe result=processor.probeVideo(asset(job));if(!stopping)probed(job,result);}
             else{KnowledgeVideoDTO.Asset source=asset(job);KnowledgeVideoDTO.Slice part=new KnowledgeVideoDTO.Slice();part.setAssetId(source.getAssetId());part.setSourceHash(source.getSourceHash());part.setByteLength(source.getByteLength());long start=number(job.get("next_ms"));part.setStartMs(start);part.setEndMs(Math.min(number(job.get("duration_ms")),start+WHISPER_CHUNK_WINDOW_MS));part.setLanguage((String)job.get("language"));part.setExpectedModelHash((String)job.get("model_hash"));KnowledgeVideoDTO.Transcribed result=processor.transcribeVideo(part);if(!stopping)transcribed(job,result);}
-        }catch(Exception error){if(!stopping){int status=error instanceof ObjectiveException?((ObjectiveException)error).getStatus():503;String code="DOWNLOAD".equals(job.get("stage"))?"VIDEO_DOWNLOAD_FAILED":error instanceof VideoServiceFailure?((VideoServiceFailure)error).getCode():status==400?"VIDEO_INVALID":status==502?"INVALID_VIDEO_RESULT":"VIDEO_SERVICE_UNAVAILABLE";failed(job,code,status>=500||status==429);}}
+        }catch(Exception error){if(!stopping){int status=error instanceof ObjectiveException?((ObjectiveException)error).getStatus():503;String code=error instanceof VideoServiceFailure?((VideoServiceFailure)error).getCode():"DOWNLOAD".equals(job.get("stage"))?"VIDEO_DOWNLOAD_FAILED":status==400?"VIDEO_INVALID":status==502?"INVALID_VIDEO_RESULT":"VIDEO_SERVICE_UNAVAILABLE";LOG.warn("Video import {} stage={} failed: status={} code={} error={}",job.get("id"),job.get("stage"),status,code,error.getClass().getSimpleName());failed(job,code,status>=500||status==429);}}
         return true;
     }
     public Map<String,Object> cancel(String id,KnowledgeVideoDTO.Change change){String actor=knowledge.admin();Map<String,Object> cancelled=tx(()->{global();Map<String,Object> current=row(id,true);requireAdmin(actor);if("SAVED".equals(current.get("state")))throw new ObjectiveException(409,"该转写已保存为资料，请在资料版本中管理");if(!"CANCELLED".equals(current.get("state"))){revision(current,change==null?null:change.getExpectedRevision());release(current);finish(current,"CANCELLED",null);}return row(id,false);});
