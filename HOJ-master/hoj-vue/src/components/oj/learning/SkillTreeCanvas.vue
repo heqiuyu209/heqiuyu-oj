@@ -228,6 +228,7 @@ export default {
   name: 'SkillTreeCanvas',
   props: {
     uid: { type: String, default: '' },
+    focusTopic: { type: String, default: '' },
   },
   data() {
     return {
@@ -329,6 +330,7 @@ export default {
   },
   watch: {
     uid() { this.load(); },
+    focusTopic() { this.applyFocusTopic(); },
   },
   mounted() {
     this.load();
@@ -345,11 +347,27 @@ export default {
         } else if (data.domains && !data.domains.some(d => d.code === this.activeDomainCode) && data.domains.length) {
           this.activeDomainCode = data.domains[0].code;
         }
+        this.applyFocusTopic();
         this.$nextTick(() => this.fitView());
       } catch (err) {
         this.error = errorMessage(err);
       } finally {
         this.loading = false;
+      }
+    },
+    applyFocusTopic() {
+      const target = (this.focusTopic || '').trim();
+      if (!target || !this.tree || !this.tree.domains) return;
+      for (let i = 0; i < this.tree.domains.length; i++) {
+        const dom = this.tree.domains[i];
+        const found = (dom.nodes || []).find(n => n.code === target);
+        if (found) {
+          this.activeDomainCode = dom.code;
+          this.selectedNode = found;
+          this.drawerVisible = true;
+          this.$nextTick(() => this.fitView());
+          return;
+        }
       }
     },
     selectDomain(code) {

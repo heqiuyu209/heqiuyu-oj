@@ -1,7 +1,9 @@
 <template>
   <div class="lp-admin" v-loading="loading">
     <el-card>
-      <div slot="header" class="lp-header">
+      <el-tabs v-model="activeTab">
+        <el-tab-pane label="学习路线管理" name="path">
+      <div class="lp-header" style="margin-bottom: 12px;">
         <div>
           <span class="panel-title">{{ $t('m.LP_Title') }}</span>
           <span v-if="updatedBy" class="lp-meta">{{ $t('m.LP_Last_Modified', { user: updatedBy, time: $options.filters.localtime(gmtModified) }) }}</span>
@@ -99,6 +101,32 @@
           <el-empty v-else :description="$t('m.LP_Empty_Editor')" />
         </el-col>
       </el-row>
+        </el-tab-pane>
+        <el-tab-pane label="技能树配置" name="skillTree">
+          <div class="lp-header" style="margin-bottom: 12px;">
+            <div>
+              <span class="panel-title">算法技能树配置（JSON 数据驱动）</span>
+              <span v-if="skillTreeMeta.isCustom && skillTreeMeta.updatedBy" class="lp-meta">
+                自定义版本 · {{ skillTreeMeta.updatedBy }}
+              </span>
+              <span v-else class="lp-meta">当前使用系统默认 8 领域 94 节点配置</span>
+            </div>
+            <div class="lp-actions">
+              <el-button size="small" @click="loadSkillTreeConfig">重新加载</el-button>
+              <el-button type="danger" plain size="small" :loading="skillTreeSaving" @click="resetSkillTreeConfig">恢复默认</el-button>
+              <el-button type="primary" size="small" :loading="skillTreeSaving" @click="saveSkillTreeConfig">保存并校验</el-button>
+            </div>
+          </div>
+          <el-alert
+            type="info"
+            :closable="false"
+            style="margin-bottom: 12px;"
+            title="支持自由增删 domains（领域）、nodes（节点）、prerequisites（前置依赖，保存时自动执行环检测）、layer 层级与 targetSolved 目标题数。"
+          />
+          <el-input v-model="skillTreeDraft" type="textarea" :rows="18" class="st-config-textarea" />
+          <p v-if="skillTreeError" class="st-config-error">{{ skillTreeError }}</p>
+        </el-tab-pane>
+      </el-tabs>
     </el-card>
   </div>
 </template>
@@ -112,6 +140,7 @@ export default {
   name: 'LearningPathAdmin',
   data() {
     return {
+      activeTab: 'path',
       loading: false,
       saving: false,
       stages: [],
@@ -120,6 +149,10 @@ export default {
       selectedStage: 0,
       selectedLesson: 0,
       problemsInput: '',
+      skillTreeDraft: '',
+      skillTreeError: '',
+      skillTreeSaving: false,
+      skillTreeMeta: { isCustom: false, updatedBy: '', version: '' },
     };
   },
   watch: {
@@ -150,8 +183,60 @@ export default {
   },
   mounted() {
     this.load();
+    this.loadSkillTreeConfig();
   },
   methods: {
+    async loadSkillTreeConfig() {
+      this.skillTreeError = '';
+      try {
+        const data = responseData(await api.skillTreeConfig());
+        this.skillTreeMeta = {
+          isCustom: !!data.isCustom,
+          updatedBy: data.updatedBy || '',
+          version: data.version || '',
+        };
+        this.skillTreeDraft = JSON.stringify({
+          version: data.version,
+          domains: data.domains,
+          nodes: data.nodes,
+        }, null, 2);
+      } catch (e) {
+        this.skillTreeError = errorMessage(e);
+      }
+    },
+    async saveSkillTreeConfig() {
+      this.skillTreeError = '';
+      let parsed;
+      try {
+        parsed = JSON.parse(this.skillTreeDraft);
+      } catch (e) {
+        this.skillTreeError = 'JSON 格式错误：' + e.message;
+        return;
+      }
+      this.skillTreeSaving = true;
+      try {
+        await api.saveSkillTreeConfig(parsed);
+        myMessage.success('技能树配置已保存并生效');
+        await this.loadSkillTreeConfig();
+      } catch (e) {
+        this.skillTreeError = errorMessage(e);
+      } finally {
+        this.skillTreeSaving = false;
+      }
+    },
+    async resetSkillTreeConfig() {
+      this.skillTreeSaving = true;
+      this.skillTreeError = '';
+      try {
+        await api.resetSkillTreeConfig();
+        myMessage.success('已恢复默认技能树配置');
+        await this.loadSkillTreeConfig();
+      } catch (e) {
+        this.skillTreeError = errorMessage(e);
+      } finally {
+        this.skillTreeSaving = false;
+      }
+    },
     async load() {
       this.loading = true;
       try {
@@ -289,4 +374,6 @@ export default {
 .lp-lesson-item.active { border-color: var(--primary, #217c9e); color: var(--primary, #217c9e); font-weight: 600; }
 .lp-editor { border: 1px solid var(--line, #d8e5eb); border-radius: 10px; padding: 14px; background: var(--surface, #fff); }
 .lp-mat-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.st-config-textarea >>> textarea { font-family: Consolas, Monaco, monospace; font-size: 12px; }
+.st-config-error { margin: 8px 0 0; color: #dc2626; font-size: 12px; }
 </style>

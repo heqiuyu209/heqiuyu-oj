@@ -170,6 +170,31 @@ import api from '@/common/api';
 import { responseData, errorMessage } from '@/common/objective';
 import KnowledgeText from '@/components/oj/learning/KnowledgeText';
 
+const DISMISS_STORAGE_KEY = 'hoj_review_dismissed_v1';
+const DISMISS_TTL_MS = 7 * 24 * 3600 * 1000;
+
+function readDismissed() {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(DISMISS_STORAGE_KEY) || '{}');
+    const now = Date.now();
+    const cleaned = {};
+    Object.keys(raw || {}).forEach(k => {
+      if (typeof raw[k] === 'number' && raw[k] > now) cleaned[k] = raw[k];
+    });
+    return cleaned;
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveDismissed(map) {
+  try {
+    window.localStorage.setItem(DISMISS_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {
+    return;
+  }
+}
+
 export default {
   name: 'ReviewNoteTimeline',
   components: { KnowledgeText },
@@ -187,7 +212,7 @@ export default {
       linkType: '',
       contestBlocked: false,
       suggestions: [],
-      dismissedKeys: {},
+      dismissedKeys: readDismissed(),
       editorVisible: false,
       editorMode: 'edit',
       saving: false,
@@ -292,7 +317,8 @@ export default {
       this.editor.contentMd = (this.editor.contentMd || '') + text;
     },
     dismissSuggestion(sug) {
-      this.$set(this.dismissedKeys, sug.kind + ':' + sug.ref, true);
+      this.$set(this.dismissedKeys, sug.kind + ':' + sug.ref, Date.now() + DISMISS_TTL_MS);
+      saveDismissed(this.dismissedKeys);
     },
     async saveNote() {
       if (!this.editor.title.trim() || !this.editor.contentMd.trim()) {
@@ -365,7 +391,7 @@ export default {
       if (link.type === 'problem') return { name: 'ProblemDetails', params: { problemID: link.ref } };
       if (link.type === 'doc') return { name: 'KnowledgeDocument', params: { documentID: link.ref } };
       if (link.type === 'vp') return { name: 'ProgrammingVirtualRun', params: { runID: link.ref } };
-      return { name: 'Knowledge', query: { view: 'tree' } };
+      return { name: 'Knowledge', query: { view: 'tree', topic: link.ref } };
     },
     formatTime(val) {
       if (!val) return '';

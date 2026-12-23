@@ -5,7 +5,7 @@ const admin = '/api/admin/objective';
 export default {
   mixedContestRun: cid => axios.post('/api/contests/' + cid + '/mixed/run'),
   mixedContestRank: cid => axios.get('/api/contests/' + cid + '/mixed/rank'),
-  papers: params => axios.get('/api/papers', { params }),
+  papers: (params, config) => axios.get('/api/papers', { params, ...(config || {}) }),
   paperStart: data => axios.post('/api/papers/runs', data),
   paperRuns: params => axios.get('/api/papers/runs', { params }),
   paperRun: id => axios.get('/api/papers/runs/' + id),
@@ -18,7 +18,7 @@ export default {
   adminPaper: id => axios.get('/api/admin/papers/' + id),
   adminSavePaper: data => axios.post('/api/admin/papers', data),
   adminPaperPrograms: params => axios.get('/api/admin/papers/program-questions', { params }),
-  objectiveQuestions: params => axios.get(base + '/questions', { params }),
+  objectiveQuestions: (params, config) => axios.get(base + '/questions', { params, ...(config || {}) }),
   objectiveNeighbors: (id, params) => axios.get(base + '/questions/' + id + '/neighbors', { params }),
   objectiveSets: params => axios.get(base + '/sets', { params }),
   objectiveSet: id => axios.get(base + '/sets/' + id),

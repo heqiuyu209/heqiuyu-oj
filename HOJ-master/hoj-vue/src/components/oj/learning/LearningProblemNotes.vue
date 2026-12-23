@@ -4,7 +4,7 @@
       :get-diagram-choices="diagramChoices" :insert-diagram="insertDiagram" @input="saveText" @extend-diagram="extendDiagram" />
     <div class="learning-note-actions">
       <small v-if="error" class="learning-note-error" role="alert">{{ error }}</small>
-      <small v-else class="muted">保存在当前浏览器。</small>
+      <small v-else class="muted">本地草稿（当前浏览器）· 可同步至云端复盘</small>
       <div class="learning-note-right-actions">
         <el-button
           v-if="allowAi && problem && problem.problemId"
@@ -15,6 +15,11 @@
         >沉淀到复盘时间线</el-button>
         <LearningNoteExport :key="scope" :problem="problem" :read-code="readCode" :notes="notes" :diagrams="diagrams" />
       </div>
+    </div>
+    <div v-if="allowAi && cloudBacklinks.length" class="cloud-backlinks">
+      <i class="el-icon-notebook-2" aria-hidden="true" />
+      <span>已关联 {{ cloudBacklinks.length }} 条云端复盘：</span>
+      <router-link v-for="item in cloudBacklinks.slice(0, 3)" :key="item.id" to="/learning" class="cloud-backlink-item">{{ item.title }}</router-link>
     </div>
   </div>
 </template>
@@ -33,7 +38,7 @@ export default {
   name: 'LearningProblemNotes',
   components: { LearningNoteEditor, LearningNoteExport },
   props: { notesKey: { type: String, required: true }, active: Boolean, allowAi: Boolean, problem: Object, readCode: Function },
-  data: () => ({ notes: '', savedText: '', diagrams: [], error: '', savingText: false, syncingCloud: false, generation: 0 }),
+  data: () => ({ notes: '', savedText: '', diagrams: [], error: '', savingText: false, syncingCloud: false, cloudBacklinks: [], generation: 0 }),
   computed: {
     scope() { return this.notesKey + ':' + this.$store.getters.authEpoch; },
     scratchpadKey() { return 'sketch:' + this.notesKey.slice('notes:'.length); },
@@ -49,6 +54,7 @@ export default {
         this.savedText = document.notes;
         this.diagrams = document.diagrams;
         this.error = '';
+        this.loadCloudBacklinks();
       },
     },
   },
@@ -145,10 +151,26 @@ export default {
           links: [{ type: 'problem', ref: pid, label: pid }],
         });
         this.$message.success('已沉淀到学习工作台「复盘时间线」');
+        this.loadCloudBacklinks();
       } catch (err) {
         this.$message.error((err && err.message) || '沉淀失败，请稍后重试');
       } finally {
         this.syncingCloud = false;
+      }
+    },
+    async loadCloudBacklinks() {
+      if (!this.allowAi || !this.problem || !this.problem.problemId || !this.$store.getters.isAuthenticated) {
+        this.cloudBacklinks = [];
+        return;
+      }
+      try {
+        const list = responseData(await api.reviewNoteBacklinks({
+          linkType: 'problem',
+          linkRef: String(this.problem.problemId),
+        }));
+        this.cloudBacklinks = Array.isArray(list) ? list : [];
+      } catch (_) {
+        this.cloudBacklinks = [];
       }
     },
     scratchpadDiagrams() {
@@ -222,5 +244,8 @@ export default {
 .learning-problem-notes { min-width: 0; min-height: 0; display: flex; flex-direction: column; flex: 1; }
 .learning-note-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .learning-note-right-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cloud-backlinks { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: var(--soft, #f4f8fa); font-size: 12px; color: var(--muted, #657c88); }
+.cloud-backlink-item { color: var(--accent, #217c9e); text-decoration: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-backlink-item:hover { text-decoration: underline; }
 .learning-note-error { color: var(--error, #c53939); }
 </style>

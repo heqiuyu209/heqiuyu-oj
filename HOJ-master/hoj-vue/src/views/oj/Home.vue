@@ -5,9 +5,19 @@
       <div class="home-glass-sheet" aria-hidden="true" />
       <div class="home-glass-lens" aria-hidden="true" />
       <div class="home-welcome-copy"><h1>欢迎来到 {{ websiteConfig.shortName }}</h1><p>赛场上的每一次并肩，来自平日里的每一道练习。</p></div>
-      <router-link to="/problem" class="collection-primary-link">开始练习</router-link>
+      <div class="home-welcome-actions">
+        <router-link to="/knowledge" class="collection-primary-link">从学习路线开始</router-link>
+        <router-link to="/problem" class="home-secondary-link">进入题库刷题</router-link>
+      </div>
       <svg class="home-glass-defs" aria-hidden="true" width="0" height="0"><defs><filter id="cdutetc-home-refraction" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="1" seed="3" result="texture" /><feDisplacementMap in="SourceGraphic" in2="texture" scale="9" xChannelSelector="R" yChannelSelector="G" /></filter></defs></svg>
     </header>
+    <div v-if="isAuthenticated" class="home-study-strip">
+      <StudyResumeCard standalone class="home-resume-card" />
+      <div class="home-study-shortcuts">
+        <router-link to="/learning" class="home-study-link"><i class="el-icon-reading" aria-hidden="true" /> 学习工作台</router-link>
+        <router-link :to="{ name: 'Knowledge', query: { view: 'tree' } }" class="home-study-link"><i class="el-icon-share" aria-hidden="true" /> 算法技能树</router-link>
+      </div>
+    </div>
     <div class="home-grid">
         <el-card v-if="carouselImgList.length" v-spotlight class="home-photo">
           <div
@@ -262,11 +272,14 @@ import myMessage from "@/common/message";
 const Announcements = () => import("@/components/oj/common/Announcements.vue");
 const SubmissionStatistic = () =>
   import("@/components/oj/home/SubmissionStatistic.vue");
+const StudyResumeCard = () =>
+  import("@/components/oj/learning/StudyResumeCard.vue");
 export default {
   name: "home",
   components: {
     Announcements,
     SubmissionStatistic,
+    StudyResumeCard,
     Avatar,
   },
   data() {
@@ -464,6 +477,69 @@ export default {
 <style scoped>
 /deep/.el-card__header {
   padding: 0.6rem 1.25rem !important;
+}
+.home-welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  z-index: 2;
+}
+.home-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #cbd5e1);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--text, #1f2937);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  transition: border-color 0.2s, color 0.2s;
+}
+.home-secondary-link:hover {
+  border-color: var(--accent, #217c9e);
+  color: var(--accent, #217c9e);
+}
+.home-study-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.home-resume-card {
+  flex: 1 1 360px;
+  margin: 0;
+}
+.home-study-shortcuts {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 168px;
+}
+.home-study-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #d8e5eb);
+  background: var(--surface, #fff);
+  color: var(--text, #233e4c);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s, color 0.2s;
+}
+.home-study-link:hover {
+  border-color: var(--accent, #217c9e);
+  color: var(--accent, #217c9e);
 }
 .card-top {
   margin-top: 20px;

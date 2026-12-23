@@ -9,8 +9,25 @@
 
     <div class="setting-layout">
       <nav class="setting-nav" aria-label="设置分类">
+        <div class="setting-nav-group-label">基础设置</div>
         <button
-          v-for="item in sections"
+          v-for="item in basicSections"
+          :key="item.key"
+          type="button"
+          class="setting-nav-item"
+          :class="{ 'is-active': activeName === item.key }"
+          :aria-current="activeName === item.key ? 'page' : null"
+          @click="selectSection(item.key)"
+        >
+          <span class="setting-nav-icon"><i :class="item.icon" aria-hidden="true" /></span>
+          <span class="setting-nav-text">
+            <strong>{{ item.label }}</strong>
+            <small>{{ item.desc }}</small>
+          </span>
+        </button>
+        <div class="setting-nav-group-label is-advanced">进阶与外部工具</div>
+        <button
+          v-for="item in advancedSections"
           :key="item.key"
           type="button"
           class="setting-nav-item"
@@ -70,6 +87,12 @@ export default {
     UserInfo,
   },
   computed: {
+    basicSections() {
+      return this.sections.filter(item => ['Account', 'UserInfo', 'Shortcuts'].includes(item.key));
+    },
+    advancedSections() {
+      return this.sections.filter(item => ['Platforms', 'Capture', 'Mcp'].includes(item.key));
+    },
     sections() {
       return [
         { key: 'Account', icon: 'el-icon-lock', label: this.$t('m.Account_Setting'), desc: '修改密码与绑定邮箱' },
@@ -132,6 +155,18 @@ export default {
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+.setting-nav-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #657c88);
+  padding: 6px 12px 2px;
+  letter-spacing: 0.04em;
+}
+.setting-nav-group-label.is-advanced {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #e5edf1);
 }
 .setting-nav {
   display: flex;
@@ -252,7 +287,19 @@ export default {
     grid-template-columns: 1fr;
     gap: 14px;
   }
-  .setting-nav {
+  .setting-nav-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #657c88);
+  padding: 6px 12px 2px;
+  letter-spacing: 0.04em;
+}
+.setting-nav-group-label.is-advanced {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #e5edf1);
+}
+.setting-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: 8px;

@@ -6,11 +6,14 @@
         <p>集中管理续学进度、每日待办、能力画像、学习卡点与薄弱点训练推荐。</p>
       </div>
       <nav class="workbench-links" aria-label="学习快捷入口">
+        <router-link :to="{ name: 'Knowledge', query: { view: 'tree' } }" class="workbench-link">
+          <i class="el-icon-share" aria-hidden="true" /> 算法技能树
+        </router-link>
+        <router-link to="/user-home" class="workbench-link">
+          <i class="el-icon-pie-chart" aria-hidden="true" /> 能力雷达图
+        </router-link>
         <router-link to="/compare" class="workbench-link">
           <i class="el-icon-s-data" aria-hidden="true" /> 多人训练对比
-        </router-link>
-        <router-link :to="{ path: '/objective', query: { listTab: 'history' } }" class="workbench-link">
-          <i class="el-icon-circle-check" aria-hidden="true" /> 客观题错题复习
         </router-link>
       </nav>
     </header>
@@ -44,17 +47,11 @@
         <el-tab-pane label="薄弱点推荐" name="recommendations" lazy>
           <LearningRecommendations :uid="uid" />
         </el-tab-pane>
-        <el-tab-pane label="技能树" name="skillTree" lazy>
-          <SkillTreeCanvas :uid="uid" />
-        </el-tab-pane>
         <el-tab-pane label="复盘时间线" name="timeline" lazy>
           <ReviewNoteTimeline />
         </el-tab-pane>
         <el-tab-pane label="TRD 模板库" name="trd" lazy>
           <AlgorithmTrdWorkspace />
-        </el-tab-pane>
-        <el-tab-pane label="能力画像" name="ability" lazy>
-          <AbilityProfile :uid="uid" />
         </el-tab-pane>
         <el-tab-pane label="题目依据" name="history" lazy>
           <LearningProblemHistory :uid="uid" />
@@ -72,9 +69,7 @@ import { draftKey } from '@/common/learning';
 import StudyResumeCard from '@/components/oj/learning/StudyResumeCard';
 import LearningTodoList from '@/components/oj/learning/LearningTodoList';
 import LearningClaimList from '@/components/oj/learning/LearningClaimList';
-import AbilityProfile from '@/components/oj/learning/AbilityProfile';
 import LearningRecommendations from '@/components/oj/learning/LearningRecommendations';
-import SkillTreeCanvas from '@/components/oj/learning/SkillTreeCanvas';
 import ReviewNoteTimeline from '@/components/oj/learning/ReviewNoteTimeline';
 import AlgorithmTrdWorkspace from '@/components/oj/learning/AlgorithmTrdWorkspace';
 import LearningProblemHistory from '@/components/oj/learning/LearningProblemHistory';
@@ -86,9 +81,7 @@ export default {
     StudyResumeCard,
     LearningTodoList,
     LearningClaimList,
-    AbilityProfile,
     LearningRecommendations,
-    SkillTreeCanvas,
     ReviewNoteTimeline,
     AlgorithmTrdWorkspace,
     LearningProblemHistory,

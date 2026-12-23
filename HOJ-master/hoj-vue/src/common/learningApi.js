@@ -9,7 +9,7 @@ export default {
   saveSkillTreeConfig: data => axios.put('/api/learning/skill-tree/config', data, { hojInlineError: true }),
   resetSkillTreeConfig: () => axios.delete('/api/learning/skill-tree/config'),
   reviewNotes: params => axios.get('/api/learning/review-notes', { params }),
-  reviewNoteBacklinks: params => axios.get('/api/learning/review-notes/backlinks', { params }),
+  reviewNoteBacklinks: params => axios.get('/api/learning/review-notes/backlinks', { params, hojInlineError: true }),
   reviewNoteProactive: () => axios.get('/api/learning/review-notes/proactive'),
   createReviewNote: data => axios.post('/api/learning/review-notes', data, { hojInlineError: true }),
   updateReviewNote: (id, data) => axios.put('/api/learning/review-notes/' + encodeURIComponent(id), data, { hojInlineError: true }),

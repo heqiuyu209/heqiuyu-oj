@@ -48,38 +48,38 @@ import NotFound from "@/views/404.vue"
 const ojRoutes = [
   { path: '/learning', name: 'LearningWorkbench', component: () => import('@/views/oj/learning/LearningWorkbench'), meta: { title: '学习工作台', requireAuth: true } },
   { path: '/learning/planner', redirect: '/learning' },
-  { path: '/knowledge', name: 'Knowledge', component: () => import('@/views/oj/knowledge/Knowledge'), meta: { title: 'Knowledge', requireAuth: true } },
-  { path: '/knowledge/:documentID', name: 'KnowledgeDocument', component: () => import('@/views/oj/knowledge/KnowledgeDocument'), meta: { title: 'Knowledge', requireAuth: true } },
+  { path: '/knowledge', name: 'Knowledge', component: () => import('@/views/oj/knowledge/Knowledge'), meta: { title: '知识库与技能树', requireAuth: true } },
+  { path: '/knowledge/:documentID', name: 'KnowledgeDocument', component: () => import('@/views/oj/knowledge/KnowledgeDocument'), meta: { title: '讲义阅读', requireAuth: true } },
   { path: '/compare', name: 'UserCompare', component: () => import('@/views/oj/learning/UserCompare'), meta: { title: '多人对比' } },
-  { path: '/papers', name: 'PaperList', component: () => import('@/views/oj/problem/PaperList'), meta: { title: 'Paper Practice', requireAuth: true } },
-  { path: '/contest/:contestID/mixed/run/:runID', name: 'MixedContestRun', component: () => import('@/views/oj/problem/PaperRun'), meta: { title: 'Mixed Contest', requireAuth: true } },
-  { path: '/vp/:runID', name: 'ProgrammingVirtualRun', component: () => import('@/views/oj/contest/ProgrammingVirtualRun'), meta: { title: 'Virtual Participation', requireAuth: true } },
-  { path: '/papers/run/:runID', name: 'PaperRun', component: () => import('@/views/oj/problem/PaperRun'), meta: { title: 'Paper Practice', requireAuth: true } },
-  { path: '/objective', name: 'ObjectiveList', component: () => import('@/views/oj/problem/ObjectiveList'), meta: { title: 'Objective Practice', requireAuth: true } },
-  { path: '/objective/run/:runID', name: 'ObjectiveRun', component: () => import('@/views/oj/problem/ObjectiveRun'), meta: { title: 'Objective Practice', requireAuth: true } },
+  { path: '/papers', name: 'PaperList', component: () => import('@/views/oj/problem/PaperList'), meta: { title: '套卷练习', requireAuth: true } },
+  { path: '/contest/:contestID/mixed/run/:runID', name: 'MixedContestRun', component: () => import('@/views/oj/problem/PaperRun'), meta: { title: '混合赛答卷', requireAuth: true } },
+  { path: '/vp/:runID', name: 'ProgrammingVirtualRun', component: () => import('@/views/oj/contest/ProgrammingVirtualRun'), meta: { title: '虚拟参赛 (VP)', requireAuth: true } },
+  { path: '/papers/run/:runID', name: 'PaperRun', component: () => import('@/views/oj/problem/PaperRun'), meta: { title: '套卷作答', requireAuth: true } },
+  { path: '/objective', name: 'ObjectiveList', component: () => import('@/views/oj/problem/ObjectiveList'), meta: { title: '客观题练习', requireAuth: true } },
+  { path: '/objective/run/:runID', name: 'ObjectiveRun', component: () => import('@/views/oj/problem/ObjectiveRun'), meta: { title: '客观题作答', requireAuth: true } },
   {
     path: '/',
     redirect: '/home',
     component: Home,
-    meta: { title: 'Home' }
+    meta: { title: '首页' }
   },
   {
     path: '/home',
     name: 'Home',
     component: Home,
-    meta: { title: 'Home' }
+    meta: { title: '首页' }
   },
   {
     path: '/problem',
     name: 'ProblemList',
     component: ProblemLIst,
-    meta: { title: 'Problem' }
+    meta: { title: '题库' }
   },
   {
     path: '/problem/:problemID',
     name: 'ProblemDetails',
     component: Problem,
-    meta: { title: 'Problem Details' }
+    meta: { title: '题目详情' }
   },
   {
     name: 'TrainingFullProblemDetails',
@@ -109,7 +109,7 @@ const ojRoutes = [
     path: '/training',
     name: 'TrainingList',
     component: TrainingList,
-    meta: { title: 'Training' }
+    meta: { title: '训练' }
   },
   {
     name: 'TrainingDetails',
@@ -141,7 +141,7 @@ const ojRoutes = [
     path: '/contest',
     name: 'ContestList',
     component: ContestList,
-    meta: { title: 'Contest' }
+    meta: { title: '比赛' }
   },
   {
     path: '/contest/acm-scoreboard/:contestID',
@@ -245,7 +245,7 @@ const ojRoutes = [
     path: '/status',
     name: 'SubmissionList',
     component: SubmissionList,
-    meta: { title: 'Status' }
+    meta: { title: '评测状态' }
   },
   {
     path: '/submission-detail/:submitID',
@@ -268,13 +268,13 @@ const ojRoutes = [
     name: 'UserHome',
     path: '/user-home',
     component: UserHome,
-    meta: { title: 'User Home' }
+    meta: { title: '个人主页' }
   },
   {
     name: 'Setting',
     path: '/setting',
     component: Setting,
-    meta: { requireAuth: true, title: 'Setting' }
+    meta: { requireAuth: true, title: '个人设置' }
   },
   {
     name: 'Logout',
@@ -285,7 +285,7 @@ const ojRoutes = [
   {
     path: '/discussion',
     name: 'AllDiscussion',
-    meta: {title: 'Discussion', access:'discussion'},
+    meta: {title: '讨论', access:'discussion'},
     component:DiscussionList
   },
   {
@@ -304,7 +304,7 @@ const ojRoutes = [
     path: '/group',
     name: 'GroupList',
     component: GroupList,
-    meta: {title: 'Group'}
+    meta: {title: '团队'}
   },
   {
     path: '/group/:groupID',
@@ -420,12 +420,12 @@ const ojRoutes = [
   },
   {
     path: '/introduction',
-    meta: {title: 'Introduction'},
+    meta: {title: '平台介绍'},
     component:Introduction,
   },
   {
     path: '/developer',
-    meta: {title: 'Developer'},
+    meta: {title: '关于平台'},
     component:Developer,
   },
   {

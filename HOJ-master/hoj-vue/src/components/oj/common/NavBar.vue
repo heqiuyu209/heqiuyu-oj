@@ -32,7 +32,7 @@
                 ><i class="el-icon-notebook-2"></i>{{ $t('m.NavBar_Learning') }}</template
               >
               <el-menu-item index="/learning">学习工作台</el-menu-item>
-              <el-menu-item index="/knowledge">{{ $t('m.Knowledge') }}</el-menu-item>
+              <el-menu-item index="/knowledge">知识库与技能树</el-menu-item>
               <el-menu-item index="/compare">多人训练对比</el-menu-item>
             </el-submenu>
             <el-menu-item index="/contest"
@@ -57,17 +57,6 @@
               ></i
               >{{ $t('m.NavBar_Group') }}</el-menu-item
             >
-            <el-submenu index="about" popper-class="cdutetc-nav-popup">
-              <template slot="title"
-                ><i class="el-icon-info"></i>{{ $t('m.NavBar_About') }}</template
-              >
-              <el-menu-item index="/introduction">{{
-                $t('m.NavBar_Introduction')
-              }}</el-menu-item>
-              <el-menu-item index="/developer">{{
-                $t('m.NavBar_Developer')
-              }}</el-menu-item>
-            </el-submenu>
         </template>
         <el-submenu v-if="mode != 'defalut'" index="context" class="nav-context" popper-class="cdutetc-nav-popup">
           <template slot="title">{{ contextTitle }}</template>
