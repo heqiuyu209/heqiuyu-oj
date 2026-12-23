@@ -137,27 +137,50 @@ def restore_rag_volume(container: str, rag_bytes: bytes, restart_rag: bool):
         wait_rag_healthy(container)
 
 
-def restore_video_media(container: str, media_bytes: bytes):
-    cmd = "set -e; mkdir -p /hoj/knowledge-media; tar -C /hoj/knowledge-media -xzf -"
-    run_bytes("docker", "exec", "-i", container, "sh", "-c", cmd, input_bytes=media_bytes, timeout=600)
+ALLOWED_FILTERED_CHECKS = {
+    ("algorithm_trd_snippet", "visibility='TEAM'"),
+}
 
 
-def verify_row_counts(container: str, database: str, expected: dict[str, int]):
-    if not expected:
-        return
-    tables = list(expected.keys())
-    query = " UNION ALL ".join(f"SELECT '{t}', COUNT(*) FROM `{t}`" for t in tables) + ";"
-    out = mysql_exec(container, database, query.encode("utf-8"))
-    actual = {}
-    for line in out.splitlines():
-        parts = line.split("\t")
-        if len(parts) == 2:
-            actual[parts[0]] = int(parts[1])
+def restore_container_dir(container: str, path: str, archive_bytes: bytes):
+    cmd = f"set -e; mkdir -p {path}; tar -C {path} -xzf -"
+    run_bytes("docker", "exec", "-i", container, "sh", "-c", cmd, input_bytes=archive_bytes, timeout=600)
+
+
+def verify_row_counts(
+    container: str,
+    database: str,
+    expected: dict[str, int],
+    upsert_tables: set[str] | None = None,
+    filtered_expected: dict[str, dict] | None = None,
+):
+    upsert_set = upsert_tables or set()
     mismatches = []
-    for t, want in expected.items():
-        got = actual.get(t)
+    if expected:
+        tables = list(expected.keys())
+        query = " UNION ALL ".join(f"SELECT '{t}', COUNT(*) FROM `{t}`" for t in tables) + ";"
+        out = mysql_exec(container, database, query.encode("utf-8"))
+        actual = {}
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                actual[parts[0]] = int(parts[1])
+        for t, want in expected.items():
+            got = actual.get(t)
+            if t in upsert_set:
+                if got is None or got < want:
+                    mismatches.append(f"{t}: expected>={want}, actual={got}")
+            elif got != want:
+                mismatches.append(f"{t}: expected={want}, actual={got}")
+    for table, spec in (filtered_expected or {}).items():
+        where = spec.get("where", "")
+        want = int(spec.get("count", 0))
+        if (table, where) not in ALLOWED_FILTERED_CHECKS:
+            raise RuntimeError(f"Rejected disallowed filtered row check: {table} WHERE {where!r}")
+        out = mysql_exec(container, database, f"SELECT COUNT(*) FROM `{table}` WHERE {where};".encode("utf-8"))
+        got = int(out.strip())
         if got != want:
-            mismatches.append(f"{t}: expected={want}, actual={got}")
+            mismatches.append(f"{table}({where}): expected={want}, actual={got}")
     if mismatches:
         raise RuntimeError("Post-import row count mismatch: " + "; ".join(mismatches))
 
@@ -171,13 +194,19 @@ def main():
     parser.add_argument("--database", default="hoj")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-video-media", action="store_true")
+    parser.add_argument("--skip-testcases", action="store_true")
+    parser.add_argument("--skip-files", action="store_true")
     parser.add_argument("--skip-rag-restart", action="store_true")
     args = parser.parse_args()
 
     manifest, payloads = read_and_verify_bundle(args.bundle.resolve())
+    filtered_rows = manifest.get("filteredRowCounts") or {}
+    upsert_tables = set(manifest.get("upsertTables") or [])
     print(f"VERIFIED formatVersion={manifest['formatVersion']} createdAt={manifest['createdAt']}")
     print("MEMBERS_OK=" + ", ".join(f"{m['name']}({m['bytes']}B, sha256={m['sha256'][:12]})" for m in manifest["members"]))
     print("EXPECTED_ROWS=" + json.dumps(manifest["rowCounts"], ensure_ascii=False))
+    if filtered_rows:
+        print("FILTERED_ROWS=" + json.dumps(filtered_rows, ensure_ascii=False))
 
     if args.dry_run:
         print("DRY_RUN_OK (no containers modified)")
@@ -186,8 +215,12 @@ def main():
     mysql_exec(args.mysql_container, args.database, payloads["mysql_knowledge.sql"])
     restore_rag_volume(args.rag_container, payloads["rag_data.tar.gz"], not args.skip_rag_restart)
     if "knowledge_media.tar.gz" in payloads and not args.skip_video_media:
-        restore_video_media(args.backend_container, payloads["knowledge_media.tar.gz"])
-    verify_row_counts(args.mysql_container, args.database, manifest["rowCounts"])
+        restore_container_dir(args.backend_container, "/hoj/knowledge-media", payloads["knowledge_media.tar.gz"])
+    if "problem_testcases.tar.gz" in payloads and not args.skip_testcases:
+        restore_container_dir(args.backend_container, "/hoj/testcase", payloads["problem_testcases.tar.gz"])
+    if "hoj_files.tar.gz" in payloads and not args.skip_files:
+        restore_container_dir(args.backend_container, "/hoj/file", payloads["hoj_files.tar.gz"])
+    verify_row_counts(args.mysql_container, args.database, manifest["rowCounts"], upsert_tables, filtered_rows)
     print("IMPORT_VERIFIED_OK")
 
 
