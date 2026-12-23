@@ -24,6 +24,7 @@ public class GroupDiscussionController {
     @Autowired
     private GroupDiscussionService groupDiscussionService;
 
+    @RequiresAuthentication
     @GetMapping("/get-discussion-list")
     public CommonResult<IPage<Discussion>> getDiscussionList(@RequestParam(value = "limit", required = false) Integer limit,
                                                              @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -32,6 +33,7 @@ public class GroupDiscussionController {
         return groupDiscussionService.getDiscussionList(limit, currentPage, gid, pid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-admin-discussion-list")
     public CommonResult<IPage<Discussion>> getAdminDiscussionList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                   @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -39,16 +41,19 @@ public class GroupDiscussionController {
         return groupDiscussionService.getAdminDiscussionList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/discussion")
     public CommonResult<Void> addDiscussion(@RequestBody Discussion discussion) {
         return groupDiscussionService.addDiscussion(discussion);
     }
 
+    @RequiresAuthentication
     @PutMapping("/discussion")
     public CommonResult<Void> updateDiscussion(@RequestBody Discussion discussion) {
         return groupDiscussionService.updateDiscussion(discussion);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/discussion")
     public CommonResult<Void> deleteDiscussion(@RequestParam(value = "did", required = true) Long did) {
         return groupDiscussionService.deleteDiscussion(did);

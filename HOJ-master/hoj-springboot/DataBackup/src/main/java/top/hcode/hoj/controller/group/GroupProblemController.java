@@ -28,6 +28,7 @@ public class GroupProblemController {
     @Autowired
     private GroupProblemService groupProblemService;
 
+    @RequiresAuthentication
     @GetMapping("/get-problem-list")
     public CommonResult<IPage<ProblemVO>> getProblemList(@RequestParam(value = "limit", required = false) Integer limit,
                                                          @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -35,6 +36,7 @@ public class GroupProblemController {
         return groupProblemService.getProblemList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-admin-problem-list")
     public CommonResult<IPage<Problem>> getAdminProblemList(@RequestParam(value = "limit", required = false) Integer limit,
                                                             @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -42,49 +44,58 @@ public class GroupProblemController {
         return groupProblemService.getAdminProblemList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/problem")
     public CommonResult<Problem> getProblem(@RequestParam("pid") Long pid) {
         return groupProblemService.getProblem(pid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/problem")
     public CommonResult<Void> addProblem(@RequestBody ProblemDTO problemDto) {
         return groupProblemService.addProblem(problemDto);
     }
 
+    @RequiresAuthentication
     @PutMapping("/problem")
     public CommonResult<Void> updateProblem(@RequestBody ProblemDTO problemDto) {
         return groupProblemService.updateProblem(problemDto);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/problem")
     public CommonResult<Void> deleteProblem(@RequestParam(value = "pid", required = true) Long pid) {
         return groupProblemService.deleteProblem(pid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-problem-cases")
     public CommonResult<List<ProblemCase>> getProblemCases(@RequestParam("pid") Long pid,
                                                            @RequestParam(value = "isUpload", defaultValue = "true") Boolean isUpload) {
         return groupProblemService.getProblemCases(pid, isUpload);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-all-problem-tags")
     public CommonResult<List<Tag>> getAllProblemTagsList(@RequestParam("gid") Long gid) {
         return groupProblemService.getAllProblemTagsList(gid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/compile-spj")
     public CommonResult<Void> compileSpj(@RequestBody CompileDTO compileDTO,
                                          @RequestParam("gid") Long gid) {
         return groupProblemService.compileSpj(compileDTO, gid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/compile-interactive")
     public CommonResult<Void> compileInteractive(@RequestBody CompileDTO compileDTO,
                                                  @RequestParam("gid") Long gid) {
         return groupProblemService.compileInteractive(compileDTO, gid);
     }
 
+    @RequiresAuthentication
     @PutMapping("/change-problem-auth")
     public CommonResult<Void> changeProblemAuth(@RequestParam(value = "pid", required = true) Long pid,
                                                 @RequestParam(value = "auth", required = true) Integer auth) {
@@ -92,6 +103,7 @@ public class GroupProblemController {
     }
 
 
+    @RequiresAuthentication
     @PutMapping("/apply-public")
     public CommonResult<Void> applyPublic(@RequestParam(value = "pid", required = true) Long pid,
                                           @RequestParam(value = "isApplied", required = true) Boolean isApplied) {

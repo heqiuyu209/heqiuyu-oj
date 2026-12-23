@@ -23,6 +23,7 @@ public class AiProblemAuthorManager {
     @Autowired private AiProviderClient provider;
     @Autowired private AiSecretStore secrets;
     @Autowired private AiSharedModelService sharedModels;
+    @Autowired(required = false) private AiAccessGuard access;
     @Autowired private ObjectMapper json;
 
     public Map<String, Object> findSimilar(AiAuthorDTO.SimilarReq req) {
@@ -113,11 +114,13 @@ public class AiProblemAuthorManager {
             throw new ObjectiveException(400, "请填写需要修改的意见");
         }
 
+        if (access != null) access.requireChat(uid);
         AiSharedModelService.ResolvedModel resolved = resolveModel(uid);
         String apiKey = secrets.decrypt(resolved.secretOwner, resolved.baseUrl, resolved.model, resolved.keyCiphertext);
 
         List<Map<String, String>> messages = buildDraftMessages(req, refine);
         String rawReply = provider.chat(resolved.baseUrl, resolved.model, apiKey, messages, DRAFT_OUTPUT_TOKENS);
+        if (access != null) access.requireChat(uid);
         AiAuthorDTO.AuthorDraft draft = parseAuthorDraft(rawReply, req);
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -131,11 +134,13 @@ public class AiProblemAuthorManager {
         if (req == null || req.getDraft() == null) {
             throw new ObjectiveException(400, "缺少待修复的题目草稿");
         }
+        if (access != null) access.requireChat(uid);
         AiSharedModelService.ResolvedModel resolved = resolveModel(uid);
         String apiKey = secrets.decrypt(resolved.secretOwner, resolved.baseUrl, resolved.model, resolved.keyCiphertext);
 
         List<Map<String, String>> messages = buildRepairMessages(req);
         String rawReply = provider.chat(resolved.baseUrl, resolved.model, apiKey, messages, DRAFT_OUTPUT_TOKENS);
+        if (access != null) access.requireChat(uid);
         AiAuthorDTO.DraftReq fallback = new AiAuthorDTO.DraftReq();
         fallback.setTargetRating(req.getDraft().getRating());
         fallback.setType(req.getDraft().getType());

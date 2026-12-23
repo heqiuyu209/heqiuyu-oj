@@ -30,6 +30,7 @@ public class PaperManager {
     @Autowired private ObjectiveManager objectives;
     @Autowired private PaperProgramManager programs;
     @Autowired(required = false) private MixedContestManager mixed;
+    @Autowired(required = false) private ContestProctorManager proctorManager;
 
     protected String uid() {
         if (ShiroUtils.getProfile() == null) throw fail(401, "请先登录");
@@ -243,12 +244,23 @@ public class PaperManager {
     private PaperDTO.SnapshotItem item(PaperDTO.Snapshot snapshot, String key) {
         return snapshot.getItems().stream().filter(item -> item.getKey().equals(key)).findFirst().orElseThrow(() -> fail(400, "题目不属于本次答卷"));
     }
+    private void requireProctorHeartbeat(top.hcode.hoj.pojo.entity.contest.Contest contest, String actionLabel) {
+        if (proctorManager == null || contest == null) return;
+        try {
+            proctorManager.requireL2HeartbeatIfNeeded(contest, uid(), actionLabel);
+        } catch (top.hcode.hoj.common.exception.StatusForbiddenException e) {
+            throw fail(403, e.getMessage());
+        }
+    }
     private void editable(Map<String, Object> run) {
         Map<String, Object> window = virtualRow(run);
         if (window != null) {
             mixed.virtualAccess(number(window.get("cid")));
             if (now() >= ((java.util.Date) window.get("ends_at")).getTime()) throw fail(409, "虚拟计时已截止，答卷不能修改");
-        } else if (run.get("contest_id") != null) mixed.access(number(run.get("contest_id")), true);
+        } else if (run.get("contest_id") != null) {
+            top.hcode.hoj.pojo.entity.contest.Contest contest = mixed.access(number(run.get("contest_id")), true);
+            requireProctorHeartbeat(contest, "作答或交卷");
+        }
         if (!"IN_PROGRESS".equals(run.get("state"))) throw fail(409, "答卷已交卷，不能修改");
     }
     private void storeAnswers(Long id, Map<String, PaperDTO.SavedAnswer> answers) {
@@ -266,6 +278,7 @@ public class PaperManager {
         List<Map<String, Object>> existing = jdbc.queryForList("SELECT * FROM paper_run WHERE contest_id=? AND uid=? FOR UPDATE", cid, uid());
         if (!existing.isEmpty()) { closeExpired(existing.get(0)); return view(existing.get(0)); }
         mixed.access(cid, true);
+        requireProctorHeartbeat(contest, "开始作答");
         MixedContestDTO.Template template = mixed.read(mixed.template(cid), MixedContestDTO.Template.class);
         PaperDTO.Snapshot snapshot = template.getSnapshot(); PaperDTO.Paper paper = snapshot.getPaper();
         MixedContestDTO.Config rules = mixed.config(cid);

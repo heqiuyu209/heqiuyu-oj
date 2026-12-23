@@ -22,6 +22,7 @@ public class GroupMemberController {
     @Autowired
     private GroupMemberService groupMemberService;
 
+    @RequiresAuthentication
     @GetMapping("/get-member-list")
     public CommonResult<IPage<GroupMemberVO>> getMemberList(@RequestParam(value = "limit", required = false) Integer limit,
                                                             @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -31,6 +32,7 @@ public class GroupMemberController {
         return groupMemberService.getMemberList(limit, currentPage, keyword, auth, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-apply-list")
     public CommonResult<IPage<GroupMemberVO>> getApplyList(@RequestParam(value = "limit", required = false) Integer limit,
                                                            @RequestParam(value = "currentPage", required = false) Integer currentPage,

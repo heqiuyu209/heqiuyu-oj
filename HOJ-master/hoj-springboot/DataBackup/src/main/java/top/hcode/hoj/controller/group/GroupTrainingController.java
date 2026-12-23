@@ -31,6 +31,7 @@ public class GroupTrainingController {
     @Autowired
     private GroupTrainingProblemService groupTrainingProblemService;
 
+    @RequiresAuthentication
     @GetMapping("/get-training-list")
     public CommonResult<IPage<TrainingVO>> getTrainingList(@RequestParam(value = "limit", required = false) Integer limit,
                                                            @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -38,6 +39,7 @@ public class GroupTrainingController {
         return groupTrainingService.getTrainingList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-admin-training-list")
     public CommonResult<IPage<Training>> getAdminTrainingList(@RequestParam(value = "limit", required = false) Integer limit,
                                                               @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -45,32 +47,38 @@ public class GroupTrainingController {
         return groupTrainingService.getAdminTrainingList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/training")
     public CommonResult<TrainingDTO> getTraining(@RequestParam("tid") Long tid) {
         return groupTrainingService.getTraining(tid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/training")
     public CommonResult<Void> addTraining(@RequestBody TrainingDTO trainingDto) {
         return groupTrainingService.addTraining(trainingDto);
     }
 
+    @RequiresAuthentication
     @PutMapping("/training")
     public CommonResult<Void> updateTraining(@RequestBody TrainingDTO trainingDto) {
         return groupTrainingService.updateTraining(trainingDto);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/training")
     public CommonResult<Void> deleteTraining(@RequestParam(value = "tid", required = true) Long tid) {
         return groupTrainingService.deleteTraining(tid);
     }
 
+    @RequiresAuthentication
     @PutMapping("/change-training-status")
     public CommonResult<Void> changeTrainingStatus(@RequestParam(value = "tid", required = true) Long tid,
                                                    @RequestParam(value = "status", required = true) Boolean status) {
         return groupTrainingService.changeTrainingStatus(tid, status);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-training-problem-list")
     public CommonResult<HashMap<String, Object>> getTrainingProblemList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                         @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -80,22 +88,26 @@ public class GroupTrainingController {
         return groupTrainingProblemService.getTrainingProblemList(limit, currentPage, keyword, queryExisted, tid);
     }
 
+    @RequiresAuthentication
     @PutMapping("/training-problem")
     public CommonResult<Void> updateTrainingProblem(@RequestBody TrainingProblem trainingProblem) {
         return groupTrainingProblemService.updateTrainingProblem(trainingProblem);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/training-problem")
     public CommonResult<Void> deleteTrainingProblem(@RequestParam(value = "pid", required = true) Long pid,
                                                     @RequestParam(value = "tid", required = true) Long tid) {
         return groupTrainingProblemService.deleteTrainingProblem(pid, tid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/add-training-problem-from-public")
     public CommonResult<Void> addProblemFromPublic(@RequestBody TrainingProblemDTO trainingProblemDto) {
         return groupTrainingProblemService.addProblemFromPublic(trainingProblemDto);
     }
 
+    @RequiresAuthentication
     @PostMapping("/add-training-problem-from-group")
     public CommonResult<Void> addProblemFromGroup(@RequestParam(value = "problemId", required = true) String problemId,
                                                   @RequestParam(value = "tid", required = true) Long tid) {

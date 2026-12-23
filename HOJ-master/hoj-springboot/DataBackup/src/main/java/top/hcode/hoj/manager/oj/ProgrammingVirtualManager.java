@@ -67,6 +67,8 @@ public class ProgrammingVirtualManager {
     private final JudgeValidator judgeValidator;
     private final JudgeEntityService judges;
     private final ProblemEntityService problems;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator remoteSubmitPolicyValidator;
 
     public ProgrammingVirtualManager(JdbcTemplate jdbc, PlatformTransactionManager manager,
                                      ContestValidator contestValidator, TrainingValidator trainingValidator,
@@ -203,6 +205,16 @@ public class ProgrammingVirtualManager {
                 || target.training && !Objects.equals(problem.getAuth(), 1)
                 || Boolean.TRUE.equals(request.getIsRemote()) != Boolean.TRUE.equals(problem.getIsRemote())) {
             throw new StatusForbiddenException("题目当前不可提交");
+        }
+        if (Boolean.TRUE.equals(problem.getIsRemote()) && remoteSubmitPolicyValidator != null) {
+            try {
+                remoteSubmitPolicyValidator.requireAllowed(
+                        top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator.PUBLIC,
+                        target.training ? null : target.id,
+                        target.training ? target.id : null);
+            } catch (ObjectiveException e) {
+                throw new StatusForbiddenException(e.getMessage());
+            }
         }
         request.setGid(target.gid).setCid(target.training ? 0L : target.id).setIsRemote(Boolean.TRUE.equals(problem.getIsRemote()));
         judgeValidator.validateSubmissionInfo(request);

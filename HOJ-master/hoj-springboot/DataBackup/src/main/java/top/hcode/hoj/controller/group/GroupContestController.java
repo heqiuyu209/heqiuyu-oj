@@ -39,6 +39,7 @@ public class GroupContestController {
     @Autowired
     private GroupContestAnnouncementService groupContestAnnouncementService;
 
+    @RequiresAuthentication
     @GetMapping("/get-contest-list")
     public CommonResult<IPage<ContestVO>> getContestList(@RequestParam(value = "limit", required = false) Integer limit,
                                                          @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -46,6 +47,7 @@ public class GroupContestController {
         return groupContestService.getContestList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-admin-contest-list")
     public CommonResult<IPage<Contest>> getAdminContestList(@RequestParam(value = "limit", required = false) Integer limit,
                                                             @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -53,32 +55,38 @@ public class GroupContestController {
         return groupContestService.getAdminContestList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/contest")
     public CommonResult<AdminContestVO> getContest(@RequestParam("cid") Long cid) {
         return groupContestService.getContest(cid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/contest")
     public CommonResult<Void> addContest(@RequestBody AdminContestVO adminContestVo) {
         return groupContestService.addContest(adminContestVo);
     }
 
+    @RequiresAuthentication
     @PutMapping("/contest")
     public CommonResult<Void> updateContest(@RequestBody AdminContestVO adminContestVo) {
         return groupContestService.updateContest(adminContestVo);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/contest")
     public CommonResult<Void> deleteContest(@RequestParam(value = "cid", required = true) Long cid) {
         return groupContestService.deleteContest(cid);
     }
 
+    @RequiresAuthentication
     @PutMapping("/change-contest-visible")
     public CommonResult<Void> changeContestVisible(@RequestParam(value = "cid", required = true) Long cid,
                                                    @RequestParam(value = "visible", required = true) Boolean visible) {
         return groupContestService.changeContestVisible(cid, visible);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-contest-problem-list")
     public CommonResult<HashMap<String, Object>> getContestProblemList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                 @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -89,12 +97,14 @@ public class GroupContestController {
         return groupContestProblemService.getContestProblemList(limit, currentPage, keyword, cid, problemType, oj);
     }
 
+    @RequiresAuthentication
     @PostMapping("/contest-problem")
     public CommonResult<Map<Object, Object>> addProblem(@RequestBody ProblemDTO problemDto) {
 
         return groupContestProblemService.addProblem(problemDto);
     }
 
+    @RequiresAuthentication
     @GetMapping("/contest-problem")
     public CommonResult<ContestProblem> getContestProblem(@RequestParam(value = "pid", required = true) Long pid,
                                                           @RequestParam(value = "cid", required = true) Long cid) {
@@ -102,23 +112,27 @@ public class GroupContestController {
         return groupContestProblemService.getContestProblem(pid, cid);
     }
 
+    @RequiresAuthentication
     @PutMapping("/contest-problem")
     public CommonResult<Void> updateContestProblem(@RequestBody ContestProblem contestProblem) {
 
         return groupContestProblemService.updateContestProblem(contestProblem);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/contest-problem")
     public CommonResult<Void> deleteContestProblem(@RequestParam(value = "pid", required = true) Long pid,
                                                    @RequestParam(value = "cid", required = true) Long cid) {
         return groupContestProblemService.deleteContestProblem(pid, cid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/add-contest-problem-from-public")
     public CommonResult<Void> addProblemFromPublic(@RequestBody ContestProblemDTO contestProblemDto) {
         return groupContestProblemService.addProblemFromPublic(contestProblemDto);
     }
 
+    @RequiresAuthentication
     @PostMapping("/add-contest-problem-from-group")
     public CommonResult<Void> addProblemFromGroup(@RequestParam(value = "problemId", required = true) String problemId,
                                                   @RequestParam(value = "cid", required = true) Long cid,
@@ -126,6 +140,7 @@ public class GroupContestController {
         return groupContestProblemService.addProblemFromGroup(problemId, cid, displayId);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-contest-announcement-list")
     public CommonResult<IPage<AnnouncementVO>> getContestAnnouncementList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                           @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -133,16 +148,19 @@ public class GroupContestController {
         return groupContestAnnouncementService.getContestAnnouncementList(limit, currentPage, cid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/contest-announcement")
     public CommonResult<Void> addContestAnnouncement(@RequestBody AnnouncementDTO announcementDto) {
         return groupContestAnnouncementService.addContestAnnouncement(announcementDto);
     }
 
+    @RequiresAuthentication
     @PutMapping("/contest-announcement")
     public CommonResult<Void> updateContestAnnouncement(@RequestBody AnnouncementDTO announcementDto) {
         return groupContestAnnouncementService.updateContestAnnouncement(announcementDto);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/contest-announcement")
     public CommonResult<Void> deleteContestAnnouncement(@RequestParam(value = "aid", required = true) Long aid,
                                                         @RequestParam(value = "cid", required = true) Long cid) {

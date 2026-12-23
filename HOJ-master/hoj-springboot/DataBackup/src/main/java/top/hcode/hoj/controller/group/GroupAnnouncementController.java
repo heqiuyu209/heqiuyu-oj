@@ -22,6 +22,7 @@ public class GroupAnnouncementController {
     @Autowired
     private GroupAnnouncementService groupAnnouncementService;
 
+    @RequiresAuthentication
     @GetMapping("/get-announcement-list")
     public CommonResult<IPage<AnnouncementVO>> getAnnouncementList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                    @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -29,6 +30,7 @@ public class GroupAnnouncementController {
         return groupAnnouncementService.getAnnouncementList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @GetMapping("/get-admin-announcement-list")
     public CommonResult<IPage<AnnouncementVO>> getAdminAnnouncementList(@RequestParam(value = "limit", required = false) Integer limit,
                                                                         @RequestParam(value = "currentPage", required = false) Integer currentPage,
@@ -36,16 +38,19 @@ public class GroupAnnouncementController {
         return groupAnnouncementService.getAdminAnnouncementList(limit, currentPage, gid);
     }
 
+    @RequiresAuthentication
     @PostMapping("/announcement")
     public CommonResult<Void> addAnnouncement(@RequestBody Announcement announcement) {
         return groupAnnouncementService.addAnnouncement(announcement);
     }
 
+    @RequiresAuthentication
     @PutMapping("/announcement")
     public CommonResult<Void> updateAnnouncement(@RequestBody Announcement announcement) {
         return groupAnnouncementService.updateAnnouncement(announcement);
     }
 
+    @RequiresAuthentication
     @DeleteMapping("/announcement")
     public CommonResult<Void> deleteAnnouncement(@RequestParam(value = "aid", required = true) Long aid) {
         return groupAnnouncementService.deleteAnnouncement(aid);

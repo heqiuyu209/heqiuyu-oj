@@ -142,6 +142,9 @@ public class JudgeManager {
             } catch (top.hcode.hoj.common.exception.ObjectiveException e) {
                 throw new StatusForbiddenException(e.getMessage());
             }
+        } else if (remote && virtual && remoteSubmitPolicyValidator != null
+                && !remoteSubmitPolicyValidator.isPublicPoolEnabled()) {
+            throw new StatusForbiddenException("本站已关闭公共账号远程判题池，请使用个人账号同步或 HOJKit 插件提交");
         }
 
         SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
