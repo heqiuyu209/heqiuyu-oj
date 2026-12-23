@@ -1,28 +1,38 @@
 <template>
-  <section :class="['knowledge-page knowledge-reader', { 'pdf-reader': hasPdf }]" @transitionend.self="onReaderEntered">
+  <section :class="['knowledge-page knowledge-reader', { 'pdf-reader': hasPdf, 'knowledge-reader-with-toc': showToc }]" @transitionend.self="onReaderEntered">
     <header class="knowledge-heading"><div><router-link :to="backRoute" class="knowledge-back"><i class="el-icon-arrow-left" /> {{ backLabel }}</router-link><h1>{{ document ? document.title : '资料原文' }}</h1><p v-if="document" class="knowledge-muted">{{ document.reviewedLecture ? '原资料上传者' : '上传者' }} · {{ (document.reviewedLecture ? document.sourceUploaderName : document.uploaderName) || '历史管理员（账号已移除）' }} · 版本 {{ document.version }}</p><p v-if="document && document.reviewedLecture" class="knowledge-muted">AI 辅助编写，管理员已审核</p></div></header>
     <el-alert v-if="contestBlocked" title="你正在参赛，比赛结束后恢复知识库阅读。" type="info" :closable="false" show-icon />
     <el-alert v-else-if="accessError" :title="accessError" type="error" :closable="false"><el-button type="text" @click="loadKnowledgeAccess">重新核对</el-button></el-alert>
     <div v-else-if="!accessReady || loading" class="knowledge-empty" role="status"><i class="el-icon-loading" />正在读取当前原文</div>
     <div v-if="error && knowledgeAllowed" class="knowledge-surface knowledge-empty" role="alert"><i class="el-icon-document-delete" /><h3>这份资料暂不可用</h3><p>{{ error }}</p><el-button @click="loadDocument">重试</el-button><router-link :to="backRoute"><el-button type="primary">{{ backLabel }}</el-button></router-link></div>
-    <article v-if="document && knowledgeAllowed" class="knowledge-surface">
-      <div v-if="hasPdf" class="knowledge-pdf-source"><div><strong><i class="el-icon-document" /> {{ document.source.name }}</strong><p class="knowledge-muted">共 {{ document.source.pages }} 页</p></div><el-button icon="el-icon-download" :loading="downloading" :disabled="downloading" @click="downloadOriginal">下载 PDF 原件</el-button></div>
-      <p v-if="downloadError" class="knowledge-error" role="alert">{{ downloadError }}</p>
-      <KnowledgeVideo v-if="document.format === 'video'" :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{id:document.id,version:document.version}" :content="document.content" :source="document.source || {}" :allowed="knowledgeAllowed" :start-seconds="videoStart" />
-      <template v-else-if="hasPdf">
-        <KnowledgePdfPreview :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{ id: document.id, version: document.version }"
-          :identity="knowledgeIdentity" :allowed="knowledgeAllowed" :pages="document.source.pages" :page="pdfPage" open-by-default @page-change="selectPdfPage" />
-        <details class="pdf-text" @toggle="togglePdfText">
-          <summary>查看提取文字</summary>
-          <p class="knowledge-muted">{{ pdfExtractionLabel }}</p>
-          <KnowledgeText v-if="pdfTextOpen" ref="body" :content="document.content" format="pdf" />
-        </details>
-      </template>
-      <template v-else>
-        <div v-if="safeSourceVideoUrl" class="knowledge-pdf-source knowledge-video-origin-card"><div><strong><i class="el-icon-video-play" /> 配套原视频</strong><p class="knowledge-muted">{{ safeSourceVideoUrl }}</p></div><a :href="safeSourceVideoUrl" target="_blank" rel="noopener noreferrer" class="el-button el-button--primary el-button--small">打开原视频</a></div>
-        <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" :video-jump-base-url="safeSourceVideoUrl" />
-      </template>
-    </article>
+    <div v-if="document && knowledgeAllowed" :class="['knowledge-reader-body', { 'has-toc': showToc }]">
+      <article class="knowledge-surface">
+        <div v-if="hasPdf" class="knowledge-pdf-source"><div><strong><i class="el-icon-document" /> {{ document.source.name }}</strong><p class="knowledge-muted">共 {{ document.source.pages }} 页</p></div><el-button icon="el-icon-download" :loading="downloading" :disabled="downloading" @click="downloadOriginal">下载 PDF 原件</el-button></div>
+        <p v-if="downloadError" class="knowledge-error" role="alert">{{ downloadError }}</p>
+        <KnowledgeVideo v-if="document.format === 'video'" :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{id:document.id,version:document.version}" :content="document.content" :source="document.source || {}" :allowed="knowledgeAllowed" :start-seconds="videoStart" />
+        <template v-else-if="hasPdf">
+          <KnowledgePdfPreview :key="knowledgeIdentity+':'+document.id+':'+document.version" :resource="{ id: document.id, version: document.version }"
+            :identity="knowledgeIdentity" :allowed="knowledgeAllowed" :pages="document.source.pages" :page="pdfPage" open-by-default @page-change="selectPdfPage" />
+          <details class="pdf-text" @toggle="togglePdfText">
+            <summary>查看提取文字</summary>
+            <p class="knowledge-muted">{{ pdfExtractionLabel }}</p>
+            <KnowledgeText v-if="pdfTextOpen" ref="body" :content="document.content" format="pdf" />
+          </details>
+        </template>
+        <template v-else>
+          <div v-if="safeSourceVideoUrl" class="knowledge-pdf-source knowledge-video-origin-card"><div><strong><i class="el-icon-video-play" /> 配套原视频</strong><p class="knowledge-muted">{{ safeSourceVideoUrl }}</p></div><a :href="safeSourceVideoUrl" target="_blank" rel="noopener noreferrer" class="el-button el-button--primary el-button--small">打开原视频</a></div>
+          <KnowledgeText ref="body" :content="document.content" :format="document.format" :source-range="citationRange" :allow-links="!document.reviewedLecture" :video-jump-base-url="safeSourceVideoUrl" @toc="onTocUpdate" />
+        </template>
+      </article>
+      <aside v-if="showToc" class="knowledge-surface knowledge-toc" aria-label="讲义目录">
+        <h4>目录</h4>
+        <nav>
+          <button v-for="item in toc" :key="item.id" type="button"
+            :class="['knowledge-toc-item', 'toc-level-' + item.level, { 'is-active': activeTocId === item.id }]"
+            @click="scrollToHeading(item.id)">{{ item.text }}</button>
+        </nav>
+      </aside>
+    </div>
   </section>
 </template>
 <script>
@@ -45,6 +55,7 @@ export default {
   name: 'KnowledgeDocument', mixins: [knowledgeAccess], components: { KnowledgeText, KnowledgeVideo, KnowledgePdfPreview },
   computed: {
     hasPdf() { return !!(this.document && this.document.format === 'pdf' && this.document.source); },
+    showToc() { return !!(this.document && this.document.format === 'markdown' && this.toc.length >= 2); },
     safeSourceVideoUrl() { return safeVideoBaseUrl(this.document && this.document.sourceVideoUrl); },
     pdfExtractionLabel() {
       const labels = { OCR: '本地 OCR 识别文字，请以原件核对公式和代码。', OCR_REVIEWED: '本地 OCR · 管理员校订文字', NATIVE_REVIEWED: '原有文字 · 管理员校订' };
@@ -72,10 +83,34 @@ export default {
       return { start, end };
     },
   },
-  data: () => ({ pdfPage: 1, pdfTextOpen: false, document: null, error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '' }),
+  data: () => ({ pdfPage: 1, pdfTextOpen: false, document: null, toc: [], activeTocId: '', error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '' }),
   watch: { '$route.fullPath'() { this.clearKnowledgeData(); if (this.knowledgeAllowed) this.loadDocument(); } },
+  mounted() { window.addEventListener('scroll', this.syncActiveToc, { passive: true }); },
+  beforeDestroy() { window.removeEventListener('scroll', this.syncActiveToc); },
   methods: {
-    clearKnowledgeData() { this.pdfPage = 1; this.pdfTextOpen = false; this.documentRequest++; this.document = null; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
+    clearKnowledgeData() { this.pdfPage = 1; this.pdfTextOpen = false; this.documentRequest++; this.document = null; this.toc = []; this.activeTocId = ''; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
+    onTocUpdate(items) {
+      this.toc = Array.isArray(items) ? items : [];
+      this.activeTocId = this.toc.length ? this.toc[0].id : '';
+      this.$nextTick(() => this.syncActiveToc());
+    },
+    scrollToHeading(id) {
+      if (!this.$refs.body || !this.$refs.body.$el) return;
+      const target = this.$refs.body.$el.querySelector('#' + id);
+      if (target) {
+        this.activeTocId = id;
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    syncActiveToc() {
+      if (!this.showToc || !this.$refs.body || !this.$refs.body.$el) return;
+      let current = this.toc[0].id;
+      for (const item of this.toc) {
+        const el = this.$refs.body.$el.querySelector('#' + item.id);
+        if (el && el.getBoundingClientRect().top <= 140) current = item.id;
+      }
+      this.activeTocId = current;
+    },
     onKnowledgeReady() { this.loadDocument(); },
     onReaderEntered() {
       const epoch = this.knowledgeEpoch, request = this.documentRequest;
@@ -160,11 +195,22 @@ export default {
 </script>
 <style scoped>
 .knowledge-reader { max-width: 980px; }
+.knowledge-reader.knowledge-reader-with-toc { max-width: 1260px; }
 .knowledge-reader.pdf-reader { max-width: 1160px; }
+.knowledge-reader-body.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: start; }
+.knowledge-toc { position: sticky; top: 96px; padding: 18px 16px; max-height: calc(100vh - 120px); overflow: auto; }
+.knowledge-toc h4 { margin: 0 0 12px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.knowledge-toc nav { display: flex; flex-direction: column; gap: 4px; }
+.knowledge-toc-item { border: 0; background: transparent; text-align: left; color: var(--muted); font: inherit; font-size: 13px; line-height: 1.5; padding: 5px 10px; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; cursor: pointer; overflow-wrap: anywhere; }
+.knowledge-toc-item.toc-level-2 { padding-left: 18px; }
+.knowledge-toc-item.toc-level-3 { padding-left: 28px; font-size: 12px; }
+.knowledge-toc-item:hover { color: var(--text); background: var(--soft); }
+.knowledge-toc-item.is-active { color: var(--accent); border-left-color: var(--accent); background: var(--soft); font-weight: 500; }
 .pdf-text summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 .knowledge-back { display: inline-block; font-size: 14px; margin-bottom: 20px; }
 .knowledge-reader article { padding: 32px 42px; }
 .knowledge-pdf-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .knowledge-reader .knowledge-empty .el-button { margin: 12px 5px 0; }
+@media (max-width: 1080px) { .knowledge-reader-body.has-toc { grid-template-columns: minmax(0, 1fr); } .knowledge-toc { position: static; max-height: none; order: -1; } }
 @media (max-width: 760px) { .knowledge-reader article { padding: 20px; } }
 </style>

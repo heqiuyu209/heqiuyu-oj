@@ -150,6 +150,89 @@ public class KnowledgeLearningManager {
         return adminGet();
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public synchronized Map<String, Object> attachMaterial(String lessonId, String documentId, String heading) {
+        AccountProfile profile = ShiroUtils.getProfile();
+        if (profile == null) {
+            throw new ObjectiveException(401, "请先登录");
+        }
+        String normalizedLesson = lessonId == null ? "" : lessonId.trim();
+        String normalizedDoc = documentId == null ? "" : documentId.trim();
+        if (!validId(normalizedLesson)) {
+            throw new ObjectiveException(400, "请选择有效的学习路线小节");
+        }
+        if (!normalizedDoc.matches("[0-9a-f]{32}")) {
+            throw new ObjectiveException(400, "资料标识无效");
+        }
+        Integer activeCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM knowledge_document WHERE id=? AND state='ACTIVE'", Integer.class, normalizedDoc);
+        if (activeCount == null || activeCount != 1) {
+            throw new ObjectiveException(404, "资料不存在或已撤回");
+        }
+        String trimmedHeading = heading == null || heading.trim().isEmpty() ? null : heading.trim();
+        if (trimmedHeading != null && trimmedHeading.length() > 200) {
+            trimmedHeading = trimmedHeading.substring(0, 200);
+        }
+        List<Stage> source = loadFromDatabase();
+        if (source == null) {
+            source = this.current.stages;
+        }
+        List<Stage> stages;
+        try {
+            stages = json.readValue(json.writeValueAsString(source), new TypeReference<List<Stage>>() {});
+        } catch (Exception e) {
+            throw new ObjectiveException(500, "读取学习路线失败");
+        }
+        Stage matchedStage = null;
+        Lesson matchedLesson = null;
+        for (Stage stage : stages) {
+            if (stage == null || stage.getLessons() == null) continue;
+            for (Lesson lesson : stage.getLessons()) {
+                if (lesson != null && normalizedLesson.equals(lesson.getId())) {
+                    matchedStage = stage;
+                    matchedLesson = lesson;
+                    break;
+                }
+            }
+            if (matchedLesson != null) break;
+        }
+        if (matchedLesson == null) {
+            throw new ObjectiveException(404, "目标学习路线小节不存在");
+        }
+        if (matchedLesson.getMaterials() == null) {
+            matchedLesson.setMaterials(new ArrayList<>());
+        }
+        boolean alreadyAttached = false;
+        boolean changed = false;
+        for (Material material : matchedLesson.getMaterials()) {
+            if (material != null && normalizedDoc.equals(material.getDocumentId())) {
+                alreadyAttached = true;
+                if (trimmedHeading != null && !trimmedHeading.equals(material.getHeading())) {
+                    material.setHeading(trimmedHeading);
+                    changed = true;
+                }
+                break;
+            }
+        }
+        if (!alreadyAttached) {
+            Material added = new Material();
+            added.setDocumentId(normalizedDoc);
+            added.setHeading(trimmedHeading);
+            matchedLesson.getMaterials().add(added);
+            changed = true;
+        }
+        Map<String, Object> saved = changed ? adminSave(stages) : adminGet();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("attached", true);
+        result.put("alreadyAttached", alreadyAttached);
+        result.put("stageId", matchedStage.getId());
+        result.put("stageTitle", matchedStage.getTitle());
+        result.put("lessonId", matchedLesson.getId());
+        result.put("lessonTitle", matchedLesson.getTitle());
+        result.put("stages", saved.get("stages"));
+        return result;
+    }
+
     private CurriculumSnapshot getCurrentSnapshot() {
         return this.current;
     }

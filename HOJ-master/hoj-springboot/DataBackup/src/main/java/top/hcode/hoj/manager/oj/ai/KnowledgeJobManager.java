@@ -105,7 +105,7 @@ public class KnowledgeJobManager {
         Map<String,Object> job=claim();if(job==null)return false;
         try{
             Map<String,Object> version=jdbc.queryForMap("SELECT title,format,content_hash,content,state FROM knowledge_version WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
-            KnowledgeDTO.Ingest dto=new KnowledgeDTO.Ingest();dto.setDocumentId((String)job.get("document_id"));dto.setVersion(((Number)job.get("version")).intValue());dto.setContentHash((String)version.get("content_hash"));
+            KnowledgeIndexDTO.Ingest dto=new KnowledgeIndexDTO.Ingest();dto.setDocumentId((String)job.get("document_id"));dto.setVersion(((Number)job.get("version")).intValue());dto.setContentHash((String)version.get("content_hash"));
             if("DELETE".equals(job.get("operation"))){index.delete(dto);if(!stopping)succeeded(job,0);}
             else if("EXTRACT".equals(job.get("operation"))){
                 if("DELETED".equals(version.get("state")))return true;

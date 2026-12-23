@@ -81,19 +81,19 @@ public class RagServiceClient {
         } catch (Exception e) { throw new IllegalStateException(e); }
     }
 
-    private void ref(KnowledgeDTO.VersionRef ref) {
+    private void ref(KnowledgeIndexDTO.VersionRef ref) {
         if (ref == null || ref.getDocumentId() == null || !ref.getDocumentId().matches("[a-f0-9]{32}")
                 || ref.getVersion() == null || ref.getVersion() < 1 || ref.getContentHash() == null || !ref.getContentHash().matches("[a-f0-9]{64}"))
             throw new ObjectiveException(400, "知识库资料版本无效");
     }
-    private String identity(KnowledgeDTO.VersionRef ref) { return ref.getDocumentId() + ":" + ref.getVersion() + ":" + ref.getContentHash(); }
-    private Map<String, Object> referenceBody(KnowledgeDTO.VersionRef ref) {
+    private String identity(KnowledgeIndexDTO.VersionRef ref) { return ref.getDocumentId() + ":" + ref.getVersion() + ":" + ref.getContentHash(); }
+    private Map<String, Object> referenceBody(KnowledgeIndexDTO.VersionRef ref) {
         Map<String, Object> result = new LinkedHashMap<>(); result.put("documentId", ref.getDocumentId());
         result.put("version", ref.getVersion()); result.put("contentHash", ref.getContentHash()); return result;
     }
     private int length(String value) { return value.codePointCount(0, value.length()); }
 
-    public int ingest(KnowledgeDTO.Ingest dto) {
+    public int ingest(KnowledgeIndexDTO.Ingest dto) {
         ref(dto);
         if (dto.getContent() == null || dto.getContent().trim().isEmpty() || length(dto.getContent()) > KnowledgeLimits.characters(dto.getFormat()) || dto.getContent().indexOf('\0') >= 0
                 || !hash(dto.getContent()).equals(dto.getContentHash()) || dto.getTitle() == null || dto.getTitle().trim().isEmpty()
@@ -195,7 +195,7 @@ public class RagServiceClient {
         catch (Exception e) { throw invalidResult(); }
     }
 
-    Map<String,Object> ingestProgress(KnowledgeDTO.VersionRef ref) {
+    Map<String,Object> ingestProgress(KnowledgeIndexDTO.VersionRef ref) {
         ref(ref);
         JsonNode result = post("ingest-progress", referenceBody(ref), 4200);
         try {
@@ -214,27 +214,27 @@ public class RagServiceClient {
         }
     }
 
-    public void delete(KnowledgeDTO.VersionRef ref) {
+    public void delete(KnowledgeIndexDTO.VersionRef ref) {
         ref(ref); JsonNode result = post("delete", referenceBody(ref), 25000);
         if (!result.path("documentId").isTextual() || !ref.getDocumentId().equals(result.path("documentId").asText()) || !result.path("version").isIntegralNumber() || !result.path("version").canConvertToInt()
                 || ref.getVersion() != result.path("version").asInt() || !"DELETED".equals(result.path("state").asText())) throw invalidResult();
     }
 
-    public List<KnowledgeDTO.Hit> retrieve(String query, List<KnowledgeDTO.VersionRef> allowedVersions, int topK) {
+    public List<KnowledgeIndexDTO.Hit> retrieve(String query, List<KnowledgeIndexDTO.VersionRef> allowedVersions, int topK) {
         if (query == null || query.trim().isEmpty() || length(query) > 2000 || query.indexOf('\0') >= 0 || topK < 1 || topK > 10
                 || allowedVersions == null || allowedVersions.size() > 500) throw new ObjectiveException(400, "知识库检索范围无效");
         Set<String> identities = new HashSet<>(), versions = new HashSet<>();
-        for (KnowledgeDTO.VersionRef ref : allowedVersions) {
+        for (KnowledgeIndexDTO.VersionRef ref : allowedVersions) {
             ref(ref);
             if (!versions.add(ref.getDocumentId() + ":" + ref.getVersion())) throw new ObjectiveException(400, "知识库资料版本重复");
             identities.add(identity(ref));
         }
         if (allowedVersions.isEmpty()) return Collections.emptyList();
-        List<Map<String, Object>> references = new ArrayList<>(); for (KnowledgeDTO.VersionRef ref : allowedVersions) references.add(referenceBody(ref));
+        List<Map<String, Object>> references = new ArrayList<>(); for (KnowledgeIndexDTO.VersionRef ref : allowedVersions) references.add(referenceBody(ref));
         Map<String, Object> dto = new LinkedHashMap<>(); dto.put("query", query); dto.put("allowedVersions", references); dto.put("topK", topK);
         JsonNode result = post("retrieve", dto, 25000), items = result.path("items");
         if (!items.isArray() || items.size() > topK) throw invalidResult();
-        List<KnowledgeDTO.Hit> hits = new ArrayList<>(); Set<String> chunkIds = new HashSet<>();
+        List<KnowledgeIndexDTO.Hit> hits = new ArrayList<>(); Set<String> chunkIds = new HashSet<>();
         try {
             for (JsonNode item : items) {
                 for (String field : Arrays.asList("documentId", "contentHash", "chunkId", "chunkHash", "title", "excerpt", "headingPath"))
@@ -242,7 +242,7 @@ public class RagServiceClient {
                 if (!item.path("version").isIntegralNumber() || !item.path("version").canConvertToInt()
                         || !item.path("chunkIndex").isIntegralNumber() || !item.path("chunkIndex").canConvertToInt()
                         || !item.path("score").isNumber()) throw invalidResult();
-                KnowledgeDTO.Hit hit = json.treeToValue(item, KnowledgeDTO.Hit.class);
+                KnowledgeIndexDTO.Hit hit = json.treeToValue(item, KnowledgeIndexDTO.Hit.class);
                 if (!identities.contains(identity(hit)) || hit.getChunkId() == null || !hit.getChunkId().matches("[a-f0-9]{64}")
                         || !chunkIds.add(hit.getChunkId()) || hit.getChunkIndex() < 0 || hit.getChunkIndex() >= KnowledgeLimits.PDF_CHUNKS
                         || hit.getExcerpt() == null || hit.getExcerpt().trim().isEmpty() || length(hit.getExcerpt()) > 1000
@@ -256,7 +256,7 @@ public class RagServiceClient {
         return hits;
     }
 
-    private boolean sameVersion(JsonNode item, KnowledgeDTO.VersionRef ref) {
+    private boolean sameVersion(JsonNode item, KnowledgeIndexDTO.VersionRef ref) {
         return item.path("documentId").isTextual() && ref.getDocumentId().equals(item.path("documentId").asText())
                 && item.path("version").isIntegralNumber() && item.path("version").canConvertToInt() && ref.getVersion() == item.path("version").asInt()
                 && item.path("contentHash").isTextual() && ref.getContentHash().equals(item.path("contentHash").asText());

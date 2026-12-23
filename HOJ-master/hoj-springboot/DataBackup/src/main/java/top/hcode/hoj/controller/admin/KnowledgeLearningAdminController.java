@@ -46,7 +46,27 @@ public class KnowledgeLearningAdminController {
         }
     }
 
+    @PostMapping("/attach-material")
+    @RequiresAuthentication
+    @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)
+    public CommonResult<Map<String, Object>> attachMaterial(@RequestBody AttachRequest req) {
+        try {
+            if (req == null) {
+                throw new ObjectiveException(400, "请选择学习小节和资料");
+            }
+            return CommonResult.successResponse(manager.attachMaterial(req.lessonId, req.documentId, req.heading));
+        } catch (ObjectiveException e) {
+            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
+        }
+    }
+
     public static class SaveRequest {
         public List<KnowledgeLearningManager.Stage> stages;
+    }
+
+    public static class AttachRequest {
+        public String lessonId;
+        public String documentId;
+        public String heading;
     }
 }

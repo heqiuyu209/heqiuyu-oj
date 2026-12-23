@@ -432,7 +432,7 @@ class KnowledgeVideoImportsTest {
     @Test void videoCitationBoundsComeFromDecodedAuthoritativeSpeechRatherThanCallerOrJsonSubstring() {
         String id = savedVideo(); publish(id, 1); Map<String,Object> version = knowledge.adminVersion(id, 1);
         VideoTranscript.Speech first = VideoTranscript.parse((String) version.get("content")).segments.get(0);
-        KnowledgeDTO.Hit hit = new KnowledgeDTO.Hit(); hit.setDocumentId(id); hit.setVersion(1); hit.setTitle((String) version.get("title"));
+        KnowledgeIndexDTO.Hit hit = new KnowledgeIndexDTO.Hit(); hit.setDocumentId(id); hit.setVersion(1); hit.setTitle((String) version.get("title"));
         hit.setContentHash((String) version.get("contentHash")); hit.setChunkId(MODEL_HASH); hit.setChunkHash(RagServiceClient.hash(first.text));
         hit.setChunkIndex(0); hit.setExcerpt(first.text); hit.setHeadingPath(VideoTranscript.clock(first.startMs) + "–" + VideoTranscript.clock(first.endMs));
         hit.setScore(.8); hit.setStartMs(12345L); hit.setEndMs(12346L);

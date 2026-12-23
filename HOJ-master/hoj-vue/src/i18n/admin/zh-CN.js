@@ -2,15 +2,12 @@ export const m = {
   Tips: '提示',
   Warning: '警告',
   Successfully: '成功',
-  // /views/admin/Login.vue
   Welcome_to_Login_Admin: '欢迎登录后台管理系统',
   Login: '登录',
   Please_enter_username: '用户名',
   Please_enter_password: '密码',
   Admin_Login_Success: '尊敬的管理员，欢迎回来~',
   Please_check_your_username_or_password: '请检查你的用户名或密码',
-
-  // /views/admin/Home.vue
   Dashboard: '仪表盘',
   Data_Screen: '数据大屏',
   General: '常用设置',
@@ -36,8 +33,6 @@ export const m = {
   Home_Page: '主页',
   Logout: '退出登录',
   Log_Out_Successfully: '退出登录成功',
-
-  // /views/admin/Dashboard.vue
   Last_Login: '最近登录',
   Super_Admin: '超级管理员',
   Admin: '普通管理员',
@@ -61,8 +56,6 @@ export const m = {
   Healthy: '健康',
   Unhealthy: '不健康',
   Judge_Server: '判题系统',
-
-  // /views/admin/general/User.vue
   General_User: '用户管理',
   Created_Time: '创建时间',
   Delete: '删除',
@@ -107,8 +100,6 @@ export const m = {
   Generate_User_Success: '所有用户已经被成功创建, 用户的列表数据文件将下载到你的电脑里',
   Generate_Skipped_Reason: '行用户数据被过滤，原因是可能为空行或某个列值(用户名或密码)为空',
   Upload_Users_Successfully: '上传用户成功',
-
-  // /views/admin/general/User.vue
   General_Auth: '权限管理',
   Auth: '权限',
   Create_Auth: '创建权限',
@@ -121,8 +112,6 @@ export const m = {
   Create_Role_Auth: '创建角色权限',
   Delete_Auth: '删除权限',
   Delete_Auth_Tips: '你确定要删除该权限吗？',
-
-  // /views/admin/general/Announcement.vue
   General_Announcement: '公告管理',
   Create: '创建',
   Modified_Time: '修改时间',
@@ -133,8 +122,6 @@ export const m = {
   Announcement_Content: '公告内容',
   Announcement_visible: '是否可见',
   Delete_Announcement_Tips: '你确定要删除该公告吗？',
-
-  // /views/admin/general/SysNotice.vue
   SysNotice: '通知管理',
   Notice_Admin: '通知管理',
   Push_System_Notification_Every_Hour: '提示：每小时推送一次系统通知',
@@ -149,8 +136,6 @@ export const m = {
   Designated_User: '指定用户',
   All_Admin: '管理员',
   Delete_Notice_Tips: '你确定要删除该通知吗？',
-
-  // /views/admin/general/SystemConfig.vue
   Website_Config: '网站设置',
   Base_Url: '基础URL',
   Web_Name: '网站名称',
@@ -177,8 +162,6 @@ export const m = {
   Send_Test_Message: '发送测试短信',
   DataSource_Config: '数据源设置',
   Please_input_your_email: '请输入你的邮箱',
-
-  // /views/admin/general/SysSwitch.vue
   Judge_Config:'评测配置',
   Open_Public_Judge:'是否开启公开题目评测',
   Open_Group_Judge:'是否开启团队题目评测',
@@ -199,8 +182,6 @@ export const m = {
   Account_Config:'账号配置',
   Account:'账号',
   Add_Account:'增加账号',
-
-  // /views/admin/problem/ProblemList.vue
   Contest_Problem_List: '比赛题目列表',
   Display_ID: '展示ID',
   Display_Title: '展示标题',
@@ -229,8 +210,6 @@ export const m = {
   The_Problem_Display_ID_in_the_Contest_is_required: '题目在比赛中的展示ID不能为空',
   Balloon_Color: '气球颜色',
   Update_Balloon_Color_Successfully: '更新该题气球颜色成功！',
-
-  // /views/admin/problem/Problem.vue
   Problem_Display_ID: '题目展示ID',
   Contest_Display_Title: '比赛中的展示标题',
   Contest_Display_ID: '比赛中的展示ID',
@@ -307,8 +286,6 @@ export const m = {
   Judge_Case_Subtask_Lowest_Mode:'子任务（最低得分）',
   Judge_Case_Subtask_Average_Mode:'子任务（平均得分）',
   Judge_Case_Ergodic_Without_Error_Mode: '遇错止评（顺序评测）',
-
-  // /views/admin/problem/tag
   Admin_Tag: '标签管理',
   Add_Tag: '添加标签',
   Update_Tag: '修改标签',
@@ -327,14 +304,10 @@ export const m = {
   Tag_Classification_Attribution: '标签分类归属',
   Delete_Tag_Classification_Tips: '你是否确定删除该分类？提示：此操作会把该分类下的标签归属到未分类！',
   Unclassified:'未分类',
-
-  // /views/amdin/problem/GroupProblemList.vue
   Search:'搜索',
   Enter_Group_ID:'请输入团队ID',
   Agreed:'已同意',
   Examine:'审批',
-
-  // /views/admin/problem/ImportAndExport.vue
   Export_Problem: '导出题目',
   Export: '导出',
   Import_Problem: '导入题目',
@@ -344,14 +317,10 @@ export const m = {
   Export_Problem_NULL_Tips: '选择导出的题目不能为空',
   Upload_Problem_Succeeded: '上传题目成功',
   Upload_Problem_Failed: '上传题目失败',
-
-  // /views/admin/training/TrainingList.vue
   Update_Time: '更新时间',
   Order_Number: '序号',
   View_Training_Problem_List: '查看训练题目列表',
   Delete_Training_Tips: '此操作将删除该训练提交记录、榜单等数据, 是否继续?',
-
-  // /views/admin/training/Training.vue
   Training_rank: '训练排序编号(升序)',
   Training_Title: '训练标题',
   Training_Description: '训练描述',
@@ -363,22 +332,16 @@ export const m = {
   Edit_Training: '编辑训练',
   Redirect_To_Category: '当前训练的分类列表为空，请先前往创建分类！',
   Redirect: '重定向',
-
-  // /views/admin/training/TrainingProblemList.vue
   Training_Problem_List: '训练题目列表',
   Add_Training_Problem: '添加训练题目',
   Remove_Training_Problem_Tips: '你是否确定要将该题目移出训练？',
   Training_Problem_Rank: '题目显示顺序(升序)',
-
-  // /views/admin/training/Category.vue
   Add_Category: '添加分类',
   Update_Category: '修改分类',
 
   Category_Name: '分类名称',
   Category_Color: '分类颜色',
   Delete_Category_Tips: '你是否确定删除该分类？',
-
-  // /views/admin/contest/ContestList.vue
   Start_Time: '开始时间',
   End_Time: '结束时间',
   Creator: '创建者',
@@ -391,8 +354,6 @@ export const m = {
   SplitType_User: '以用户名分割文件夹',
   SplitType_Problem: '以题目ID分割文件夹',
   Delete_Contest_Tips: '此操作将删除该比赛以及比赛的提交、讨论、公告、记录等数据, 是否继续?',
-
-  // /views/admin/contest/Contest.vue
   Contest_Title: '比赛标题',
   Contest_Description: '比赛描述',
   Contest_Start_Time: '开始时间',
@@ -442,8 +403,6 @@ export const m = {
   Contest_Award_Proportion:'占比',
   Allow_Submission_After_The_Contest_Ends: '赛后开放补题',
   Contest_Upsolve_Days: '补题天数',
-
-  // /views/admin/discussion/Discussion.vue
   Discussion_ID: '讨论ID',
   Top: '置顶',
   Discussion_Report: '讨论举报',
@@ -454,8 +413,6 @@ export const m = {
   Content: '内容',
   Report_Content: '举报内容',
   The_number_of_discussions_selected_cannot_be_empty: '勾选的讨论不能为空',
-
-  // components/admin/AddExtraFile.vue
   Delete_Extra_File_Tips: '你是否确定要删除该额外文件?',
   File_Name: '文件名字',
   File_Content: '文件内容',
@@ -688,6 +645,7 @@ export const m = {
   KV_Lang_Zh: '中文',
   KV_Lang_En: '英语',
   KV_Hint_Url: '支持公网 B 站视频（含分 P）或 MP4 / WebM 直链，最多 1 GiB、2 小时；抓回后本地转写。',
+  KV_Master_Hint: '建议原视频保留为「仅管理员」母版；生成 OI-Wiki 讲义审核后再设为「全站可见」进入学生 RAG 检索。',
   KV_Hint_File: 'MP4 / WebM，最多 1 GiB、2 小时。语音在本地识别；画面文字不参与检索。',
   KV_Btn_Fetching: '正在抓取视频原件',
   KV_Btn_Fetch_Start: '抓取并开始转写',
@@ -859,5 +817,15 @@ export const m = {
   DS_No_Recent: '暂无最新提交',
   DS_Series_Submit: '提交',
   DS_Series_Ac_Count: 'AC 数',
-  DS_Series_Unaccepted: '未通过'
+  DS_Series_Unaccepted: '未通过',
+  KA_Gen_Codes_Btn: '补齐三语言代码（C++/Python/Java）',
+  KA_Gen_Codes_Confirm: '将把讲义摘要发送至你的模型（{model}）以生成 C++ / Python / Java 标准竞赛模板并合并到第 3 节。继续？',
+  KA_Gen_Codes_Done: '已补齐 C++ / Python / Java 模板，请审阅后保存新版本。',
+  KA_Attach_Title: '挂载到学习路线',
+  KA_Attach_Current: '已挂载小节：',
+  KA_Attach_PH: '选择目标阶段与小节',
+  KA_Attach_Publish_Check: '同步设为全站可见并发布（进入 RAG）',
+  KA_Attach_Btn: '一键挂载',
+  KA_Attach_Done: '已挂载到「{target}」',
+  KA_Attach_Exists: '已在「{target}」中，已同步更新标题',
 }

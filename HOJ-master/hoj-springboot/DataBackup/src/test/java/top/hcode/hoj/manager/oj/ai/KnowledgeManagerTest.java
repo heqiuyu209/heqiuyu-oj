@@ -41,7 +41,7 @@ class KnowledgeManagerTest {
     void publish(String id){jobs.processOne();manager.publish(id,change(id,1));}
     void fail(Runnable action,int status){assertEquals(status,assertThrows(ObjectiveException.class,action::run).getStatus());}
     KnowledgeDTO.Search search(){KnowledgeDTO.Search dto=new KnowledgeDTO.Search();dto.setQuery("怎么求区间和");return dto;}
-    KnowledgeDTO.Hit hit(String id,int version){Map<String,Object> row=jdbc.queryForMap("SELECT * FROM knowledge_version WHERE document_id=? AND version=?",id,version);KnowledgeDTO.Hit hit=new KnowledgeDTO.Hit();hit.setDocumentId(id);hit.setVersion(version);hit.setContentHash((String)row.get("content_hash"));hit.setTitle((String)row.get("title"));hit.setExcerpt((String)row.get("content"));hit.setChunkId(String.join("",Collections.nCopies(64,"a")));hit.setChunkHash(RagServiceClient.hash(hit.getExcerpt()));hit.setChunkIndex(0);hit.setHeadingPath("前缀和");hit.setScore(.8);return hit;}
+    KnowledgeIndexDTO.Hit hit(String id,int version){Map<String,Object> row=jdbc.queryForMap("SELECT * FROM knowledge_version WHERE document_id=? AND version=?",id,version);KnowledgeIndexDTO.Hit hit=new KnowledgeIndexDTO.Hit();hit.setDocumentId(id);hit.setVersion(version);hit.setContentHash((String)row.get("content_hash"));hit.setTitle((String)row.get("title"));hit.setExcerpt((String)row.get("content"));hit.setChunkId(String.join("",Collections.nCopies(64,"a")));hit.setChunkHash(RagServiceClient.hash(hit.getExcerpt()));hit.setChunkIndex(0);hit.setHeadingPath("前缀和");hit.setScore(.8);return hit;}
 
     @Test void onlyAdministratorsMaintainDocumentsIncludingTeamAndProblemManagers(){
         String id=create();administrator=false;fail(()->manager.create(upload("x")),403);fail(()->manager.upload(id,upload("x")),403);
@@ -108,7 +108,7 @@ class KnowledgeManagerTest {
         String publicId=create();publish(publicId);KnowledgeDTO.Upload hidden=upload("hidden");hidden.setVisibility("ADMIN");String adminId=(String)manager.create(hidden).get("id");publish(adminId);create();
         when(index.retrieve(anyString(),anyList(),anyInt())).thenReturn(Collections.singletonList(hit(publicId,1)));administrator=false;
         Map<String,Object> result=manager.search(search());assertEquals(false,result.get("modelUsed"));assertNull(result.get("content"));
-        @SuppressWarnings("unchecked") ArgumentCaptor<List<KnowledgeDTO.VersionRef>> refs=ArgumentCaptor.forClass(List.class);verify(index).retrieve(anyString(),refs.capture(),eq(5));
+        @SuppressWarnings("unchecked") ArgumentCaptor<List<KnowledgeIndexDTO.VersionRef>> refs=ArgumentCaptor.forClass(List.class);verify(index).retrieve(anyString(),refs.capture(),eq(5));
         assertEquals(1,refs.getValue().size());assertEquals(publicId,refs.getValue().get(0).getDocumentId());
         Map<?,?> item=(Map<?,?>)((List<?>)result.get("items")).get(0);assertEquals("K1",item.get("citationId"));assertTrue(((String)item.get("url")).startsWith("/knowledge/"+publicId));assertFalse(item.containsKey("contentHash"));
     }
@@ -135,7 +135,7 @@ class KnowledgeManagerTest {
             draft.setFormat(format);
             String id = (String) manager.create(draft).get("id");
             publish(id);
-            KnowledgeDTO.Hit citation = hit(id, 1);
+            KnowledgeIndexDTO.Hit citation = hit(id, 1);
             citation.setExcerpt(excerpt);
             citation.setChunkHash(RagServiceClient.hash(excerpt));
             when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Collections.singletonList(citation));
@@ -152,7 +152,7 @@ class KnowledgeManagerTest {
         String excerpt = "重复的提醒";
         String id = (String) manager.create(upload("# 第一节\n\n" + excerpt + "\n\n# 第二节\n\n" + excerpt)).get("id");
         publish(id);
-        KnowledgeDTO.Hit citation = hit(id, 1);
+        KnowledgeIndexDTO.Hit citation = hit(id, 1);
         citation.setExcerpt(excerpt);
         citation.setChunkHash(RagServiceClient.hash(excerpt));
         citation.setHeadingPath("第二节");
@@ -171,7 +171,7 @@ class KnowledgeManagerTest {
         dto.setDocumentIds(Collections.singletonList(id));assertEquals(0,((List<?>)manager.search(dto).get("items")).size());verify(index,never()).retrieve(anyString(),anyList(),anyInt());
     }
     @Test void visibilityChangeDuringRetrievalSuppressesExcerpts(){
-        String id=create();publish(id);KnowledgeDTO.Hit hit=hit(id,1);administrator=false;
+        String id=create();publish(id);KnowledgeIndexDTO.Hit hit=hit(id,1);administrator=false;
         when(index.retrieve(anyString(),anyList(),anyInt())).thenAnswer(call->{jdbc.update("UPDATE knowledge_document SET visibility='ADMIN',revision=revision+1 WHERE id=?",id);return Collections.singletonList(hit);});
         fail(()->manager.search(search()),409);fail(()->manager.read(id,1),404);
     }
@@ -180,8 +180,8 @@ class KnowledgeManagerTest {
         String later = create();
         publish(earlier);
         publish(later);
-        KnowledgeDTO.Hit first = hit(earlier, 1);
-        KnowledgeDTO.Hit second = hit(later, 1);
+        KnowledgeIndexDTO.Hit first = hit(earlier, 1);
+        KnowledgeIndexDTO.Hit second = hit(later, 1);
         second.setChunkId(String.join("", Collections.nCopies(64, "b")));
         when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Arrays.asList(first, second));
         administrator = false;
@@ -209,7 +209,7 @@ class KnowledgeManagerTest {
         KnowledgeManager.Context context=manager.retrieve(actor,search());manager.unpublish(id,change(id,1));manager.publish(id,change(id,1));fail(()->manager.verify(context),409);
     }
     @Test void corruptExcerptOrTitleCannotBecomeAServerCitation(){
-        String id=create();publish(id);KnowledgeDTO.Hit hit=hit(id,1);hit.setExcerpt("not present in authoritative original");when(index.retrieve(anyString(),anyList(),anyInt())).thenReturn(Collections.singletonList(hit));fail(()->manager.search(search()),502);
+        String id=create();publish(id);KnowledgeIndexDTO.Hit hit=hit(id,1);hit.setExcerpt("not present in authoritative original");when(index.retrieve(anyString(),anyList(),anyInt())).thenReturn(Collections.singletonList(hit));fail(()->manager.search(search()),502);
         hit.setExcerpt("前缀和");hit.setTitle("wrong title");fail(()->manager.search(search()),502);
     }
     @Test void contestStartingDuringRetrievalSuppressesAllResults(){

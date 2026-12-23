@@ -429,7 +429,7 @@ public class KnowledgeManager {
             if ("EXTRACT".equals(job.get("operation"))) {
                 result.put("stage", "EXTRACTING");
             } else {
-                KnowledgeDTO.VersionRef ref = new KnowledgeDTO.VersionRef();
+                KnowledgeIndexDTO.VersionRef ref = new KnowledgeIndexDTO.VersionRef();
                 ref.setDocumentId(id);
                 ref.setVersion(version);
                 ref.setContentHash((String) job.get("content_hash"));
@@ -489,9 +489,9 @@ public class KnowledgeManager {
 
     public static final class Context {
         public final String uid, query;
-        public final List<KnowledgeDTO.Hit> hits;
+        public final List<KnowledgeIndexDTO.Hit> hits;
         private final Map<String,Map<String,Object>> versions;
-        private Context(String uid, String query, List<KnowledgeDTO.Hit> hits, Map<String,Map<String,Object>> versions) { this.uid=uid; this.query=query; this.hits=hits; this.versions=versions; }
+        private Context(String uid, String query, List<KnowledgeIndexDTO.Hit> hits, Map<String,Map<String,Object>> versions) { this.uid=uid; this.query=query; this.hits=hits; this.versions=versions; }
     }
     public Map<String,Object> directory(int page,String keyword){
         String uid=uid();access.requireChat(uid);
@@ -526,28 +526,28 @@ public class KnowledgeManager {
                 scope+=" AND d.id IN ("+String.join(",",Collections.nCopies(filters.size(),"?"))+")";args.addAll(filters);}
             List<Map<String,Object>> rows=jdbc.queryForList("SELECT d.id,d.revision,v.version,v.content_hash,v.format FROM knowledge_document d JOIN knowledge_version v ON v.document_id=d.id AND v.version=d.published_version WHERE d.state='ACTIVE' AND v.state='INDEXED'"+scope+" ORDER BY d.id LIMIT 501",args.toArray());
             if(rows.size()>500) throw new ObjectiveException(400,"资料数量较多，请先选择要检索的资料");
-            List<KnowledgeDTO.VersionRef> refs=new ArrayList<>();Map<String,Map<String,Object>> versions=new LinkedHashMap<>();
-            for(Map<String,Object> row:rows){KnowledgeDTO.VersionRef ref=new KnowledgeDTO.VersionRef();ref.setDocumentId((String)row.get("id"));ref.setVersion(((Number)row.get("version")).intValue());ref.setContentHash((String)row.get("content_hash"));refs.add(ref);versions.put(ref.getDocumentId(),row);}
+            List<KnowledgeIndexDTO.VersionRef> refs=new ArrayList<>();Map<String,Map<String,Object>> versions=new LinkedHashMap<>();
+            for(Map<String,Object> row:rows){KnowledgeIndexDTO.VersionRef ref=new KnowledgeIndexDTO.VersionRef();ref.setDocumentId((String)row.get("id"));ref.setVersion(((Number)row.get("version")).intValue());ref.setContentHash((String)row.get("content_hash"));refs.add(ref);versions.put(ref.getDocumentId(),row);}
             access.requireChat(uid);
-            List<KnowledgeDTO.Hit> hits = refs.isEmpty() ? Collections.emptyList() : retrieveEvidence(uid, dto, refs);
+            List<KnowledgeIndexDTO.Hit> hits = refs.isEmpty() ? Collections.emptyList() : retrieveEvidence(uid, dto, refs);
             Context result=new Context(uid,dto.getQuery(),hits,versions);verify(result);return result;
         } finally {capacity.release();}
     }
     // Keep the first three full-query hits. Use the remaining budget to cover distinct subquestions.
-    private List<KnowledgeDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeDTO.VersionRef> refs) {
+    private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs) {
         int limit = dto.getTopK();
-        List<KnowledgeDTO.Hit> primary = index.retrieve(dto.getQuery(), refs, limit);
+        List<KnowledgeIndexDTO.Hit> primary = index.retrieve(dto.getQuery(), refs, limit);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 
-        List<KnowledgeDTO.Hit> selected = new ArrayList<>(primary.subList(0, Math.min(3, primary.size())));
+        List<KnowledgeIndexDTO.Hit> selected = new ArrayList<>(primary.subList(0, Math.min(3, primary.size())));
         int lookups = 0;
         for (String id : plan.ids()) {
             if (lookups >= 2 || selected.size() >= limit || capacity.availablePermits() == 0) break;
             access.requireChat(uid);
             lookups++;
             try {
-                for (KnowledgeDTO.Hit hit : index.retrieve(plan.text(id), refs, 3)) {
+                for (KnowledgeIndexDTO.Hit hit : index.retrieve(plan.text(id), refs, 3)) {
                     if (addDistinct(selected, hit)) break;
                 }
             } catch (ObjectiveException e) {
@@ -555,15 +555,15 @@ public class KnowledgeManager {
                 break;
             }
         }
-        for (KnowledgeDTO.Hit hit : primary) {
+        for (KnowledgeIndexDTO.Hit hit : primary) {
             if (selected.size() >= limit) break;
             addDistinct(selected, hit);
         }
         return selected;
     }
 
-    private boolean addDistinct(List<KnowledgeDTO.Hit> selected, KnowledgeDTO.Hit hit) {
-        for (KnowledgeDTO.Hit other : selected) {
+    private boolean addDistinct(List<KnowledgeIndexDTO.Hit> selected, KnowledgeIndexDTO.Hit hit) {
+        for (KnowledgeIndexDTO.Hit other : selected) {
             if (Objects.equals(other.getDocumentId(), hit.getDocumentId())
                     && Objects.equals(other.getChunkId(), hit.getChunkId())) return false;
         }
@@ -576,8 +576,8 @@ public class KnowledgeManager {
             throw new ObjectiveException(403, "当前账号已变化，请重新检索");
         }
         boolean admin = maintainer();
-        Map<String, List<KnowledgeDTO.Hit>> citationsByDocument = new LinkedHashMap<>();
-        for (KnowledgeDTO.Hit hit : context.hits) {
+        Map<String, List<KnowledgeIndexDTO.Hit>> citationsByDocument = new LinkedHashMap<>();
+        for (KnowledgeIndexDTO.Hit hit : context.hits) {
             Map<String, Object> expected = context.versions.get(hit.getDocumentId());
             if (expected == null || number(expected.get("version")) != hit.getVersion()
                     || !Objects.equals(expected.get("content_hash"), hit.getContentHash())) {
@@ -585,7 +585,7 @@ public class KnowledgeManager {
             }
             citationsByDocument.computeIfAbsent(hit.getDocumentId(), id -> new ArrayList<>()).add(hit);
         }
-        for (Map.Entry<String, List<KnowledgeDTO.Hit>> entry : citationsByDocument.entrySet()) {
+        for (Map.Entry<String, List<KnowledgeIndexDTO.Hit>> entry : citationsByDocument.entrySet()) {
             Map<String, Object> expected = context.versions.get(entry.getKey());
             long version = number(expected.get("version"));
             List<Map<String, Object>> rows = jdbc.queryForList(
@@ -631,7 +631,7 @@ public class KnowledgeManager {
         if (current == null || current != documents.size()) throw changed();
     }
 
-    private void verifyExcerpts(Map<String, Object> source, List<KnowledgeDTO.Hit> citations) {
+    private void verifyExcerpts(Map<String, Object> source, List<KnowledgeIndexDTO.Hit> citations) {
         String content = (String) source.get("content");
         String format = (String) source.get("format");
         String[] pages = "pdf".equals(format) ? content.split("\n\f\n", -1) : null;
@@ -643,7 +643,7 @@ public class KnowledgeManager {
                 throw new ObjectiveException(502, "视频引用时间与正文不符，请重新检索");
             }
         }
-        for (KnowledgeDTO.Hit hit : citations) {
+        for (KnowledgeIndexDTO.Hit hit : citations) {
             String excerpt = hit.getExcerpt();
             if (!Objects.equals(source.get("title"), hit.getTitle()) || excerpt == null || excerpt.trim().isEmpty()) {
                 throw new ObjectiveException(502, "知识库引用正文校验失败，请重新检索");
@@ -685,11 +685,11 @@ public class KnowledgeManager {
         }
     }
 
-    private Map<String, com.fasterxml.jackson.databind.JsonNode> loadPdfLayouts(List<KnowledgeDTO.Hit> hits) {
+    private Map<String, com.fasterxml.jackson.databind.JsonNode> loadPdfLayouts(List<KnowledgeIndexDTO.Hit> hits) {
         Set<String> keys = new LinkedHashSet<>();
         List<String> clauses = new ArrayList<>();
         List<Object> args = new ArrayList<>();
-        for (KnowledgeDTO.Hit hit : hits) {
+        for (KnowledgeIndexDTO.Hit hit : hits) {
             if (hit.getPage() == null) continue;
             String key = hit.getDocumentId() + ":" + hit.getVersion();
             if (keys.add(key)) {
@@ -719,9 +719,9 @@ public class KnowledgeManager {
         verify(context);
         Map<String, com.fasterxml.jackson.databind.JsonNode> pdfLayouts = loadPdfLayouts(context.hits);
         List<Map<String,Object>> items=new ArrayList<>();int i=0;
-        for(KnowledgeDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());String headingPath=hit.getHeadingPath();if(hit.getPage()!=null){com.fasterxml.jackson.databind.JsonNode layout=pdfLayouts.get(hit.getDocumentId()+":"+hit.getVersion());String section=PdfLayout.sectionTitleForPage(layout,hit.getPage());if(section!=null&&!section.isEmpty())headingPath=section+" · "+headingPath;}item.put("headingPath",headingPath);item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}
+        for(KnowledgeIndexDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());String headingPath=hit.getHeadingPath();if(hit.getPage()!=null){com.fasterxml.jackson.databind.JsonNode layout=pdfLayouts.get(hit.getDocumentId()+":"+hit.getVersion());String section=PdfLayout.sectionTitleForPage(layout,hit.getPage());if(section!=null&&!section.isEmpty())headingPath=section+" · "+headingPath;}item.put("headingPath",headingPath);item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}
         for(int position=0;position<items.size();position++){
-            Map<String,Object> item=items.get(position);KnowledgeDTO.Hit hit=context.hits.get(position);
+            Map<String,Object> item=items.get(position);KnowledgeIndexDTO.Hit hit=context.hits.get(position);
             if (hit.getSourceStart() != null) {
                 item.put("sourceStart", hit.getSourceStart());
                 item.put("sourceEnd", hit.getSourceEnd());
@@ -734,7 +734,7 @@ public class KnowledgeManager {
         result.put("modelUsed", false);
         result.put("content", null);
         StringBuilder evidence = new StringBuilder(RagServiceClient.hash(context.query));
-        for (KnowledgeDTO.Hit hit : context.hits) {
+        for (KnowledgeIndexDTO.Hit hit : context.hits) {
             evidence.append('\n').append(hit.getDocumentId()).append(':').append(hit.getVersion())
                     .append(':').append(hit.getContentHash()).append(':').append(hit.getChunkId())
                     .append(':').append(RagServiceClient.hash(hit.getExcerpt()));

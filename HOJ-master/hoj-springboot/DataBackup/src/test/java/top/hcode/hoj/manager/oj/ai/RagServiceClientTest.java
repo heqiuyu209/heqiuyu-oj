@@ -51,13 +51,13 @@ class RagServiceClientTest {
         ReflectionTestUtils.setField(client,"baseUrl","http://localhost:"+server.getAddress().getPort());
     }
     @AfterEach void cleanup() {client.close();server.stop(0);executor.shutdownNow();}
-    KnowledgeDTO.Ingest document() {
-        KnowledgeDTO.Ingest dto=new KnowledgeDTO.Ingest();dto.setDocumentId(doc);dto.setVersion(1);dto.setTitle("区间求和");dto.setFormat("markdown");
+    KnowledgeIndexDTO.Ingest document() {
+        KnowledgeIndexDTO.Ingest dto=new KnowledgeIndexDTO.Ingest();dto.setDocumentId(doc);dto.setVersion(1);dto.setTitle("区间求和");dto.setFormat("markdown");
         dto.setContent("# 前缀和\n\n先计算前缀数组。");dto.setContentHash(RagServiceClient.hash(dto.getContent()));return dto;
     }
-    List<KnowledgeDTO.VersionRef> refs() {return Collections.singletonList(document());}
+    List<KnowledgeIndexDTO.VersionRef> refs() {return Collections.singletonList(document());}
     ObjectNode hit() {
-        KnowledgeDTO.Ingest d=document();ObjectNode hit=json.createObjectNode();hit.put("documentId",doc);hit.put("version",1);hit.put("contentHash",d.getContentHash());
+        KnowledgeIndexDTO.Ingest d=document();ObjectNode hit=json.createObjectNode();hit.put("documentId",doc);hit.put("version",1);hit.put("contentHash",d.getContentHash());
         hit.put("chunkId",String.join("",Collections.nCopies(64,"b")));hit.put("chunkHash",RagServiceClient.hash(d.getContent()));
         hit.put("chunkIndex",0);hit.put("excerpt",d.getContent());hit.put("title",d.getTitle());hit.put("headingPath","");hit.put("score",0.85);return hit;
     }
@@ -70,7 +70,7 @@ class RagServiceClientTest {
                 "/internal/v1/retrieve",doc,"1792380000000","{\"query\":\"前缀和\",\"allowedVersions\":[]}".getBytes(StandardCharsets.UTF_8)));
     }
     @Test void validRetrievalSendsOnlyExplicitScopeAndServiceAuthentication() {
-        hits(hit());List<KnowledgeDTO.Hit> result=client.retrieve("如何求区间和",refs(),5);
+        hits(hit());List<KnowledgeIndexDTO.Hit> result=client.retrieve("如何求区间和",refs(),5);
         assertEquals(1,result.size());assertEquals(doc,result.get(0).getDocumentId());assertEquals(document().getContentHash(),received.path("allowedVersions").path(0).path("contentHash").asText());
         assertEquals(3,received.size());assertEquals(3,received.path("allowedVersions").path(0).size());assertTrue(headers.keySet().stream().noneMatch(h->"cookie".equalsIgnoreCase(h)||"authorization".equalsIgnoreCase(h)));
         assertFalse(received.toString().contains("apiKey"));assertEquals(1,requests.get());
@@ -80,26 +80,26 @@ class RagServiceClientTest {
         assertTrue(client.retrieve("前缀和",Collections.emptyList(),5).isEmpty());assertEquals(0,requests.get());
     }
     @Test void invalidAndDuplicateScopeFailBeforeTransport() {
-        KnowledgeDTO.VersionRef invalid=document();invalid.setDocumentId("../../other");
+        KnowledgeIndexDTO.VersionRef invalid=document();invalid.setDocumentId("../../other");
         failure(()->client.retrieve("q",Collections.singletonList(invalid),5),400);
         failure(()->client.retrieve("q",Arrays.asList(document(),document()),5),400);
         failure(()->client.retrieve(" ",refs(),5),400);failure(()->client.retrieve("q",refs(),11),400);assertEquals(0,requests.get());
     }
     @Test void receiptsMustMatchExactVersionAndSuccessfulState() {
-        KnowledgeDTO.Ingest d=document();ObjectNode receipt=json.createObjectNode();receipt.put("documentId",doc);receipt.put("version",1);receipt.put("contentHash",d.getContentHash());receipt.put("state","INDEXED");receipt.put("chunks",2);
+        KnowledgeIndexDTO.Ingest d=document();ObjectNode receipt=json.createObjectNode();receipt.put("documentId",doc);receipt.put("version",1);receipt.put("contentHash",d.getContentHash());receipt.put("state","INDEXED");receipt.put("chunks",2);
         response=receipt.toString();assertEquals(2,client.ingest(d));receipt.put("version",2);response=receipt.toString();failure(()->client.ingest(d),502);
         receipt.put("version",4294967297L);response=receipt.toString();failure(()->client.ingest(d),502);
         receipt.put("version",1);receipt.put("state","WRITING");response=receipt.toString();failure(()->client.ingest(d),502);
     }
     @Test void invalidIngestHashOrFormatIsNeverSent() {
-        KnowledgeDTO.Ingest d=document();d.setContent("changed");failure(()->client.ingest(d),400);
-        KnowledgeDTO.Ingest bad=document();bad.setFormat("html");failure(()->client.ingest(bad),400);assertEquals(0,requests.get());
+        KnowledgeIndexDTO.Ingest d=document();d.setContent("changed");failure(()->client.ingest(d),400);
+        KnowledgeIndexDTO.Ingest bad=document();bad.setFormat("html");failure(()->client.ingest(bad),400);assertEquals(0,requests.get());
     }
     @Test void wholeBookPdfUsesBoundedLargerUtf8BodyAndScopedDeadline(){
-        KnowledgeDTO.Ingest value=document();value.setFormat("pdf");value.setContent(String.join("",Collections.nCopies(270001,"🙂")));value.setContentHash(RagServiceClient.hash(value.getContent()));
+        KnowledgeIndexDTO.Ingest value=document();value.setFormat("pdf");value.setContent(String.join("",Collections.nCopies(270001,"🙂")));value.setContentHash(RagServiceClient.hash(value.getContent()));
         ObjectNode receipt=json.createObjectNode();receipt.put("documentId",doc);receipt.put("version",1);receipt.put("contentHash",value.getContentHash());receipt.put("state","INDEXED");receipt.put("chunks",310);response=receipt.toString();
         assertEquals(310,client.ingest(value));assertTrue(receivedBytes.length>1048576);
-        assertEquals(clock + KnowledgeLimits.PDF_INGEST_TIMEOUT_MS, Long.parseLong(headers.get("X-hoj-deadline").get(0)));
+        assertEquals(clock + KnowledgeLimits.PDF_INGEST_TIMEOUT_MS - 30000, Long.parseLong(headers.get("X-hoj-deadline").get(0)));
         value.setFormat("markdown");failure(()->client.ingest(value),400);assertEquals(1,requests.get());
     }
     @Test void nativeMupdfReceiptSupportsLargeUnicodeAndRetainsOcrSeparation(){

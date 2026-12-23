@@ -16,6 +16,7 @@
           <div class="knowledge-toolbar"><el-select v-model="visibility" :aria-label="$t('m.KA_Visibility_Label')" :disabled="saving || !!targetId"><el-option :label="$t('m.KA_Vis_Admin')" value="ADMIN" /><el-option :label="$t('m.KA_Vis_Public')" value="PUBLIC" /></el-select><el-select v-model="language" :disabled="saving"><el-option :label="$t('m.KV_Lang_Auto')" value="auto" /><el-option :label="$t('m.KV_Lang_Zh')" value="zh" /><el-option :label="$t('m.KV_Lang_En')" value="en" /></el-select></div>
           <input v-if="sourceMode === 'file'" ref="file" type="file" accept=".mp4,.webm" :disabled="saving" @change="chooseFile" />
           <p class="knowledge-muted">{{ sourceMode === 'url' ? $t('m.KV_Hint_Url') : $t('m.KV_Hint_File') }}</p>
+          <small class="knowledge-muted">{{ $t('m.KV_Master_Hint') }}</small>
           <el-progress v-if="uploading && sourceMode === 'file'" :percentage="uploadProgress" :stroke-width="7" />
           <el-button native-type="submit" type="primary" :icon="sourceMode === 'url' ? 'el-icon-link' : 'el-icon-upload2'" :loading="uploading" :disabled="submitDisabled">{{ submitLabel }}</el-button>
         </form>

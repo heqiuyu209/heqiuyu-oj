@@ -4,7 +4,6 @@ import lombok.Getter;
 import lombok.Setter;
 import java.util.List;
 
-/** Internal index contracts. Browser input must never supply allowed versions. */
 public final class KnowledgeDTO {
     private KnowledgeDTO() {}
     @Getter @Setter public static class LessonProgress {
@@ -42,6 +41,13 @@ public final class KnowledgeDTO {
         private String title;
         private List<Integer> sections;
         private boolean wholeVideo;
+        private List<String> codeLanguages;
+        private boolean allowModelExcerpts;
+        private String modelFingerprint;
+    }
+    @Getter @Setter public static class CodeTemplates {
+        private String requestId;
+        private List<String> languages;
         private boolean allowModelExcerpts;
         private String modelFingerprint;
     }
@@ -55,30 +61,6 @@ public final class KnowledgeDTO {
         private boolean allowModelExcerpts;
         private String modelFingerprint;
         private String evidenceFingerprint;
-    }
-    @Getter @Setter public static class VersionRef {
-        private String documentId;
-        private Integer version;
-        private String contentHash;
-    }
-    @Getter @Setter public static class Ingest extends VersionRef {
-        private String title;
-        private String format;
-        private String content;
-    }
-    @Getter @Setter public static class Hit extends VersionRef {
-        private String chunkId;
-        private String chunkHash;
-        private Integer chunkIndex;
-        private String title;
-        private String excerpt;
-        private String headingPath;
-        private Double score;
-        private Integer page;
-        private Integer sourceStart;
-        private Integer sourceEnd;
-        private Long startMs;
-        private Long endMs;
     }
     @Getter @Setter public static class PdfText {
         private String sourceHash;

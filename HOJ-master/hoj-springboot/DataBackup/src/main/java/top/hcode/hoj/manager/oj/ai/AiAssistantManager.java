@@ -766,7 +766,7 @@ public class AiAssistantManager {
             }
             sb.append("\n【关联站内讲义参考】");
             int added = 0;
-            for (KnowledgeDTO.Hit hit : ctx.hits) {
+            for (KnowledgeIndexDTO.Hit hit : ctx.hits) {
                 if (hit == null || hit.getExcerpt() == null || hit.getExcerpt().trim().isEmpty()) {
                     continue;
                 }

@@ -2,15 +2,12 @@ export const m = {
   Tips: 'Tips',
   Warning: 'Warning',
   Successfully: 'Successfully',
-  // /views/admin/Login.vue
   Welcome_to_Login_Admin: 'Welcome to Login Background Management System',
   Login: 'Login',
   Please_enter_username: 'Please enter username',
   Please_enter_password: 'Please enter password',
   Admin_Login_Success: 'Dear administrator, welcome back~',
   Please_check_your_username_or_password: 'Please check your username or password',
-
-  // /views/admin/Home.vue
   Dashboard: 'Dashboard',
   Data_Screen: 'Data Screen',
   General: 'General',
@@ -36,8 +33,6 @@ export const m = {
   Home_Page: 'Home Page',
   Logout: 'Logout',
   Log_Out_Successfully: 'Log out successfully',
-
-  // /views/admin/Dashboard.vue
   Last_Login: 'Last Login',
   Super_Admin: 'Super Admin',
   Admin: 'Admin',
@@ -61,8 +56,6 @@ export const m = {
   Healthy_Status: 'Healthy',
   Unhealthy: 'Unhealthy',
   Judge_Server: 'Judge Server',
-
-  // /views/admin/general/User.vue
   General_User: 'User',
   Created_Time: 'Created Time',
   Delete: 'Delete',
@@ -107,8 +100,6 @@ export const m = {
   Generate_User_Success: 'All users in the specified format have been created successfully, and the user table has been downloaded to your computer successfully!',
   Generate_Skipped_Reason: 'rows user data are filtered because it may be an empty row or a column(username or password) value is empty.',
   Upload_Users_Successfully: 'Upload Users Successfully',
-
-  // /views/admin/general/Auth.vue
   General_Auth: 'Auth',
   Auth: 'Auth',
   Create_Auth: 'Create Auth',
@@ -121,8 +112,6 @@ export const m = {
   Create_Role_Auth: 'Create Role Auth',
   Delete_Auth: 'Delete Auth',
   Delete_Auth_Tips: 'Are you sure you want to delete this auth?',
-
-  // /views/admin/general/Announcement.vue
   General_Announcement: 'Announcement',
   Create: 'Create',
   Modified_Time: 'Modified Time',
@@ -133,8 +122,6 @@ export const m = {
   Announcement_Content: 'Content',
   Announcement_visible: 'Visible',
   Delete_Announcement_Tips: 'Are you sure you want to delete this announcement?',
-
-  // /views/admin/general/SysNotice.vue
   SysNotice: 'Notification',
   Notice_Admin: 'Notification',
   Push_System_Notification_Every_Hour: 'Tips: Push System Notification Every Hour',
@@ -149,8 +136,6 @@ export const m = {
   Designated_User: 'Designated User',
   All_Admin: 'Admin',
   Delete_Notice_Tips: 'Are you sure you want to delete this notification?',
-
-  // /views/admin/general/SystemConfig.vue
   Website_Config: 'Website Config',
   Base_Url: 'Base Url',
   Web_Name: 'Web Name',
@@ -177,8 +162,6 @@ export const m = {
   Send_Test_Message: 'Send Test Message',
   DataSource_Config: 'DataSource Config',
   Please_input_your_email: 'Please input your email',
-
-  // /views/admin/general/SysSwitch.vue
   Judge_Config:'Judge Config',
   Open_Public_Judge:'Open Public Judge',
   Open_Group_Judge:'Open Group Judge',
@@ -199,8 +182,6 @@ export const m = {
   Account_Config:'Account Config',
   Account:'Account',
   Add_Account:'Add Account',
-
-  // /views/admin/problem/ProblemList.vue
   Contest_Problem_List: 'Contest Problem List',
   Display_ID: 'Display ID',
   Display_Title: 'Display Title',
@@ -229,8 +210,6 @@ export const m = {
   The_Problem_Display_ID_in_the_Contest_is_required: 'The Problem Display ID in the Contest is required',
   Balloon_Color: 'Balloon Color',
   Update_Balloon_Color_Successfully: 'Update the Balloon color of the problem successfully!',
-
-  // /views/admin/problem/Problem.vue
   Problem_Display_ID: 'Problem Display ID',
   Title: 'Title',
   Contest_Display_Title: 'Contest Display Title',
@@ -308,8 +287,6 @@ export const m = {
   Judge_Case_Subtask_Lowest_Mode:'Subtask (Lowest Score)',
   Judge_Case_Subtask_Average_Mode:'Subtasks (Average Score)',
   Judge_Case_Ergodic_Without_Error_Mode: 'Stop judge when error',
-
-  // /views/admin/problem/Tag.vue
   Admin_Tag: 'Admin Tag',
   Add_Tag: 'Add Tag',
   Update_Tag: 'Update Tag',
@@ -329,21 +306,14 @@ export const m = {
   Tag_Classification_Attribution: 'Tag Classification Attribution',
   Delete_Tag_Classification_Tips: 'Are you sure you want to delete this tag classification? Prompt: This operation will attribute the labels under this classification to unclassified!',
   Unclassified:'Unclassified',
-
-  // /views/amdin/problem/GroupProblemList.vue
   Search:'Search',
   Enter_Group_ID:'Enter Group ID',
   Agreed:'Agreed',
   Examine:'Examine',
-
-
-  // /views/admin/training/TrainingList.vue
   Update_Time: 'Update Time',
   Order_Number: 'Order Number',
   View_Training_Problem_List: 'View Training Problem List',
   Delete_Training_Tips: 'This operation will delete the training and its submission, rank record and other data. Do you want to continue?',
-
-  // /views/admin/training/Training.vue
   Training_rank: 'Training Sort Number (Ascending Sort)',
   Training_Title: 'Training Title',
   Training_Description: 'Training Description',
@@ -355,21 +325,15 @@ export const m = {
   Edit_Training: 'Edit Training',
   Redirect_To_Category: 'The category list of current training is empty. Please go to create category first!',
   Redirect: 'Redirect',
-
-  // /views/admin/training/TrainingProblemList.vue
   Training_Problem_List: 'Training Problem List',
   Add_Training_Problem: 'Add Training Problem',
   Remove_Training_Problem_Tips: 'Are you sure you want to remove the problem from the training?',
   Training_Problem_Rank: 'Title Display Order(Ascending)',
-
-  // /views/admin/training/Category.vue
   Add_Category: 'Add Category',
   Update_Category: 'Update Category',
   Category_Name: 'Category Name',
   Category_Color: 'Category Color',
   Delete_Category_Tips: 'Are you sure you want to delete this category?',
-
-  // /views/admin/problem/ImportAndExport.vue
   Export_Problem: 'Export Problem',
   Export: 'Export',
   Import_Problem: 'Import Problem',
@@ -379,8 +343,6 @@ export const m = {
   Export_Problem_NULL_Tips: 'The problem selected for export cannot be empty',
   Upload_Problem_Succeeded: 'Upload Problem Succeeded',
   Upload_Problem_Failed: 'Upload Problem Failed',
-
-  // /views/admin/contest/ContestList.vue
   Start_Time: 'Start Time',
   End_Time: 'End Time',
   Creator: 'Creator',
@@ -393,8 +355,6 @@ export const m = {
   SplitType_User: 'Split folders by username',
   SplitType_Problem: 'Split folders by problem id',
   Delete_Contest_Tips: 'This operation will delete the contest and its submission, discussion, announcement, record and other data. Do you want to continue?',  
-
-  // /views/admin/contest/Contest.vue
   Contest_Title: 'Contest Title',
   Contest_Description: 'Contest Description',
   Contest_Start_Time: 'Start Time',
@@ -444,8 +404,6 @@ export const m = {
   Contest_Award_Proportion:'Proportion',
   Allow_Submission_After_The_Contest_Ends: 'Enable upsolving',
   Contest_Upsolve_Days: 'Upsolving days',
-
-  // /views/admin/discussion/Discussion.vue
   Discussion_ID: 'Discussion ID',
   Top: 'Top',
   Discussion_Report: 'Discussion Report',
@@ -456,8 +414,6 @@ export const m = {
   Content: 'Content',
   Report_Content: 'Report Content',
   The_number_of_discussions_selected_cannot_be_empty: 'The number of discussions selected cannot be empty',
-
-  // components/admin/AddExtraFile.vue
   Delete_Extra_File_Tips: 'Are you sure you want to delete this extra file?',
   File_Name: 'File Name',
   File_Content: 'File Content',
@@ -690,6 +646,7 @@ export const m = {
   KV_Lang_Zh: 'Chinese',
   KV_Lang_En: 'English',
   KV_Hint_Url: 'Supports public Bilibili videos (including parts) or direct MP4 / WebM links up to 1 GiB & 2h; transcribed locally.',
+  KV_Master_Hint: 'Recommended: keep raw videos as Admin-Only masters and publish reviewed OI-Wiki lectures to Public RAG.',
   KV_Hint_File: 'MP4 / WebM, max 1 GiB & 2 hours. Audio is transcribed locally; on-screen text is not indexed.',
   KV_Btn_Fetching: 'Fetching video source...',
   KV_Btn_Fetch_Start: 'Fetch & Transcribe',
@@ -861,5 +818,15 @@ export const m = {
   DS_No_Recent: 'No recent submissions',
   DS_Series_Submit: 'Submits',
   DS_Series_Ac_Count: 'AC',
-  DS_Series_Unaccepted: 'Other'
+  DS_Series_Unaccepted: 'Other',
+  KA_Gen_Codes_Btn: 'Generate C++/Python/Java Templates',
+  KA_Gen_Codes_Confirm: 'Send the lecture summary to your model ({model}) to generate competitive C++/Python/Java templates into Section 3?',
+  KA_Gen_Codes_Done: 'Generated C++/Python/Java templates. Review and save a new version.',
+  KA_Attach_Title: 'Attach to Learning Path',
+  KA_Attach_Current: 'Currently attached: ',
+  KA_Attach_PH: 'Select stage & lesson',
+  KA_Attach_Publish_Check: 'Set Public & publish (enter RAG)',
+  KA_Attach_Btn: 'Attach Now',
+  KA_Attach_Done: 'Attached to "{target}"',
+  KA_Attach_Exists: 'Already in "{target}" (heading synced)',
 }

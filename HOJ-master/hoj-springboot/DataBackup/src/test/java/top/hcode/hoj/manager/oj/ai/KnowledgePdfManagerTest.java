@@ -105,8 +105,8 @@ class KnowledgePdfManagerTest {
         fail(()->manager.adminVersion(id,1),503);
         KnowledgeDTO.Upload edit=metadata();edit.setSourceVersion(1);edit.setExpectedRevision(revision(id));fail(()->pdf.reuse(id,edit),503);
     }
-    private KnowledgeDTO.Hit pageHit(String id, int page, String excerpt) {
-        KnowledgeDTO.Hit hit = new KnowledgeDTO.Hit();
+    private KnowledgeIndexDTO.Hit pageHit(String id, int page, String excerpt) {
+        KnowledgeIndexDTO.Hit hit = new KnowledgeIndexDTO.Hit();
         hit.setDocumentId(id);
         hit.setVersion(1);
         hit.setContentHash(RagServiceClient.hash(content));
@@ -124,8 +124,8 @@ class KnowledgePdfManagerTest {
         String id = create();
         publish(id);
         administrator = false;
-        KnowledgeDTO.Hit third = pageHit(id, 3, "第三页的区间和公式。");
-        KnowledgeDTO.Hit first = pageHit(id, 1, "第一页的前缀和算法。");
+        KnowledgeIndexDTO.Hit third = pageHit(id, 3, "第三页的区间和公式。");
+        KnowledgeIndexDTO.Hit first = pageHit(id, 1, "第一页的前缀和算法。");
         when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Arrays.asList(third, first));
         AtomicInteger fullTextReads = new AtomicInteger();
         JdbcTemplate countingJdbc = new JdbcTemplate(jdbc.getDataSource()) {
@@ -155,7 +155,7 @@ class KnowledgePdfManagerTest {
 
     @Test void citationsDerivePhysicalPageAndRejectExcerptFromAnotherPage(){
         String id=create();publish(id);administrator=false;
-        KnowledgeDTO.Hit hit=pageHit(id,3,"第三页的区间和公式。");hit.setPage(99);
+        KnowledgeIndexDTO.Hit hit=pageHit(id,3,"第三页的区间和公式。");hit.setPage(99);
         when(index.retrieve(anyString(),anyList(),anyInt())).thenReturn(Collections.singletonList(hit));KnowledgeDTO.Search query=new KnowledgeDTO.Search();query.setQuery("区间和");
         Map<?,?> item=(Map<?,?>)((List<?>)manager.search(query).get("items")).get(0);assertEquals(3,item.get("page"));assertTrue(item.get("url").toString().endsWith("&page=3"));
         hit.setHeadingPath("第 1 页");fail(()->manager.search(query),502);

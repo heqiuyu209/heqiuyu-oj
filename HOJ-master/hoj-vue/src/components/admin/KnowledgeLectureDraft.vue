@@ -11,10 +11,18 @@
         </el-form-item>
         <el-form-item v-if="sourceFormat === 'video'" label="整理模式">
           <el-radio-group v-model="wholeVideo" size="small" :disabled="generating" @change="onModeChange">
-            <el-radio-button :label="true">整片整理（教学方式 + 内容 + 时间轴）</el-radio-button>
+            <el-radio-button :label="true">整片整理（OI-Wiki 讲义 + 多语言代码 + 时间轴）</el-radio-button>
             <el-radio-button :label="false">按片段选取</el-radio-button>
           </el-radio-group>
-          <p v-if="wholeVideo" class="knowledge-muted lecture-video-hint">将对整份清洗后的视频字幕提炼教学脉络、算法原理、代码要点、易错点与关键时间轴（突破 3 段限制）。<span v-if="videoSourceUrl">将自动附带原视频跳转：{{ videoSourceUrl }}</span></p>
+          <p v-if="wholeVideo" class="knowledge-muted lecture-video-hint">两阶段生成：先提炼教学脉络、原理推导、复杂度对比、易错点与时间轴，再按竞赛规范补齐可运行多语言模板。<span v-if="videoSourceUrl">将自动附带原视频跳转：{{ videoSourceUrl }}</span></p>
+        </el-form-item>
+        <el-form-item label="标准代码模板（OI-Wiki 切换标签）">
+          <el-checkbox-group v-model="codeLanguages" :disabled="generating" @change="resetRequest">
+            <el-checkbox label="cpp">C++</el-checkbox>
+            <el-checkbox label="python">Python</el-checkbox>
+            <el-checkbox label="java">Java</el-checkbox>
+          </el-checkbox-group>
+          <small class="knowledge-muted">勾选后会在第 2 阶段单独补齐所选语言代码并自动校验防截断。</small>
         </el-form-item>
         <template v-if="!(sourceFormat === 'video' && wholeVideo)">
         <el-form-item v-if="topics.length" label="章节与知识点" class="lecture-topics">
@@ -92,7 +100,7 @@ export default {
     identity: { type: String, default: '' },
   },
   data: () => ({
-    title: '', wholeVideo: false, topic: null, section: 1, total: 1, originalPage: 1, excerpt: null, selected: [],
+    title: '', wholeVideo: false, codeLanguages: [], topic: null, section: 1, total: 1, originalPage: 1, excerpt: null, selected: [],
     consent: false, model: null, nonce: null,
     loadingExcerpt: false, loadingModel: false, generating: false,
     excerptError: '', modelError: '', error: '',
@@ -107,6 +115,7 @@ export default {
   },
   mounted() {
     this.wholeVideo = this.sourceFormat === 'video';
+    this.codeLanguages = this.wholeVideo ? ['cpp', 'python', 'java'] : [];
     if (this.wholeVideo && !this.title) {
       this.title = Array.from((this.sourceTitle || '').trim()).slice(0, 190).join('') + ' 教学讲义';
     }
@@ -172,6 +181,7 @@ export default {
           requestId: this.nonce,
           title: this.title,
           wholeVideo: this.isWholeVideo,
+          codeLanguages: this.codeLanguages,
           sections: this.isWholeVideo ? [] : this.selected.map(part => part.section),
           allowModelExcerpts: true,
           modelFingerprint: this.model.fingerprint,

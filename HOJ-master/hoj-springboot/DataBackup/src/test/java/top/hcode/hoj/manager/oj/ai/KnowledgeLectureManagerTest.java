@@ -16,17 +16,22 @@ import org.apache.shiro.subject.Subject;
 import org.apache.shiro.util.ThreadContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.controller.admin.KnowledgeAdminController;
+import top.hcode.hoj.controller.admin.KnowledgeLearningAdminController;
 import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import top.hcode.hoj.shiro.AccountProfile;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,14 +82,27 @@ class KnowledgeLectureManagerTest {
         KnowledgeManager.LectureSource source = new KnowledgeManager.LectureSource(DOC_ID, 1, row);
 
         AtomicReference<String> capturedPayload = new AtomicReference<>();
+        AtomicInteger calls = new AtomicInteger();
         when(knowledge.lectureSource(DOC_ID, 1)).thenReturn(source);
         when(knowledge.replayLecture(eq("lec_req_001"), any())).thenReturn(null);
         when(assistant.generateFromMaterial(any(), eq(FINGERPRINT), any()))
                 .thenAnswer(inv -> {
+                    int step = calls.incrementAndGet();
                     List<?> sent = inv.getArgument(0);
                     Map<?, ?> userMessage = (Map<?, ?>) sent.get(1);
-                    capturedPayload.set(String.valueOf(userMessage.get("content")));
-                    return Collections.singletonMap("content", "## 1. 教学方式与讲解脉络\n由浅入深。\n- [13:30] 负边权限制");
+                    if (step == 1) {
+                        capturedPayload.set(String.valueOf(userMessage.get("content")));
+                        return Collections.singletonMap("content",
+                                "## 1. 教学方式与讲解脉络\n由浅入深。\n\n"
+                                        + "## 2. 核心算法原理与推导\n贪心松弛。\n\n"
+                                        + "## 4. 复杂度与语言选型对比\n时间复杂度 O(m log m)。\n\n"
+                                        + "## 5. 常见易错点与适用边界\n不可处理负边权。\n\n"
+                                        + "## 6. 关键讲解时间轴\n- [13:30] 负边权限制");
+                    }
+                    return Collections.singletonMap("content",
+                            "```cpp\n#include <bits/stdc++.h>\nusing namespace std;\nint main() { return 0; }\n```\n\n"
+                                    + "```python\nimport sys, heapq\ndef solve():\n    pass\n```\n\n"
+                                    + "```java\nimport java.io.*;\npublic class Main {\n    public static void main(String[] args) {}\n}\n```");
                 });
         when(knowledge.createLecture(eq(source), eq("lec_req_001"), any(), eq("D02 教学讲义"), any()))
                 .thenAnswer(inv -> {
@@ -110,8 +128,14 @@ class KnowledgeLectureManagerTest {
 
         Map<String, Object> out = manager.generate(DOC_ID, 1, dto);
         String content = (String) out.get("content");
+        assertEquals(2, calls.get());
         assertTrue(content.startsWith("> **配套原视频**：[《D02 教学讲义》](https://www.bilibili.com/video/BV1Ya411L7gb)"));
         assertTrue(content.contains("## 1. 教学方式与讲解脉络"));
+        assertTrue(content.contains("## 3. 多语言标准实现"));
+        assertTrue(content.contains("```cpp\n"));
+        assertTrue(content.contains("```python\n"));
+        assertTrue(content.contains("```java\n"));
+        assertTrue(content.indexOf("## 3. 多语言标准实现") < content.indexOf("## 4. 复杂度与语言选型对比"));
         assertEquals("https://www.bilibili.com/video/BV1Ya411L7gb", out.get("sourceUrl"));
 
         String userPayload = capturedPayload.get();
@@ -180,6 +204,117 @@ class KnowledgeLectureManagerTest {
             assertEquals(200, res.getStatus());
             assertEquals(ok, res.getData());
             verify(manager).generate(DOC_ID, 1, dto);
+        } finally {
+            ThreadContext.remove();
+            security.destroy();
+        }
+    }
+
+    @Test
+    void codeLanguageNormalizationAndAntiTruncationValidation() {
+        assertEquals(Arrays.asList("cpp", "python", "java"), KnowledgeLectureManager.normalizeCodeLanguages(null, true));
+        assertEquals(Collections.emptyList(), KnowledgeLectureManager.normalizeCodeLanguages(null, false));
+        assertEquals(Collections.emptyList(), KnowledgeLectureManager.normalizeCodeLanguages(Collections.emptyList(), true));
+        assertEquals(Arrays.asList("cpp", "python", "java"),
+                KnowledgeLectureManager.normalizeCodeLanguages(Arrays.asList("Java", "py", "C++", "python3"), false));
+        assertThrows(ObjectiveException.class,
+                () -> KnowledgeLectureManager.normalizeCodeLanguages(Collections.singletonList("rust"), false));
+
+        String valid = "```python\nimport sys\ndata = sys.stdin.read()\nprint(data)\n```\n"
+                + "```c++\n#include <bits/stdc++.h>\nusing namespace std;\nint main(){}\n```";
+        String normalized = KnowledgeLectureManager.extractAndValidateCodeBlocks(valid, Arrays.asList("cpp", "python"));
+        assertTrue(normalized.startsWith("```cpp\n"));
+        assertTrue(normalized.contains("\n\n```python\n"));
+
+        assertThrows(ObjectiveException.class, () -> KnowledgeLectureManager.extractAndValidateCodeBlocks(
+                "```cpp\n#include <bits/stdc++.h>\nint main() {\n", Arrays.asList("cpp")));
+        assertThrows(ObjectiveException.class, () -> KnowledgeLectureManager.extractAndValidateCodeBlocks(
+                "```cpp\n#include <bits/stdc++.h>\nusing namespace std;\nint main(){}\n```", Arrays.asList("cpp", "java")));
+    }
+
+    @Test
+    void mergeCodeTemplatesReplacesSection3OrInsertsBeforeSection4() {
+        String proseWithout3 = "## 1. 脉络\nA\n\n## 4. 复杂度\nB";
+        String blocks = "```cpp\nint x = 1;\nint y = 2;\nreturn x + y;\n```";
+        String inserted = KnowledgeLectureManager.mergeCodeTemplatesSection(proseWithout3, blocks);
+        assertTrue(inserted.indexOf("## 1. 脉络") < inserted.indexOf("## 3. 多语言标准实现"));
+        assertTrue(inserted.indexOf("## 3. 多语言标准实现") < inserted.indexOf("## 4. 复杂度"));
+
+        String proseWith3 = "## 1. 脉络\nA\n\n## 3. 代码实现要点\nold\n\n## 4. 复杂度\nB";
+        String replaced = KnowledgeLectureManager.mergeCodeTemplatesSection(proseWith3, blocks);
+        assertFalse(replaced.contains("old"));
+        assertTrue(replaced.contains("## 3. 多语言标准实现"));
+        assertTrue(replaced.contains("## 4. 复杂度"));
+    }
+
+    @Test
+    void codeTemplatesAndAttachMaterialEnforceMethodLevelShiroAndIdempotency() throws Exception {
+        DefaultSecurityManager security = new DefaultSecurityManager(new AuthorizingRealm() {
+            @Override
+            protected AuthenticationInfo doGetAuthenticationInfo(AuthenticationToken token) {
+                return null;
+            }
+
+            @Override
+            protected AuthorizationInfo doGetAuthorizationInfo(PrincipalCollection principals) {
+                AccountProfile principal = (AccountProfile) principals.getPrimaryPrincipal();
+                SimpleAuthorizationInfo info = new SimpleAuthorizationInfo();
+                info.addRole("root".equals(principal.getUid()) || "admin".equals(principal.getUid()) ? principal.getUid() : "default_user");
+                return info;
+            }
+        });
+        ThreadContext.bind(security);
+        try {
+            KnowledgeLectureManager lecManager = mock(KnowledgeLectureManager.class);
+            KnowledgeAdminController adminTarget = new KnowledgeAdminController();
+            ReflectionTestUtils.setField(adminTarget, "knowledgeLectures", lecManager);
+            AuthorizationAttributeSourceAdvisor advisor = new AuthorizationAttributeSourceAdvisor();
+            advisor.setSecurityManager(security);
+            ProxyFactory adminFactory = new ProxyFactory(adminTarget);
+            adminFactory.setProxyTargetClass(true);
+            adminFactory.addAdvisor(advisor);
+            KnowledgeAdminController adminProxy = (KnowledgeAdminController) adminFactory.getProxy();
+
+            KnowledgeDTO.CodeTemplates ctDto = new KnowledgeDTO.CodeTemplates();
+            assertThrows(UnauthenticatedException.class, () -> adminProxy.codeTemplates(DOC_ID, 1, ctDto));
+            bind(security, "student");
+            assertThrows(UnauthorizedException.class, () -> adminProxy.codeTemplates(DOC_ID, 1, ctDto));
+            bind(security, "admin");
+            when(lecManager.generateCodeTemplates(DOC_ID, 1, ctDto)).thenReturn(Collections.singletonMap("content", "ok"));
+            assertEquals(200, adminProxy.codeTemplates(DOC_ID, 1, ctDto).getStatus());
+
+            DriverManagerDataSource ds = new DriverManagerDataSource(
+                    "jdbc:h2:mem:attach_test_" + System.nanoTime() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1", "sa", "");
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            jdbc.execute("CREATE TABLE knowledge_document (id VARCHAR(32) PRIMARY KEY, state VARCHAR(16) NOT NULL)");
+            jdbc.execute("CREATE TABLE knowledge_learning_path_config (id INT PRIMARY KEY, content_json TEXT NOT NULL, updated_by VARCHAR(64), gmt_modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+            jdbc.update("INSERT INTO knowledge_document(id, state) VALUES (?, 'ACTIVE')", DOC_ID);
+            KnowledgeLearningManager realLearning = new KnowledgeLearningManager(jdbc, new ObjectMapper(), mock(AiAccessGuard.class));
+
+            KnowledgeLearningAdminController lpTarget = new KnowledgeLearningAdminController();
+            ReflectionTestUtils.setField(lpTarget, "manager", realLearning);
+            ProxyFactory lpFactory = new ProxyFactory(lpTarget);
+            lpFactory.setProxyTargetClass(true);
+            lpFactory.addAdvisor(advisor);
+            KnowledgeLearningAdminController lpProxy = (KnowledgeLearningAdminController) lpFactory.getProxy();
+
+            KnowledgeLearningAdminController.AttachRequest req = new KnowledgeLearningAdminController.AttachRequest();
+            req.lessonId = "algo-graphs";
+            req.documentId = DOC_ID;
+            req.heading = "Dijkstra 最短路讲义";
+
+            ThreadContext.unbindSubject();
+            assertThrows(UnauthenticatedException.class, () -> lpProxy.attachMaterial(req));
+            bind(security, "student");
+            assertThrows(UnauthorizedException.class, () -> lpProxy.attachMaterial(req));
+
+            bind(security, "admin");
+            Map<String, Object> first = lpProxy.attachMaterial(req).getData();
+            assertEquals(true, first.get("attached"));
+            assertEquals(false, first.get("alreadyAttached"));
+            Map<String, Object> second = lpProxy.attachMaterial(req).getData();
+            assertEquals(true, second.get("attached"));
+            assertEquals(true, second.get("alreadyAttached"));
         } finally {
             ThreadContext.remove();
             security.destroy();

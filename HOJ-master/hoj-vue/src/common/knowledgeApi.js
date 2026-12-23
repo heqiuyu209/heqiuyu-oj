@@ -21,7 +21,11 @@ export default {
   knowledgeReextractPdf: (id, version, data) =>
     axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/reextract', data, { timeout: 30000 }),
   knowledgeLectureDraft: (id, version, data) =>
-    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 180000 }),
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/lecture-draft', data, { timeout: 240000 }),
+  knowledgeLectureCodeTemplates: (id, version, data) =>
+    axios.post(admin + '/documents/' + encodeURIComponent(id) + '/versions/' + version + '/code-templates', data, { timeout: 180000 }),
+  adminAttachLearningMaterial: data =>
+    axios.post(admin + '/learning-path/attach-material', data),
   knowledgeUpload: (id, data) => axios.post(admin + '/documents' + (id ? '/' + encodeURIComponent(id) + '/versions' : ''), data),
   knowledgeUploadPdf: (id, file, metadata, onUploadProgress) => axios.post(admin + '/documents/' + (id ? encodeURIComponent(id) + '/pdf-versions' : 'pdf'), file, {
     onUploadProgress, params: { async: true, ...metadata }, headers: { 'Content-Type': 'application/pdf' }, timeout: 300000,
