@@ -38,11 +38,11 @@
       </div>
     </template>
     <template v-else-if="standalone">
-      <div class="head">
-        <span class="label">继续上次自习</span>
-      </div>
-      <p class="meta">在任意公开题目页点击「把本题设为续学目标」，下次登录可在这里一键接回进度。</p>
-      <div class="actions">
+      <div class="head compact-head">
+        <div class="compact-copy">
+          <span class="label">继续上次自习</span>
+          <span class="meta-inline">在公开题目页点击「把本题设为续学目标」，下次可在此一键接回进度。</span>
+        </div>
         <router-link to="/problem" class="el-button el-button--primary el-button--mini resume-jump-btn">去题库选题</router-link>
       </div>
     </template>
@@ -62,6 +62,7 @@ export default {
   props: {
     currentProblem: { type: Object, default: null },
     standalone: { type: Boolean, default: false },
+    hideWhenEmpty: { type: Boolean, default: false },
   },
   data: () => ({ card: null, loaded: false, busy: false, error: '' }),
   computed: {
@@ -102,7 +103,8 @@ export default {
     },
     showCard() {
       if (!this.signedIn || !this.loaded) return false;
-      return this.savedVisible || this.staleVisible || !!this.currentPid || this.standalone;
+      if (this.savedVisible || this.staleVisible || !!this.currentPid) return true;
+      return this.standalone && !this.hideWhenEmpty;
     },
     liveStatus() {
       const live = this.card && this.card.liveStatus;
@@ -123,6 +125,12 @@ export default {
   watch: {
     uid() {
       this.load();
+    },
+    showCard: {
+      immediate: true,
+      handler(val) {
+        this.$emit('visibility-change', val);
+      },
     },
   },
   mounted() {
@@ -218,12 +226,14 @@ export default {
 }
 .study-resume.is-standalone {
   margin: 0;
-  padding: 16px 18px;
+  padding: 12px 16px;
   border-radius: 14px;
   background: var(--surface, #ffffff);
 }
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .compact-head { align-items: center; justify-content: space-between; }
+.compact-copy { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.meta-inline { font-size: 12px; color: var(--muted, #657c88); }
 .label { font-size: 12px; color: var(--muted, #657c88); }
 .title { font-weight: 600; word-break: break-all; color: var(--text, #233e4c); }
 .title-link { color: var(--accent, #217c9e); text-decoration: none; }

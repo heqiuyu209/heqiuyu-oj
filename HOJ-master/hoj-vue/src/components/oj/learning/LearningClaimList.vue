@@ -1,19 +1,19 @@
 <template>
   <section class="learning-claims">
     <div class="bar">
-      <span class="label">我的学习卡点</span>
+      <span class="label">AI 错因记忆</span>
       <el-select v-model="status" size="mini" clearable placeholder="全部状态" class="filter"
         :disabled="!signedIn || loading" @change="load">
         <el-option v-for="item in filters" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
       <el-button size="mini" :disabled="!signedIn" :loading="loading" @click="load">刷新</el-button>
       <el-button size="mini" type="primary" plain :disabled="!signedIn || loading" @click="toggleCreate">
-        {{ creating ? '取消' : '记一条卡点' }}
+        {{ creating ? '取消' : '手动补充一条' }}
       </el-button>
     </div>
 
     <p v-if="!signedIn" class="hint">
-      登录后才能查看自己的学习卡点。
+      登录后才能查看自己的 AI 错因记忆。
       <el-button type="text" size="mini" @click="login">去登录</el-button>
     </p>
 
@@ -73,7 +73,7 @@
       <template v-else>
         <p v-if="loading" class="hint">正在读取学习卡点…</p>
         <p v-else-if="!claims.length && !error" class="hint">
-          当前账号还没有记录到学习卡点。做完一次提交后，可核验的卡点会出现在这里。
+          当前还没有记录到高频错因。提交判题后系统会自动沉淀可核验的易错点，用于驱动 AI 助教与做题页「题面云朵」的老毛病提醒。
         </p>
         <ul v-else class="rows">
           <li v-for="claim in claims" :key="claim.id" class="row" @click="open(claim)">

@@ -4,20 +4,27 @@
       <div class="home-glass-scene" aria-hidden="true" />
       <div class="home-glass-sheet" aria-hidden="true" />
       <div class="home-glass-lens" aria-hidden="true" />
-      <div class="home-welcome-copy"><h1>欢迎来到 {{ websiteConfig.shortName }}</h1><p>赛场上的每一次并肩，来自平日里的每一道练习。</p></div>
-      <div class="home-welcome-actions">
-        <router-link to="/knowledge" class="collection-primary-link">从学习路线开始</router-link>
-        <router-link to="/problem" class="home-secondary-link">进入题库刷题</router-link>
+      <div class="home-welcome-main">
+        <div class="home-welcome-copy">
+          <h1>欢迎来到 {{ websiteConfig.shortName }}</h1>
+          <p>赛场上的每一次并肩，来自平日里的每一道练习。</p>
+        </div>
+        <div class="home-welcome-actions">
+          <router-link to="/knowledge" class="home-cta-primary">从学习路线开始</router-link>
+          <router-link to="/problem" class="home-cta-secondary">进入题库刷题</router-link>
+        </div>
       </div>
+      <nav v-if="isAuthenticated" class="home-welcome-dock" aria-label="快捷入口">
+        <span class="home-dock-label">快捷进入</span>
+        <div class="home-dock-links">
+          <router-link to="/learning" class="home-dock-link"><i class="el-icon-reading" aria-hidden="true" /> 学习工作台</router-link>
+          <router-link :to="{ name: 'Knowledge', query: { view: 'tree' } }" class="home-dock-link"><i class="el-icon-share" aria-hidden="true" /> 算法技能树</router-link>
+          <router-link to="/user-home" class="home-dock-link"><i class="el-icon-pie-chart" aria-hidden="true" /> 能力雷达图</router-link>
+        </div>
+      </nav>
       <svg class="home-glass-defs" aria-hidden="true" width="0" height="0"><defs><filter id="cdutetc-home-refraction" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="1" seed="3" result="texture" /><feDisplacementMap in="SourceGraphic" in2="texture" scale="9" xChannelSelector="R" yChannelSelector="G" /></filter></defs></svg>
     </header>
-    <div v-if="isAuthenticated" class="home-study-strip">
-      <StudyResumeCard standalone class="home-resume-card" />
-      <div class="home-study-shortcuts">
-        <router-link to="/learning" class="home-study-link"><i class="el-icon-reading" aria-hidden="true" /> 学习工作台</router-link>
-        <router-link :to="{ name: 'Knowledge', query: { view: 'tree' } }" class="home-study-link"><i class="el-icon-share" aria-hidden="true" /> 算法技能树</router-link>
-      </div>
-    </div>
+    <StudyResumeCard v-if="isAuthenticated" standalone hide-when-empty class="home-resume-card" />
     <div class="home-grid">
         <el-card v-if="carouselImgList.length" v-spotlight class="home-photo">
           <div
@@ -478,68 +485,110 @@ export default {
 /deep/.el-card__header {
   padding: 0.6rem 1.25rem !important;
 }
+.home-welcome-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
 .home-welcome-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  position: relative;
-  z-index: 2;
-}
-.home-secondary-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 9px 18px;
-  border-radius: 999px;
-  border: 1px solid var(--line, #cbd5e1);
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--text, #1f2937);
-  font-weight: 600;
-  font-size: 14px;
-  text-decoration: none;
-  transition: border-color 0.2s, color 0.2s;
-}
-.home-secondary-link:hover {
-  border-color: var(--accent, #217c9e);
-  color: var(--accent, #217c9e);
-}
-.home-study-strip {
-  display: flex;
-  align-items: stretch;
-  gap: 14px;
-  margin-bottom: 18px;
   flex-wrap: wrap;
 }
-.home-resume-card {
-  flex: 1 1 360px;
-  margin: 0;
-}
-.home-study-shortcuts {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  min-width: 168px;
-}
-.home-study-link {
+.home-cta-primary,
+.home-cta-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 10px 14px;
+  height: 40px;
+  padding: 0 20px;
   border-radius: 10px;
-  border: 1px solid var(--line, #d8e5eb);
-  background: var(--surface, #fff);
-  color: var(--text, #233e4c);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
-  transition: border-color 0.2s, color 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s;
 }
-.home-study-link:hover {
-  border-color: var(--accent, #217c9e);
-  color: var(--accent, #217c9e);
+.home-cta-primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 1px solid transparent;
+  box-shadow: 0 4px 14px rgba(33, 124, 158, 0.22);
+}
+.home-cta-primary:hover {
+  background: var(--primary-hover);
+  color: var(--on-primary);
+  transform: translateY(-1px);
+}
+.home-cta-secondary {
+  background: var(--nav-glass);
+  color: var(--nav-ink);
+  border: 1px solid var(--nav-edge);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px rgba(33, 94, 122, 0.06);
+}
+.home-cta-secondary:hover {
+  background: var(--nav-glass-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.home-welcome-dock {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(33, 124, 158, 0.14);
+}
+.home-dock-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.home-dock-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-dock-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--nav-glass);
+  border: 1px solid var(--nav-edge);
+  color: var(--nav-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+.home-dock-link:hover {
+  background: var(--nav-glass-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.home-resume-card {
+  margin: 0 0 20px !important;
+}
+@media (max-width: 767px) {
+  .home-welcome-main {
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .home-cta-primary,
+  .home-cta-secondary {
+    height: 38px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
 }
 .card-top {
   margin-top: 20px;

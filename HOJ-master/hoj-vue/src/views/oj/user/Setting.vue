@@ -287,19 +287,7 @@ export default {
     grid-template-columns: 1fr;
     gap: 14px;
   }
-  .setting-nav-group-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted, #657c88);
-  padding: 6px 12px 2px;
-  letter-spacing: 0.04em;
-}
-.setting-nav-group-label.is-advanced {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line, #e5edf1);
-}
-.setting-nav {
+  .setting-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: 8px;

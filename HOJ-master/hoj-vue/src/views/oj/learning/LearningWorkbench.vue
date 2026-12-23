@@ -3,7 +3,7 @@
     <header class="workbench-header">
       <div>
         <h1>学习工作台</h1>
-        <p>集中管理续学进度、每日待办、能力画像、学习卡点与薄弱点训练推荐。</p>
+        <p>集中管理续学进度、今日待办、薄弱点推荐、复盘笔记、TRD 模板与 AI 错因记忆。</p>
       </div>
       <nav class="workbench-links" aria-label="学习快捷入口">
         <router-link :to="{ name: 'Knowledge', query: { view: 'tree' } }" class="workbench-link">
@@ -18,29 +18,20 @@
       </nav>
     </header>
 
-    <div class="workbench-top-grid">
-      <div class="workbench-resume-col">
-        <StudyResumeCard standalone />
-        <el-card shadow="never" class="workbench-card workbench-claims-card">
-          <div slot="header" class="workbench-card-head">
-            <span><i class="el-icon-warning-outline" aria-hidden="true" /> 学习卡点</span>
-          </div>
-          <LearningClaimList active />
-        </el-card>
+    <StudyResumeCard standalone class="workbench-resume-bar" />
+
+    <el-card shadow="never" class="workbench-card workbench-todo-card">
+      <div slot="header" class="workbench-card-head">
+        <span><i class="el-icon-finished" aria-hidden="true" /> 今日待办与补题清单</span>
       </div>
-      <el-card shadow="never" class="workbench-card workbench-todo-col">
-        <div slot="header" class="workbench-card-head">
-          <span><i class="el-icon-finished" aria-hidden="true" /> 今日待办与补题清单</span>
-        </div>
-        <LearningTodoList
-          v-if="uid"
-          :uid="uid"
-          :storage-key="todoStorageKey"
-          :legacy-plan-key="todoLegacyKey"
-          active
-        />
-      </el-card>
-    </div>
+      <LearningTodoList
+        v-if="uid"
+        :uid="uid"
+        :storage-key="todoStorageKey"
+        :legacy-plan-key="todoLegacyKey"
+        active
+      />
+    </el-card>
 
     <el-card v-if="uid" shadow="never" class="workbench-card workbench-tabs-card">
       <el-tabs v-model="activeInsightTab" class="workbench-tabs">
@@ -49,6 +40,10 @@
         </el-tab-pane>
         <el-tab-pane label="复盘时间线" name="timeline" lazy>
           <ReviewNoteTimeline />
+        </el-tab-pane>
+        <el-tab-pane label="AI 错因记忆" name="claims" lazy>
+          <p class="claims-intro">系统会从你的提交记录中自动沉淀高频易错点与代码坏习惯，直接用于驱动 AI 助教与做题页「题面云朵」的老毛病提醒。</p>
+          <LearningClaimList :active="activeInsightTab === 'claims'" />
         </el-tab-pane>
         <el-tab-pane label="TRD 模板库" name="trd" lazy>
           <AlgorithmTrdWorkspace />
@@ -152,19 +147,10 @@ export default {
   border-color: var(--accent, #409eff);
   color: var(--accent, #409eff);
 }
-.workbench-top-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 18px;
-  align-items: start;
+.workbench-resume-bar {
+  margin-bottom: 16px;
 }
-.workbench-resume-col {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.workbench-todo-col {
+.workbench-todo-card {
   min-width: 0;
 }
 .workbench-card {
@@ -180,12 +166,18 @@ export default {
 .workbench-tabs-card {
   margin-top: 18px;
 }
+.claims-intro {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
+  color: var(--muted, #657c88);
+  font-size: 13px;
+  line-height: 1.5;
+}
 @media (max-width: 960px) {
   .learning-workbench {
     padding: 12px 12px 32px;
-  }
-  .workbench-top-grid {
-    grid-template-columns: 1fr;
   }
 }
 </style>

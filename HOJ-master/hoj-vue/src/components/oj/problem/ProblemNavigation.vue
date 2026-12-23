@@ -38,16 +38,14 @@ export default {
   methods: {
     async probeBanks() {
       try {
-        const res = responseData(await api.objectiveQuestions({ page: 1, limit: 1 }, { hojInlineError: true }));
-        const total = res && (res.total != null ? Number(res.total) : (Array.isArray(res.records || res.items) ? (res.records || res.items).length : 0));
-        this.hasObjectives = total > 0;
+        const res = responseData(await api.objectiveQuestions({ currentPage: 1, limit: 1 }, { hojInlineError: true }));
+        this.hasObjectives = Number(res.total) > 0;
       } catch (_) {
         this.hasObjectives = false;
       }
       try {
-        const res = responseData(await api.papers({ page: 1, limit: 1 }, { hojInlineError: true }));
-        const total = res && (res.total != null ? Number(res.total) : (Array.isArray(res.records || res.items) ? (res.records || res.items).length : 0));
-        this.hasPapers = total > 0;
+        const res = responseData(await api.papers({ currentPage: 1 }, { hojInlineError: true }));
+        this.hasPapers = Number(res.total) > 0;
       } catch (_) {
         this.hasPapers = false;
       }
