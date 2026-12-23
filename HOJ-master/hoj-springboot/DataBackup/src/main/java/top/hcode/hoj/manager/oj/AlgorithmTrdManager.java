@@ -75,9 +75,11 @@ public class AlgorithmTrdManager {
             try {
                 Object rawDomains = skillTreeManager.getConfig().get("domains");
                 if (rawDomains instanceof List) {
-                    @SuppressWarnings("unchecked")
-                    List<Object> casted = (List<Object>) rawDomains;
-                    domains = casted;
+                    List<Object> copied = new ArrayList<>();
+                    for (Object entry : (List<?>) rawDomains) {
+                        copied.add(entry);
+                    }
+                    domains = copied;
                 }
             } catch (Exception ignored) {
                 domains = Collections.emptyList();

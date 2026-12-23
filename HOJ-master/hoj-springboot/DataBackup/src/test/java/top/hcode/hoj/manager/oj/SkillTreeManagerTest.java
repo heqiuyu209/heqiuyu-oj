@@ -133,7 +133,6 @@ class SkillTreeManagerTest {
         n1.put("prerequisites", Collections.emptyList());
         custom.put("nodes", Collections.singletonList(n1));
 
-        // H2 doesn't support MySQL ON DUPLICATE KEY UPDATE in default mode unless MERGE is used; swap via validation test + direct insert
         SkillTreeManager.SkillTreeConfig parsed = new ObjectMapper().convertValue(custom, SkillTreeManager.SkillTreeConfig.class);
         manager.validateConfig(parsed);
         jdbc.update("INSERT INTO skill_tree_config(id, content_json, updated_by) VALUES(1, ?, 'root')",

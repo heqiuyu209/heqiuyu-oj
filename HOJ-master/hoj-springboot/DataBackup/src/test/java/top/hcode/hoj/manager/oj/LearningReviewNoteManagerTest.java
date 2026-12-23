@@ -72,7 +72,7 @@ class LearningReviewNoteManagerTest {
 
         Map<String, Object> created = manager.create("alice", body);
         long id = ((Number) created.get("id")).longValue();
-        assertEquals("alice".equals("alice"), id > 0);
+        assertTrue(id > 0);
 
         Map<String, Object> listed = manager.list("alice", "Dijkstra", "图论", "problem", "P1000", 1, 20);
         assertEquals(1, listed.get("total"));

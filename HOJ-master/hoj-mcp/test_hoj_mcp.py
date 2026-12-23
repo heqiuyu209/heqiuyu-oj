@@ -1,5 +1,3 @@
-"""Unit tests for the zero-dependency HOJ MCP server."""
-
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import sys

@@ -107,6 +107,10 @@ public class LearningReviewNoteManager {
     }
 
     public Map<String, Object> list(String uid, String keyword, String tag, String linkType, String linkRef, int page, int limit) {
+        return queryList(uid, keyword, tag, linkType, linkRef, page, limit).response;
+    }
+
+    private ListResult queryList(String uid, String keyword, String tag, String linkType, String linkRef, int page, int limit) {
         requireUid(uid);
         int safePage = Math.max(1, page);
         int safeLimit = Math.min(100, Math.max(1, limit <= 0 ? 20 : limit));
@@ -123,21 +127,17 @@ public class LearningReviewNoteManager {
         LinkedHashSet<String> allTags = new LinkedHashSet<>();
         List<Map<String, Object>> matched = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            Map<String, Object> view = toView(row);
-            @SuppressWarnings("unchecked")
-            List<String> tags = (List<String>) view.get("tags");
-            @SuppressWarnings("unchecked")
-            List<Map<String, String>> links = (List<Map<String, String>>) view.get("links");
-            allTags.addAll(tags);
+            NoteRecord record = toRecord(row);
+            allTags.addAll(record.tags);
 
             if (!kw.isEmpty()) {
-                String haystack = (safeLower(String.valueOf(view.get("title"))) + " " + safeLower(String.valueOf(view.get("contentMd"))));
+                String haystack = (safeLower(String.valueOf(record.view.get("title"))) + " " + safeLower(String.valueOf(record.view.get("contentMd"))));
                 if (!haystack.contains(kw)) continue;
             }
-            if (!tagFilter.isEmpty() && !tags.contains(tagFilter)) continue;
+            if (!tagFilter.isEmpty() && !record.tags.contains(tagFilter)) continue;
             if (!lType.isEmpty() && LINK_TYPES.contains(lType)) {
                 boolean hit = false;
-                for (Map<String, String> link : links) {
+                for (Map<String, String> link : record.links) {
                     if (lType.equals(link.get("type")) && (lRef.isEmpty() || lRef.equalsIgnoreCase(link.get("ref")))) {
                         hit = true;
                         break;
@@ -145,16 +145,17 @@ public class LearningReviewNoteManager {
                 }
                 if (!hit) continue;
             }
-            matched.add(view);
+            matched.add(record.view);
         }
 
         int from = Math.min(matched.size(), (safePage - 1) * safeLimit);
         int to = Math.min(matched.size(), from + safeLimit);
+        List<Map<String, Object>> pageItems = new ArrayList<>(matched.subList(from, to));
         Map<String, Object> res = new LinkedHashMap<>();
-        res.put("items", matched.subList(from, to));
+        res.put("items", pageItems);
         res.put("total", matched.size());
         res.put("allTags", new ArrayList<>(allTags));
-        return res;
+        return new ListResult(pageItems, res);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -207,7 +208,8 @@ public class LearningReviewNoteManager {
     public Map<String, Object> update(String uid, long id, Map<String, Object> body) {
         requireUid(uid);
         if (body == null) throw new ObjectiveException(400, "更新内容不能为空");
-        Map<String, Object> existing = getByIdOwned(uid, id);
+        NoteRecord existingRecord = getRecordOwned(uid, id);
+        Map<String, Object> existing = existingRecord.view;
         String title = body.containsKey("title") ? safeTrim(asString(body.get("title"))) : String.valueOf(existing.get("title"));
         String contentMd = body.containsKey("contentMd") ? asString(body.get("contentMd")) : String.valueOf(existing.get("contentMd"));
         if (title.isEmpty() || title.length() > MAX_TITLE) {
@@ -220,12 +222,8 @@ public class LearningReviewNoteManager {
                 ? Boolean.TRUE.equals(body.get("pinned"))
                 : Boolean.TRUE.equals(existing.get("pinned"));
 
-        @SuppressWarnings("unchecked")
         List<String> explicitTags = body.containsKey("tags") ? readStringList(body.get("tags")) : Collections.<String>emptyList();
-        @SuppressWarnings("unchecked")
-        List<Map<String, String>> explicitLinks = body.containsKey("links")
-                ? readLinkList(body.get("links"))
-                : (List<Map<String, String>>) existing.get("links");
+        List<Map<String, String>> explicitLinks = body.containsKey("links") ? readLinkList(body.get("links")) : existingRecord.links;
         List<String> tags = extractTags(contentMd, explicitTags);
         List<Map<String, String>> links = extractLinks(contentMd, explicitLinks);
 
@@ -250,9 +248,7 @@ public class LearningReviewNoteManager {
         if (!LINK_TYPES.contains(type) || ref.isEmpty()) {
             throw new ObjectiveException(400, "无效的引用类型或目标编号");
         }
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) list(uid, "", "", type, ref, 1, 50).get("items");
-        return items;
+        return queryList(uid, "", "", type, ref, 1, 50).items;
     }
 
     public Map<String, Object> proactiveSuggestions(String uid) {
@@ -355,28 +351,56 @@ public class LearningReviewNoteManager {
     }
 
     private Map<String, Object> getByIdOwned(String uid, long id) {
+        return getRecordOwned(uid, id).view;
+    }
+
+    private NoteRecord getRecordOwned(String uid, long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, uid, title, content_md, source_kind, source_ref, tags_json, links_json, pinned, gmt_create, gmt_modified "
                         + "FROM learning_review_note WHERE id=? AND uid=?",
                 id, uid);
         if (rows.isEmpty()) throw new ObjectiveException(404, "复盘笔记不存在");
-        return toView(rows.get(0));
+        return toRecord(rows.get(0));
     }
 
-    private Map<String, Object> toView(Map<String, Object> row) {
+    private NoteRecord toRecord(Map<String, Object> row) {
+        List<String> tags = readJsonList(row.get("tags_json"), new TypeReference<List<String>>() {});
+        List<Map<String, String>> links = readJsonList(row.get("links_json"), new TypeReference<List<Map<String, String>>>() {});
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("id", ((Number) row.get("id")).longValue());
         view.put("title", row.get("title"));
         view.put("contentMd", row.get("content_md"));
         view.put("sourceKind", row.get("source_kind"));
         view.put("sourceRef", row.get("source_ref") == null ? "" : row.get("source_ref"));
-        view.put("tags", readJsonList(row.get("tags_json"), new TypeReference<List<String>>() {}));
-        view.put("links", readJsonList(row.get("links_json"), new TypeReference<List<Map<String, String>>>() {}));
+        view.put("tags", tags);
+        view.put("links", links);
         Object pinnedObj = row.get("pinned");
         view.put("pinned", Boolean.TRUE.equals(pinnedObj) || (pinnedObj instanceof Number && ((Number) pinnedObj).intValue() != 0));
         view.put("gmtCreate", row.get("gmt_create"));
         view.put("gmtModified", row.get("gmt_modified"));
-        return view;
+        return new NoteRecord(view, tags, links);
+    }
+
+    private static final class NoteRecord {
+        final Map<String, Object> view;
+        final List<String> tags;
+        final List<Map<String, String>> links;
+
+        NoteRecord(Map<String, Object> view, List<String> tags, List<Map<String, String>> links) {
+            this.view = view;
+            this.tags = tags;
+            this.links = links;
+        }
+    }
+
+    private static final class ListResult {
+        final List<Map<String, Object>> items;
+        final Map<String, Object> response;
+
+        ListResult(List<Map<String, Object>> items, Map<String, Object> response) {
+            this.items = items;
+            this.response = response;
+        }
     }
 
     private Map<String, String> linkMap(String type, String ref, String label) {
