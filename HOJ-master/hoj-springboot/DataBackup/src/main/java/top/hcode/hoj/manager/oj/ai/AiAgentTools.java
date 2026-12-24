@@ -169,6 +169,45 @@ public class AiAgentTools {
     }
 
     @SuppressWarnings("unchecked")
+    static List<String> preferredDifficultyTiers(LearningProfileManager profiles, String uid) {
+        if (profiles == null || uid == null || uid.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            Map<String, Object> profile = profiles.profile(uid);
+            Object overallObj = profile == null ? null : profile.get("overall");
+            if (!(overallObj instanceof Map)) {
+                return Collections.singletonList("L1_COURSE");
+            }
+            Object ratingObj = ((Map<String, Object>) overallObj).get("representativeRating");
+            if (!(ratingObj instanceof Number)) {
+                return Collections.singletonList("L1_COURSE");
+            }
+            int rating = ((Number) ratingObj).intValue();
+            if (rating < 1200) {
+                return Collections.singletonList("L1_COURSE");
+            }
+            if (rating < 1700) {
+                return Arrays.asList("L1_COURSE", "L2_CONTEST_BASIC");
+            }
+            return Arrays.asList("L2_CONTEST_BASIC", "L3_ADVANCED");
+        } catch (RuntimeException ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    static String formatTimestampLabel(long startMs) {
+        long totalSeconds = Math.max(0L, startMs / 1000L);
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (hours > 0) {
+            return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds);
+    }
+
+    @SuppressWarnings("unchecked")
     private Execution lookupKnowledge(Session session, JsonNode args) {
         session.knowledgeRequested = true;
         if (session.sources.size() >= 2) throw new ObjectiveException(429, "本轮已检索两次，请使用已有资料");
@@ -176,11 +215,37 @@ public class AiAgentTools {
         String query = args.path("query").asText("").trim();
         if (query.isEmpty()) query = session.latestQuestion;
         if (query.length() > 120) query = query.substring(0, 120);
+        List<String> excludeTemplates = Collections.singletonList("code_template");
+        List<String> preferredTiers = session.request.isIncludeProfile()
+                ? preferredDifficultyTiers(profiles, session.uid)
+                : Collections.emptyList();
+
         KnowledgeDTO.Search search = new KnowledgeDTO.Search();
         search.setQuery(query);
         search.setTopK(5);
+        search.setExcludeChunkTypes(excludeTemplates);
+        if (!preferredTiers.isEmpty()) {
+            search.setDifficultyTiers(preferredTiers);
+        }
         KnowledgeManager.Context ctx = knowledge.retrieve(session.uid, search);
-        List<Map<String, Object>> items = (List<Map<String, Object>>) knowledge.view(ctx).get("items");
+        Map<String, Object> view = knowledge.view(ctx);
+        List<Map<String, Object>> items = view == null ? Collections.emptyList()
+                : (List<Map<String, Object>>) view.getOrDefault("items", Collections.emptyList());
+
+        if (!preferredTiers.isEmpty() && items.size() < 2 && session.sources.isEmpty()) {
+            KnowledgeDTO.Search fallbackSearch = new KnowledgeDTO.Search();
+            fallbackSearch.setQuery(query);
+            fallbackSearch.setTopK(5);
+            fallbackSearch.setExcludeChunkTypes(excludeTemplates);
+            KnowledgeManager.Context fallbackCtx = knowledge.retrieve(session.uid, fallbackSearch);
+            Map<String, Object> fallbackView = knowledge.view(fallbackCtx);
+            List<Map<String, Object>> fallbackItems = fallbackView == null ? Collections.emptyList()
+                    : (List<Map<String, Object>>) fallbackView.getOrDefault("items", Collections.emptyList());
+            if (fallbackItems.size() > items.size()) {
+                ctx = fallbackCtx;
+                items = fallbackItems;
+            }
+        }
         session.sources.add(ctx);
         List<Map<String, Object>> returned = new ArrayList<>();
         boolean includeExcerpts = session.request.isAllowModelExcerpts();
@@ -188,11 +253,24 @@ public class AiAgentTools {
             for (Map<String, Object> item : items) {
                 Map<String, Object> source = new LinkedHashMap<>(item);
                 source.put("citationId", "K" + (session.sourceItems.size() + 1));
+                Object startMsObj = item.get("startMs");
+                if (startMsObj instanceof Number) {
+                    String ts = formatTimestampLabel(((Number) startMsObj).longValue());
+                    source.put("timestampLabel", ts);
+                    source.put("jumpLabel", "[" + item.get("title") + " " + ts + "]");
+                }
                 session.sourceItems.add(source);
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("citationId", source.get("citationId"));
                 entry.put("title", item.get("title"));
                 entry.put("headingPath", item.get("headingPath"));
+                if (source.containsKey("timestampLabel")) {
+                    entry.put("timestampLabel", source.get("timestampLabel"));
+                    entry.put("jumpLabel", source.get("jumpLabel"));
+                }
+                if (source.containsKey("url")) {
+                    entry.put("url", source.get("url"));
+                }
                 if (includeExcerpts) entry.put("excerpt", item.get("excerpt"));
                 returned.add(entry);
             }

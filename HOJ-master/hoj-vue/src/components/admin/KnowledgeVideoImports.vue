@@ -51,6 +51,7 @@
 <script>
 import axios from 'axios';
 import api from '@/common/api';
+import { pollKnowledgeAsyncJob } from '@/common/knowledgeApi';
 import authoringGuard, { confirmAuthoringDiscard } from '@/common/authoringGuard';
 import { requestId, responseData, errorMessage } from '@/common/objective';
 import { videoTranscript, videoClock } from '@/common/knowledgeVideo';
@@ -209,13 +210,25 @@ export default {
           return;
         }
         if (!this.current(identity, generation)) return;
-        const data = responseData(await api.knowledgeProofreadVideo({
+        const submitted = responseData(await api.knowledgeProofreadVideo({
+          requestId: requestId(),
           content: this.captions,
           title: this.draftTitle || this.selected && this.selected.title || '',
           modelFingerprint: model.fingerprint,
           allowModelExcerpts: true,
         }));
         if (!this.current(identity, generation)) return;
+        const data = submitted && submitted.jobId
+          ? await pollKnowledgeAsyncJob(submitted.jobId, {
+            isCancelled: () => !this.current(identity, generation),
+            onProgress: job => {
+              if (this.current(identity, generation) && job && job.stageMessage) {
+                this.error = '';
+              }
+            },
+          })
+          : submitted;
+        if (!data || !this.current(identity, generation)) return;
         this.captions = data.content;
         this.reviewed = true;
         if (data.failedBatches > 0) {

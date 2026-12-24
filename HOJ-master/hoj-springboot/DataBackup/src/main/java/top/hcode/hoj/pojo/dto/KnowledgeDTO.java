@@ -25,6 +25,9 @@ public final class KnowledgeDTO {
         private boolean reviewFirst;
         private boolean autoClean;
         private boolean async;
+        private String difficultyTier;
+        private List<String> topicTags;
+        private String canonicalTopicId;
     }
     @Getter @Setter public static class CleanText {
         private String format;
@@ -35,6 +38,9 @@ public final class KnowledgeDTO {
         private Integer version;
         private String visibility;
         private boolean reviewedLecture;
+        private String difficultyTier;
+        private List<String> topicTags;
+        private String canonicalTopicId;
     }
     @Getter @Setter public static class LectureDraft {
         private String requestId;
@@ -55,6 +61,10 @@ public final class KnowledgeDTO {
         private String query;
         private List<String> documentIds;
         private Integer topK = 5;
+        private List<String> excludeChunkTypes;
+        private List<String> difficultyTiers;
+        private List<String> topicTags;
+        private List<String> canonicalTopicIds;
     }
     @Getter @Setter public static class Question {
         private Search search;

@@ -1,6 +1,7 @@
 package top.hcode.hoj.manager.oj.ai;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -21,6 +22,7 @@ public class KnowledgeJobManager {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private RagServiceClient index;
+    @Value("${hoj.knowledge.media-dir:}") private String mediaDirectory = "";
     private volatile boolean stopping;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(task->{Thread t=new Thread(task,"knowledge-index-worker");t.setDaemon(true);return t;});
     @PostConstruct public void start(){worker.scheduleWithFixedDelay(()->{try{if(!stopping)processOne();}catch(Exception ignored){/* Job/lease remains durable; no snippets or internal credentials in logs. */}},10000,3000,TimeUnit.MILLISECONDS);}
@@ -43,10 +45,12 @@ public class KnowledgeJobManager {
             return null;
         });
     }
+    private List<Map<String,Object>> lockDocumentThenJob(Object documentId, Object jobId){
+        jdbc.queryForList("SELECT id FROM knowledge_document WHERE id=? FOR UPDATE",documentId);
+        return jdbc.queryForList("SELECT * FROM knowledge_job WHERE id=? FOR UPDATE",jobId);
+    }
     private Map<String,Object> leased(Map<String,Object> job){
-        // Always lock document before job, matching administrator mutations.
-        jdbc.queryForList("SELECT id FROM knowledge_document WHERE id=? FOR UPDATE",job.get("document_id"));
-        List<Map<String,Object>> rows=jdbc.queryForList("SELECT * FROM knowledge_job WHERE id=? FOR UPDATE",job.get("id"));
+        List<Map<String,Object>> rows=lockDocumentThenJob(job.get("document_id"),job.get("id"));
         if(rows.isEmpty())return null;Map<String,Object> row=rows.get(0);
         if(!"RUNNING".equals(row.get("state"))||!Objects.equals(row.get("lease_token"),job.get("lease_token"))||row.get("lease_until")==null||((Timestamp)row.get("lease_until")).getTime()<=now())return null;
         return row;
@@ -104,13 +108,18 @@ public class KnowledgeJobManager {
         if(stopping||!index.configured())return false;
         Map<String,Object> job=claim();if(job==null)return false;
         try{
-            Map<String,Object> version=jdbc.queryForMap("SELECT title,format,content_hash,content,state FROM knowledge_version WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
+            Map<String,Object> version=jdbc.queryForMap(
+                    "SELECT v.title,v.format,v.content_hash,v.content,v.state,"
+                            + "d.visibility,d.state AS doc_state,d.published_version,d.difficulty_tier,d.topic_tags,d.canonical_topic_id "
+                            + "FROM knowledge_version v JOIN knowledge_document d ON d.id=v.document_id "
+                            + "WHERE v.document_id=? AND v.version=?",
+                    job.get("document_id"),job.get("version"));
             KnowledgeIndexDTO.Ingest dto=new KnowledgeIndexDTO.Ingest();dto.setDocumentId((String)job.get("document_id"));dto.setVersion(((Number)job.get("version")).intValue());dto.setContentHash((String)version.get("content_hash"));
             if("DELETE".equals(job.get("operation"))){index.delete(dto);if(!stopping)succeeded(job,0);}
             else if("EXTRACT".equals(job.get("operation"))){
                 if("DELETED".equals(version.get("state")))return true;
-                Map<String,Object> source=jdbc.queryForMap("SELECT source_data,extraction_mode FROM knowledge_source WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
-                byte[] bytes=(byte[])source.get("source_data");
+                Map<String,Object> source=jdbc.queryForMap("SELECT storage_path,source_data,source_hash,byte_length,extraction_mode FROM knowledge_source WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
+                byte[] bytes=KnowledgePdfManager.readStoredBytes(mediaDirectory,source);
                 String mode=(String)source.get("extraction_mode");
                 KnowledgeDTO.PdfText parsed="OCR".equals(mode)?index.extractPdfOcr(bytes):index.extractPdf(bytes);
                 KnowledgeTextCleaner.PdfCleanResult cleaned=KnowledgeTextCleaner.cleanPdfContent(parsed.getContent());
@@ -128,6 +137,13 @@ public class KnowledgeJobManager {
                 // the fenced completion still prevent a deleted version publishing.
                 if("DELETED".equals(version.get("state")))return true;
                 dto.setTitle((String)version.get("title"));dto.setFormat((String)version.get("format"));dto.setContent((String)version.get("content"));
+                dto.setVisibility((String)version.get("visibility"));
+                dto.setDocState((String)version.get("doc_state"));
+                Object pubVer = version.get("published_version");
+                dto.setIsActiveVersion(pubVer != null && ((Number) pubVer).intValue() == dto.getVersion());
+                dto.setDifficultyTier((String)version.get("difficulty_tier"));
+                dto.setTopicTags(KnowledgeManager.parseTopicTags((String)version.get("topic_tags")));
+                dto.setCanonicalTopicId((String)version.get("canonical_topic_id"));
                 int chunks=index.ingest(dto);if(!stopping)succeeded(job,chunks);
             }
         }catch(Exception error){

@@ -65,12 +65,13 @@ class KnowledgeVideoProofreaderTest {
         AiAccessGuard access = mock(AiAccessGuard.class);
         when(knowledge.admin()).thenReturn("root");
 
-        AtomicInteger calls = new AtomicInteger();
-        when(assistant.generateFromMaterial(any(), eq(FINGERPRINT), any())).thenAnswer(inv -> {
-            int batchIdx = calls.getAndIncrement();
+        when(assistant.generateFromMaterialForActor(eq("root"), any(), eq(FINGERPRINT), any())).thenAnswer(inv -> {
+            List<?> msgs = inv.getArgument(1);
+            String userJson = (String) ((Map<?, ?>) msgs.get(1)).get("content");
+            int firstIdx = mapper.readTree(userJson).path("segments").get(0).path("i").asInt();
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("model", "test-model");
-            if (batchIdx == 0) {
+            if (firstIdx == 0) {
                 resp.put("content", "```json\n[{\"i\":0,\"t\":\"用vector创建e数组\"},{\"i\":1,\"t\":\"\"}]\n```");
             } else {
                 resp.put("content", "not valid json");
@@ -107,6 +108,68 @@ class KnowledgeVideoProofreaderTest {
         assertEquals("用vector创建e数组", rebuilt.segments.get(0).text);
         assertEquals(KnowledgeVideoProofreader.SILENCE_PLACEHOLDER, rebuilt.segments.get(1).text);
         assertEquals("第49段讲解", rebuilt.segments.get(49).text);
+    }
+
+    @Test
+    void concurrentBatchesPreserveOrderAndRetryTransientBatchFailure() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        int total = 200; // 5 batches of 45
+        List<Map<String, Object>> segments = new ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            Map<String, Object> seg = new LinkedHashMap<>();
+            seg.put("startMs", i * 1000L);
+            seg.put("endMs", (i + 1) * 1000L);
+            seg.put("text", "原始片段" + i);
+            segments.add(seg);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("schema", 1);
+        root.put("durationMs", total * 1000L);
+        root.put("segments", segments);
+
+        KnowledgeManager knowledge = mock(KnowledgeManager.class);
+        AiAssistantManager assistant = mock(AiAssistantManager.class);
+        AiAccessGuard access = mock(AiAccessGuard.class);
+        when(knowledge.admin()).thenReturn("root");
+
+        AtomicInteger batch1Attempts = new AtomicInteger();
+        when(assistant.generateFromMaterialForActor(eq("root"), any(), eq(FINGERPRINT), any())).thenAnswer(inv -> {
+            List<?> msgs = inv.getArgument(1);
+            String userJson = (String) ((Map<?, ?>) msgs.get(1)).get("content");
+            int firstIdx = mapper.readTree(userJson).path("segments").get(0).path("i").asInt();
+            if (firstIdx == 45 && batch1Attempts.incrementAndGet() == 1) {
+                throw new RuntimeException("transient upstream error");
+            }
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("model", "test-model");
+            resp.put("content", "[{\"i\":" + firstIdx + ",\"t\":\"校订片段" + firstIdx + "\"}]");
+            return resp;
+        });
+
+        KnowledgeVideoProofreader proofreader = new KnowledgeVideoProofreader();
+        ReflectionTestUtils.setField(proofreader, "knowledge", knowledge);
+        ReflectionTestUtils.setField(proofreader, "assistant", assistant);
+        ReflectionTestUtils.setField(proofreader, "access", access);
+        ReflectionTestUtils.setField(proofreader, "json", mapper);
+
+        KnowledgeVideoDTO.Proofread dto = new KnowledgeVideoDTO.Proofread();
+        dto.setContent(mapper.writeValueAsString(root));
+        dto.setTitle("并发校订测试");
+        dto.setModelFingerprint(FINGERPRINT);
+        dto.setAllowModelExcerpts(true);
+
+        List<Integer> progressTicks = Collections.synchronizedList(new ArrayList<>());
+        Map<String, Object> result = proofreader.proofreadForActor("root", dto, (done, sum, stage) -> progressTicks.add(done));
+        assertEquals(5, result.get("batches"));
+        assertEquals(0, result.get("failedBatches"));
+        assertEquals(2, batch1Attempts.get());
+        assertTrue(progressTicks.contains(5));
+        VideoTranscript rebuilt = VideoTranscript.parse((String) result.get("content"));
+        assertEquals(total, rebuilt.segments.size());
+        assertEquals("校订片段0", rebuilt.segments.get(0).text);
+        assertEquals("校订片段45", rebuilt.segments.get(45).text);
+        assertEquals("校订片段180", rebuilt.segments.get(180).text);
+        assertEquals("原始片段199", rebuilt.segments.get(199).text);
     }
 
     @Test

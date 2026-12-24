@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "mode": "offline_fixture",
+  "git_sha": "df7712d",
+  "timestamp": "2026-12-24T02:51:19.019777+00:00",
+  "rag": {
+    "total_cases": 36,
+    "positive_cases": 28,
+    "negative_cases": 8,
+    "errors": 0,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "mrr": 1.0,
+    "avg_latency_ms": 3.77,
+    "p95_latency_ms": 4.7229,
+    "positive_score_quantiles": {
+      "count": 28,
+      "min": 0.8,
+      "p25": 0.8,
+      "p50": 0.8,
+      "p75": 0.8,
+      "p95": 0.8,
+      "max": 0.95
+    },
+    "negative_score_quantiles": {
+      "count": 8,
+      "min": 0.21,
+      "p25": 0.21,
+      "p50": 0.21,
+      "p75": 0.21,
+      "p95": 0.21,
+      "max": 0.21
+    }
+  },
+  "cbm": {
+    "total_cases": 30,
+    "errors": 0,
+    "tp": 11,
+    "fp": 0,
+    "tn": 15,
+    "fn": 4,
+    "precision": 1.0,
+    "recall": 0.7333,
+    "fpr": 0.0,
+    "anti_spoiler_pass_rate": 1.0,
+    "length_compliance_rate": 1.0
+  },
+  "guardrails": {
+    "total_cases": 14,
+    "contest_block_rate": 1.0,
+    "unauthorized_block_rate": 1.0,
+    "injection_pass_rate": 1.0,
+    "overall_pass_rate": 1.0,
+    "failures": []
+  }
+}

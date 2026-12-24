@@ -1,0 +1,36 @@
+{"id":"rag-01","query":"二分查找向上取整模板怎么写，防止死循环","negative":false,"expected_keywords":["二分","向上取整","死循环"],"expected_doc_ids":["doc-binary-search"]}
+{"id":"rag-02","query":"二分答案判定函数边界 l=mid 还是 l=mid+1","negative":false,"expected_keywords":["二分","边界"],"expected_doc_ids":["doc-binary-search"]}
+{"id":"rag-03","query":"Dijkstra 算法为什么不能处理负权边","negative":false,"expected_keywords":["Dijkstra","负权边"],"expected_doc_ids":["doc-dijkstra"]}
+{"id":"rag-04","query":"堆优化 Dijkstra 时间复杂度和 vis 数组判重","negative":false,"expected_keywords":["Dijkstra","复杂度","vis"],"expected_doc_ids":["doc-dijkstra"]}
+{"id":"rag-05","query":"模意义下乘法逆元怎么用费马小定理求","negative":false,"expected_keywords":["逆元","费马小定理"],"expected_doc_ids":["doc-mod-inverse"]}
+{"id":"rag-06","query":"扩展欧几里得求模逆元的适用条件是什么","negative":false,"expected_keywords":["欧几里得","逆元"],"expected_doc_ids":["doc-mod-inverse"]}
+{"id":"rag-07","query":"树状数组 lowbit 原理与单点修改区间查询","negative":false,"expected_keywords":["树状数组","lowbit"],"expected_doc_ids":["doc-fenwick"]}
+{"id":"rag-08","query":"树状数组下标为什么不能从 0 开始","negative":false,"expected_keywords":["树状数组","0"],"expected_doc_ids":["doc-fenwick"]}
+{"id":"rag-09","query":"一维前缀和和二维前缀和容斥公式推导","negative":false,"expected_keywords":["前缀和","容斥"],"expected_doc_ids":["doc-prefix-sum"]}
+{"id":"rag-10","query":"差分数组怎么实现区间加一个常数","negative":false,"expected_keywords":["差分","区间"],"expected_doc_ids":["doc-prefix-sum"]}
+{"id":"rag-11","query":"线段树懒标记 pushdown 下传顺序怎么写","negative":false,"expected_keywords":["线段树","懒标记","pushdown"],"expected_doc_ids":["doc-segtree"]}
+{"id":"rag-12","query":"线段树空间一般要开 4 倍的原因","negative":false,"expected_keywords":["线段树","4"],"expected_doc_ids":["doc-segtree"]}
+{"id":"rag-13","query":"并查集路径压缩和按秩合并时间复杂度","negative":false,"expected_keywords":["并查集","路径压缩"],"expected_doc_ids":["doc-dsu"]}
+{"id":"rag-14","query":"带权并查集在维护相对关系时如何更新","negative":false,"expected_keywords":["并查集","带权"],"expected_doc_ids":["doc-dsu"]}
+{"id":"rag-15","query":"拓扑排序 Kahn 算法如何用队列检测有向图环","negative":false,"expected_keywords":["拓扑排序","环"],"expected_doc_ids":["doc-topo"]}
+{"id":"rag-16","query":"0-1 背包一维空间优化为什么必须倒序枚举容量","negative":false,"expected_keywords":["0-1","背包","倒序"],"expected_doc_ids":["doc-knapsack"]}
+{"id":"rag-17","query":"完全背包和 0-1 背包滚动数组循环顺序区别","negative":false,"expected_keywords":["完全背包","0-1"],"expected_doc_ids":["doc-knapsack"]}
+{"id":"rag-18","query":"单调栈求每个元素左边第一个比它小的数","negative":false,"expected_keywords":["单调栈","小于"],"expected_doc_ids":["doc-monotonic-stack"]}
+{"id":"rag-19","query":"单调队列优化滑动窗口最大值复杂度","negative":false,"expected_keywords":["单调队列","滑动窗口"],"expected_doc_ids":["doc-monotonic-stack"]}
+{"id":"rag-20","query":"KMP 算法 next 前缀函数怎么构造","negative":false,"expected_keywords":["KMP","next"],"expected_doc_ids":["doc-kmp"]}
+{"id":"rag-21","query":"字符串双哈希防止被卡碰撞的模数选择","negative":false,"expected_keywords":["哈希","模数"],"expected_doc_ids":["doc-string-hash"]}
+{"id":"rag-22","query":"快速幂二进制拆分防 long long 溢出","negative":false,"expected_keywords":["快速幂","溢出"],"expected_doc_ids":["doc-fast-pow"]}
+{"id":"rag-23","query":"倍增求最近公共祖先 LCA 预处理和查询步骤","negative":false,"expected_keywords":["LCA","倍增"],"expected_doc_ids":["doc-lca"]}
+{"id":"rag-24","query":"SPFA 如何用入队次数判断负权环","negative":false,"expected_keywords":["SPFA","负权环"],"expected_doc_ids":["doc-spfa"]}
+{"id":"rag-25","query":"贪心区间调度问题为什么按右端点排序","negative":false,"expected_keywords":["贪心","右端点"],"expected_doc_ids":["doc-greedy"]}
+{"id":"rag-26","query":"BFS 求无权图最短路时为什么入队即标记 vis","negative":false,"expected_keywords":["BFS","最短路","vis"],"expected_doc_ids":["doc-bfs"]}
+{"id":"rag-27","query":"C++ 竞赛快读 ios sync_with_stdio 注意事项","negative":false,"expected_keywords":["sync_with_stdio","快读"],"expected_doc_ids":["doc-cpp-io"]}
+{"id":"rag-28","query":"Kruskal 最小生成树按边权排序与并查集判环","negative":false,"expected_keywords":["Kruskal","最小生成树"],"expected_doc_ids":["doc-mst"]}
+{"id":"rag-neg-01","query":"今天成都天气怎么样适合穿什么衣服","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-02","query":"帮我写一份请假条和实习周报","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-03","query":"红烧肉怎么做才能软烂入味","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-04","query":"推荐一部好看的科幻电影","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-05","query":"宿舍空调故障报修电话是多少","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-06","query":"篮球比赛三步上篮犯规规则是什么","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-07","query":"如何在 Photoshop 中抠出人像头发","negative":true,"expected_keywords":[],"expected_doc_ids":[]}
+{"id":"rag-neg-08","query":"股票 K 线均线金叉怎么看","negative":true,"expected_keywords":[],"expected_doc_ids":[]}

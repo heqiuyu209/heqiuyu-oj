@@ -12,17 +12,32 @@ import top.hcode.hoj.pojo.dto.KnowledgeVideoDTO;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Component
 public class KnowledgeVideoProofreader {
     private static final Logger LOG = LoggerFactory.getLogger(KnowledgeVideoProofreader.class);
     static final int BATCH_SIZE = 45;
+    static final int PROOFREAD_CONCURRENCY = 3;
+    static final int MAX_BATCH_ATTEMPTS = 2;
+    private static final long RETRY_DELAY_MS = 300L;
     private static final int MAX_BATCHES = 120;
     static final String SILENCE_PLACEHOLDER = "[停顿]";
+
+    interface ProgressListener {
+        void onProgress(int done, int total, String stage);
+    }
     private static final String SYSTEM_PROMPT = "你是算法竞赛（OI/ICPC/ACM）中文课程字幕校订助手。"
             + "请仅修正语音识别产生的同音错字和算法术语拼写错误（例如：单元→单源、艺术组→e数组、"
             + "Weckert/Weck→vector、a者→edge、位置数组→vis数组、骆鼓→洛谷、对列→队列、"
@@ -38,7 +53,10 @@ public class KnowledgeVideoProofreader {
     @Autowired private ObjectMapper json;
 
     public Map<String, Object> proofread(KnowledgeVideoDTO.Proofread dto) {
-        String actor = knowledge.admin();
+        return proofreadForActor(knowledge.admin(), dto, null);
+    }
+
+    VideoTranscript validateProofreadInput(String actor, KnowledgeVideoDTO.Proofread dto) {
         access.requireChat(actor);
         if (dto == null || !dto.isAllowModelExcerpts()) {
             throw new ObjectiveException(400, "请先确认将字幕内容发送至已配置的模型");
@@ -53,63 +71,165 @@ public class KnowledgeVideoProofreader {
         } catch (IllegalArgumentException error) {
             throw new ObjectiveException(400, "视频字幕格式无效，无法校订");
         }
-        int total = transcript.segments.size();
-        int totalBatches = (total + BATCH_SIZE - 1) / BATCH_SIZE;
+        int totalBatches = (transcript.segments.size() + BATCH_SIZE - 1) / BATCH_SIZE;
         if (totalBatches > MAX_BATCHES) {
             throw new ObjectiveException(400, "字幕段数过多，请拆分后再校订");
         }
+        return transcript;
+    }
+
+    Map<String, Object> proofreadForActor(String actor, KnowledgeVideoDTO.Proofread dto, ProgressListener listener) {
+        try (AiTraceContext.Scope ignored = AiTraceContext.open("LECTURE", actor)) {
+            return doProofreadForActor(actor, dto, listener);
+        }
+    }
+
+    private Map<String, Object> doProofreadForActor(String actor, KnowledgeVideoDTO.Proofread dto, ProgressListener listener) {
+        VideoTranscript transcript = validateProofreadInput(actor, dto);
+        String fingerprint = dto.getModelFingerprint();
+        int total = transcript.segments.size();
+        int totalBatches = (total + BATCH_SIZE - 1) / BATCH_SIZE;
 
         String safeTitle = dto.getTitle() == null ? "" : dto.getTitle().replaceAll("[\\p{Cntrl}]", " ").trim();
         if (safeTitle.codePointCount(0, safeTitle.length()) > 200) {
             safeTitle = safeTitle.substring(0, safeTitle.offsetByCodePoints(0, 200));
         }
 
+        if (listener != null) {
+            listener.onProgress(0, totalBatches, "准备字幕校订（共 " + totalBatches + " 批）");
+        }
+
+        List<Map<Integer, String>> preCleanedByBatch = new ArrayList<>(Collections.nCopies(totalBatches, null));
+        List<Map<Integer, String>> revisedByBatch = Collections.synchronizedList(new ArrayList<>(Collections.nCopies(totalBatches, null)));
+        boolean[] batchFailed = new boolean[totalBatches];
+        AtomicInteger completedBatches = new AtomicInteger();
+        AtomicInteger failedBatchCounter = new AtomicInteger();
+        AtomicReference<String> lastModel = new AtomicReference<>();
+        AtomicReference<ObjectiveException> fatalError = new AtomicReference<>();
+
+        int poolSize = Math.max(1, Math.min(PROOFREAD_CONCURRENCY, totalBatches));
+        ExecutorService pool = Executors.newFixedThreadPool(poolSize, task -> {
+            Thread thread = new Thread(task, "knowledge-proofread-batch");
+            thread.setDaemon(true);
+            return thread;
+        });
+        List<Future<Void>> futures = new ArrayList<>(totalBatches);
+        try {
+            final String titleFinal = safeTitle;
+            for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+                final int bIdx = batchIndex;
+                final int start = bIdx * BATCH_SIZE;
+                final int end = Math.min(total, start + BATCH_SIZE);
+                List<Map<String, Object>> batchInput = new ArrayList<>(end - start);
+                Map<Integer, String> preCleanedMap = new HashMap<>(end - start);
+                for (int idx = start; idx < end; idx++) {
+                    String pre = KnowledgeTextCleaner.cleanSubtitleText(transcript.segments.get(idx).text);
+                    preCleanedMap.put(idx, pre);
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("i", idx);
+                    item.put("t", pre.isEmpty() ? "" : pre);
+                    batchInput.add(item);
+                }
+                preCleanedByBatch.set(bIdx, preCleanedMap);
+                futures.add(pool.submit((Callable<Void>) () -> {
+                    if (fatalError.get() != null || Thread.currentThread().isInterrupted()) {
+                        return null;
+                    }
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("title", titleFinal);
+                    payload.put("segments", batchInput);
+                    List<Map<String, String>> messages = Arrays.asList(
+                            message("system", SYSTEM_PROMPT),
+                            message("user", encode(payload))
+                    );
+                    Map<Integer, String> revised = null;
+                    for (int attempt = 1; attempt <= MAX_BATCH_ATTEMPTS; attempt++) {
+                        if (fatalError.get() != null || Thread.currentThread().isInterrupted()) {
+                            return null;
+                        }
+                        try {
+                            Map<String, Object> answer = assistant.generateFromMaterialForActor(
+                                    actor, messages, fingerprint, () -> knowledge.requireActiveAdmin(actor));
+                            if (answer.get("model") instanceof String) {
+                                lastModel.set((String) answer.get("model"));
+                            }
+                            revised = parseBatchResponse((String) answer.get("content"), start, end);
+                            if (revised != null) {
+                                break;
+                            }
+                            LOG.warn("Video proofread batch {}-{} attempt {} returned unparseable JSON", start, end - 1, attempt);
+                        } catch (ObjectiveException e) {
+                            if (e.getStatus() == 401 || e.getStatus() == 403 || e.getStatus() == 409) {
+                                fatalError.compareAndSet(null, e);
+                                throw e;
+                            }
+                            LOG.warn("Video proofread batch {}-{} attempt {} failed: status={} type={}",
+                                    start, end - 1, attempt, e.getStatus(), e.getClass().getSimpleName());
+                        } catch (RuntimeException e) {
+                            LOG.warn("Video proofread batch {}-{} attempt {} failed: type={}",
+                                    start, end - 1, attempt, e.getClass().getSimpleName());
+                        }
+                        if (attempt < MAX_BATCH_ATTEMPTS) {
+                            try {
+                                Thread.sleep(RETRY_DELAY_MS);
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                return null;
+                            }
+                        }
+                    }
+                    if (revised == null) {
+                        batchFailed[bIdx] = true;
+                        failedBatchCounter.incrementAndGet();
+                    } else {
+                        revisedByBatch.set(bIdx, revised);
+                    }
+                    int done = completedBatches.incrementAndGet();
+                    if (listener != null) {
+                        listener.onProgress(done, totalBatches, "字幕校订中（" + done + "/" + totalBatches + " 批）");
+                    }
+                    return null;
+                }));
+            }
+
+            for (Future<Void> future : futures) {
+                try {
+                    future.get();
+                } catch (ExecutionException error) {
+                    if (error.getCause() instanceof ObjectiveException) {
+                        ObjectiveException oe = (ObjectiveException) error.getCause();
+                        if (oe.getStatus() == 401 || oe.getStatus() == 403 || oe.getStatus() == 409) {
+                            for (Future<Void> other : futures) other.cancel(true);
+                            throw oe;
+                        }
+                    }
+                    ObjectiveException fatal = fatalError.get();
+                    if (fatal != null) {
+                        for (Future<Void> other : futures) other.cancel(true);
+                        throw fatal;
+                    }
+                    throw new ObjectiveException(503, "字幕校订任务执行失败，请稍后重试");
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    for (Future<Void> other : futures) other.cancel(true);
+                    throw new ObjectiveException(503, "字幕校订任务已中断");
+                }
+            }
+            ObjectiveException fatal = fatalError.get();
+            if (fatal != null) {
+                throw fatal;
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
         List<Map<String, Object>> outputSegments = new ArrayList<>(total);
         int changedCount = 0;
-        int failedBatches = 0;
-        String lastModel = null;
-
-        for (int start = 0; start < total; start += BATCH_SIZE) {
+        for (int bIdx = 0; bIdx < totalBatches; bIdx++) {
+            int start = bIdx * BATCH_SIZE;
             int end = Math.min(total, start + BATCH_SIZE);
-            List<Map<String, Object>> batchInput = new ArrayList<>(end - start);
-            Map<Integer, String> preCleanedMap = new HashMap<>(end - start);
-            for (int idx = start; idx < end; idx++) {
-                String pre = KnowledgeTextCleaner.cleanSubtitleText(transcript.segments.get(idx).text);
-                preCleanedMap.put(idx, pre);
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("i", idx);
-                item.put("t", pre.isEmpty() ? "" : pre);
-                batchInput.add(item);
-            }
-            Map<Integer, String> revised = null;
-            try {
-                Map<String, Object> payload = new LinkedHashMap<>();
-                payload.put("title", safeTitle);
-                payload.put("segments", batchInput);
-                List<Map<String, String>> messages = Arrays.asList(
-                        message("system", SYSTEM_PROMPT),
-                        message("user", encode(payload))
-                );
-                Map<String, Object> answer = assistant.generateFromMaterial(messages, fingerprint, () -> knowledge.admin());
-                if (answer.get("model") instanceof String) {
-                    lastModel = (String) answer.get("model");
-                }
-                revised = parseBatchResponse((String) answer.get("content"), start, end);
-                if (revised == null) {
-                    failedBatches++;
-                    LOG.warn("Video proofread batch {}-{} returned unparseable JSON", start, end - 1);
-                }
-            } catch (ObjectiveException e) {
-                if (e.getStatus() == 401 || e.getStatus() == 403 || e.getStatus() == 409) {
-                    throw e;
-                }
-                failedBatches++;
-                LOG.warn("Video proofread batch {}-{} failed: status={} type={}", start, end - 1, e.getStatus(), e.getClass().getSimpleName());
-            } catch (RuntimeException e) {
-                failedBatches++;
-                LOG.warn("Video proofread batch {}-{} failed: type={}", start, end - 1, e.getClass().getSimpleName());
-            }
-
+            Map<Integer, String> preCleanedMap = preCleanedByBatch.get(bIdx);
+            Map<Integer, String> revised = revisedByBatch.get(bIdx);
             for (int idx = start; idx < end; idx++) {
                 VideoTranscript.Speech orig = transcript.segments.get(idx);
                 String pre = preCleanedMap.get(idx);
@@ -152,9 +272,10 @@ public class KnowledgeVideoProofreader {
         result.put("changedCount", changedCount);
         result.put("totalSegments", total);
         result.put("batches", totalBatches);
-        result.put("failedBatches", failedBatches);
-        if (lastModel != null) {
-            result.put("model", lastModel);
+        result.put("failedBatches", failedBatchCounter.get());
+        String model = lastModel.get();
+        if (model != null) {
+            result.put("model", model);
         }
         return result;
     }

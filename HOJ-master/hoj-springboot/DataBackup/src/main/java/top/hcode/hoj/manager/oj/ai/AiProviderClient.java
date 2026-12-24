@@ -20,6 +20,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Student-configured provider. Each structured request exposes one allowed function. */
 @Component
@@ -29,6 +30,7 @@ public class AiProviderClient {
     private static final int DEFAULT_SOCKET_TIMEOUT_MS = 45_000;
     @Autowired private AiEndpointPolicy endpoints;
     @Autowired private ObjectMapper json;
+    @Autowired(required = false) private AiTraceService traceService;
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "ai-request-deadline"); thread.setDaemon(true); return thread;
     });
@@ -180,7 +182,9 @@ public class AiProviderClient {
                 + (usePreference ? "学生要求站内应用已保存偏好。创建时可省略未提供的 dates 和 minutes，由本站补齐。" : "缺少必要数据可用文字提醒补充。"));
         question.put("role", "user");
         question.put("content", utterance);
-        return request(baseUrl, model, key, Arrays.asList(instruction, question), 512, true, deadline, beforeSend, PlanningCommand.tool(json));
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return request(baseUrl, model, key, Arrays.asList(instruction, question), 512, true, deadline, beforeSend, PlanningCommand.tool(json));
+        }
     }
 
     Completion todo(String baseUrl,String model,String key,List<Map<String,String>> turns,String operation,
@@ -188,14 +192,18 @@ public class AiProviderClient {
         List<Map<String,String>> messages=new ArrayList<>();
         messages.add(AiTodoCommand.instruction(operation,recent));
         messages.addAll(turns);
-        return request(baseUrl,model,key,messages,1024,true,deadline,beforeSend,AiTodoCommand.tool(json,operation));
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return request(baseUrl,model,key,messages,1024,true,deadline,beforeSend,AiTodoCommand.tool(json,operation));
+        }
     }
 
     Completion pomodoro(String baseUrl,String model,String key,List<Map<String,String>> turns,String action,
                          long deadline,java.util.function.Consumer<Runnable> beforeSend) {
         String instruction="根据学生明确要求执行 adjust_pomodoro，action 固定为 "+action+"。"
                 +"只填写学生明确给定的内容。未区分时长类型时按专注时长填写。mode 只用于明确选择专注或休息并开始。";
-        return learningTool(baseUrl,model,key,turns,instruction,AiPomodoroCommand.tool(json,action),deadline,beforeSend);
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return learningTool(baseUrl,model,key,turns,instruction,AiPomodoroCommand.tool(json,action),deadline,beforeSend);
+        }
     }
 
     Completion trainingList(String baseUrl,String model,String key,List<Map<String,String>> turns,Map<String,Object> offer,
@@ -208,7 +216,9 @@ public class AiProviderClient {
         List<Map<String,String>> messages=new ArrayList<>();
         messages.add(material);
         messages.addAll(turns);
-        return learningTool(baseUrl,model,key,messages,instruction,AiTrainingListCommand.tool(json,offer),deadline,beforeSend);
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return learningTool(baseUrl,model,key,messages,instruction,AiTrainingListCommand.tool(json,offer),deadline,beforeSend);
+        }
     }
 
     Completion studyPlan(String baseUrl,String model,String key,List<Map<String,String>> turns,String operation,
@@ -224,7 +234,9 @@ public class AiProviderClient {
         messages.add(message("system",instruction));
         messages.add(message("user",json.valueToTree(PlanningData.fields("limits",limits,"previous",previous)).toString()));
         messages.addAll(turns);
-        return request(baseUrl,model,key,messages,2048,true,deadline,beforeSend,AiStudyPlanCommand.tool(json,operation));
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return request(baseUrl,model,key,messages,2048,true,deadline,beforeSend,AiStudyPlanCommand.tool(json,operation));
+        }
     }
 
     Completion diagram(String baseUrl,String model,String key,List<Map<String,String>> turns,JsonNode source,
@@ -243,7 +255,9 @@ public class AiProviderClient {
             messages.add(message("user",snapshot.toString()));
         }
         messages.addAll(turns);
-        return request(baseUrl,model,key,messages,1800,true,deadline,beforeSend,AiDiagramCommand.tool(json,extending));
+        try (AiTraceContext.Scope ignored = AiTraceContext.current() == null ? AiTraceContext.open("PLAN", null) : null) {
+            return request(baseUrl,model,key,messages,1800,true,deadline,beforeSend,AiDiagramCommand.tool(json,extending));
+        }
     }
 
     private static Map<String,String> message(String role,String content) {
@@ -282,14 +296,19 @@ public class AiProviderClient {
             if ("api.deepseek.com".equalsIgnoreCase(uri.getHost())) body.put("thinking", Collections.singletonMap("type", "disabled"));
         }
         final String resolvedToolName = toolName;
+        final AtomicLong ttftMs = new AtomicLong(-1L);
+        final long startedAt = System.currentTimeMillis();
         return sendWithRetry(uri, apiKey, body, outputTokens, tool == null, expiresAt, stream, beforeSend, response -> {
             if (stream && isEventStream(response)) {
-                return readStream(response, requireComplete, onDelta);
+                return readStream(response, requireComplete, onDelta, startedAt, ttftMs);
             }
             Completion result = reply(response, requireComplete, resolvedToolName);
-            if (stream && onDelta != null) onDelta.accept(result.content);
+            if (stream) {
+                ttftMs.compareAndSet(-1L, Math.max(0L, System.currentTimeMillis() - startedAt));
+                if (onDelta != null) onDelta.accept(result.content);
+            }
             return result;
-        }, false);
+        }, false, startedAt, ttftMs);
     }
 
     private AgentTurn executeAgentStep(String baseUrl, String model, String apiKey, List<Map<String, Object>> messages,
@@ -307,17 +326,23 @@ public class AiProviderClient {
                 body.put("thinking", Collections.singletonMap("type", "disabled"));
             }
         }
-        AgentTurn turn = sendWithRetry(uri, apiKey, body, outputTokens, true, expiresAt, false, null, this::readAgentTurn, true);
+        long startedAt = System.currentTimeMillis();
+        AtomicLong ttftMs = new AtomicLong(-1L);
+        AgentTurn turn = sendWithRetry(uri, apiKey, body, outputTokens, true, expiresAt, false, null, this::readAgentTurn, true, startedAt, ttftMs);
         return turn == null ? AgentTurn.unsupported() : turn;
     }
 
     private <T> T sendWithRetry(URI uri, String apiKey, Map<String, Object> body, int outputTokens, boolean allowTokenRetry,
                                 long expiresAt, boolean stream, java.util.function.Consumer<Runnable> beforeSend,
-                                ResponseReader<T> reader, boolean tolerateToolsUnsupported) {
+                                ResponseReader<T> reader, boolean tolerateToolsUnsupported,
+                                long startedAt, AtomicLong ttftMs) {
         HttpPost request = new HttpPost(uri);
         long maxWindow = outputTokens >= 4096 ? LONG_FORM_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
         long remaining = Math.min(maxWindow, expiresAt - System.currentTimeMillis());
-        if (remaining <= 0) throw new ObjectiveException(504, "连接超时：本次模型请求已超时，可稍后重试");
+        if (remaining <= 0) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "TIMEOUT");
+            throw new ObjectiveException(504, "连接超时：本次模型请求已超时，可稍后重试");
+        }
         int socketTimeout = (int) Math.min(Math.max(remaining, 1_000L), outputTokens >= 4096 ? LONG_FORM_TIMEOUT_MS : DEFAULT_SOCKET_TIMEOUT_MS);
         ScheduledFuture<?> deadline = deadlines.schedule(request::abort, remaining, TimeUnit.MILLISECONDS);
         try (CloseableHttpClient client = HttpClients.custom()
@@ -334,6 +359,7 @@ public class AiProviderClient {
                     if (status != 200) {
                         JsonNode error = providerError(response);
                         if (tolerateToolsUnsupported && status == 400 && isToolsUnsupported(error)) {
+                            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "OK", "TOOLS_UNSUPPORTED");
                             return null;
                         }
                         if (allowTokenRetry && attempt == 0 && status == 400 && "unsupported_parameter".equals(error.path("code").asText())
@@ -342,24 +368,93 @@ public class AiProviderClient {
                         }
                         throw providerFailure(status, error);
                     }
-                    return reader.read(response);
+                    T value = reader.read(response);
+                    Map<String, Long> usage = extractUsage(value);
+                    recordProviderTrace(uri, body, usage, startedAt, ttftMs, stream, "OK", null);
+                    return value;
                 }
             }
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "UPSTREAM_ERROR");
             throw new ObjectiveException(502, "AI 服务未能完成回复");
-        } catch (ObjectiveException e) { throw e; }
-        catch (AiEndpointPolicy.NonPublicAddressException e) {
+        } catch (PlanningReplyException e) {
+            recordProviderTrace(uri, body, e.usage, startedAt, ttftMs, stream, "ERROR", "PLANNING_UNPARSEABLE");
+            throw e;
+        } catch (ObjectiveException e) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "HTTP_" + e.getStatus());
+            throw e;
+        } catch (AiEndpointPolicy.NonPublicAddressException e) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "NON_PUBLIC_ADDRESS");
             throw new ObjectiveException(502, "连接问题：后端把模型域名解析成了非公网地址，请检查服务器 DNS 或代理的 Fake-IP 设置");
         } catch (java.net.UnknownHostException e) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "UNKNOWN_HOST");
             throw new ObjectiveException(502, "连接问题：后端无法解析模型域名，请核对 API 地址及服务器 DNS");
         } catch (javax.net.ssl.SSLException e) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "SSL_ERROR");
             throw new ObjectiveException(502, "连接问题：本站与模型服务的 HTTPS 握手失败，请检查服务地址和证书");
         } catch (java.net.SocketTimeoutException | org.apache.http.conn.ConnectTimeoutException e) {
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "TIMEOUT");
             throw new ObjectiveException(504, "连接超时：模型服务未及时响应，请稍后重试");
         } catch (IOException e) {
+            String code = request.isAborted() ? "TIMEOUT" : "IO_ERROR";
+            recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", code);
             if (request.isAborted()) throw new ObjectiveException(504, "连接超时：本次模型请求已超时，可稍后重试");
             throw new ObjectiveException(502, "连接问题：本站未收到模型服务的有效响应，请核对 API 地址或联系管理员检查出站网络");
         }
         finally { deadline.cancel(false); }
+    }
+
+    private Map<String, Long> extractUsage(Object result) {
+        if (result instanceof Completion && ((Completion) result).usage != null) {
+            return ((Completion) result).usage;
+        }
+        if (result instanceof AgentTurn && ((AgentTurn) result).usage != null) {
+            return ((AgentTurn) result).usage;
+        }
+        return Collections.emptyMap();
+    }
+
+    private void recordProviderTrace(URI uri, Map<String, Object> body, Map<String, Long> usage,
+                                     long startedAt, AtomicLong ttftMs, boolean stream,
+                                     String status, String errorCode) {
+        if (traceService == null) {
+            return;
+        }
+        try {
+            int latencyMs = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, System.currentTimeMillis() - startedAt));
+            Integer ttft = (stream && ttftMs != null && ttftMs.get() >= 0L)
+                    ? (int) Math.min(Integer.MAX_VALUE, ttftMs.get()) : null;
+            int promptTokens = usageInt(usage, "inputTokens");
+            int completionTokens = usageInt(usage, "outputTokens");
+            int cachedTokens = usageInt(usage, "cachedInputTokens");
+            String providerHost = uri == null ? null : uri.getHost();
+            String modelName = body != null && body.get("model") != null ? String.valueOf(body.get("model")) : null;
+            traceService.record(new AiTraceService.TraceRecord(
+                    AiTraceContext.currentTraceId(),
+                    AiTraceContext.currentUid(),
+                    AiTraceContext.currentScene("CHAT"),
+                    providerHost,
+                    modelName,
+                    AiTraceContext.currentKeySource("USER"),
+                    promptTokens,
+                    completionTokens,
+                    cachedTokens,
+                    latencyMs,
+                    ttft,
+                    AiTraceContext.consumeRagMs(),
+                    "ALLOW",
+                    null,
+                    status,
+                    errorCode
+            ));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int usageInt(Map<String, Long> usage, String key) {
+        if (usage == null) return 0;
+        Long val = usage.get(key);
+        if (val == null || val <= 0L) return 0;
+        return val > Integer.MAX_VALUE ? Integer.MAX_VALUE : val.intValue();
     }
 
     private boolean isToolsUnsupported(JsonNode error) {
@@ -495,7 +590,8 @@ public class AiProviderClient {
     }
 
     private Completion readStream(CloseableHttpResponse response, boolean requireComplete,
-                                  java.util.function.Consumer<String> onDelta) throws IOException {
+                                  java.util.function.Consumer<String> onDelta,
+                                  long startedAt, AtomicLong ttftMs) throws IOException {
         if (response.getEntity() == null) throw new ObjectiveException(502, "AI 服务返回了空内容");
         StringBuilder content = new StringBuilder();
         Map<String, Long> usage = new LinkedHashMap<>();
@@ -529,6 +625,9 @@ public class AiProviderClient {
                     if (!delta.isEmpty()) {
                         if (content.length() + delta.length() > 24000) {
                             throw new ObjectiveException(502, "AI 回复超过长度限制，请缩小提问范围");
+                        }
+                        if (ttftMs != null) {
+                            ttftMs.compareAndSet(-1L, Math.max(0L, System.currentTimeMillis() - startedAt));
                         }
                         content.append(delta);
                         if (onDelta != null) onDelta.accept(delta);

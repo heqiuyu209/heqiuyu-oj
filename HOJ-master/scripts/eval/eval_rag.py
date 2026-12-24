@@ -1,0 +1,105 @@
+"""Deterministic RAG retrieval evaluation script."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from eval_common import http_json, load_jsonl, quantiles
+
+
+def _is_hit(item: dict[str, Any], case: dict[str, Any]) -> bool:
+    expected_ids = set(case.get("expected_doc_ids") or [])
+    doc_id = str(item.get("documentId") or item.get("document_id") or "")
+    if expected_ids and doc_id in expected_ids:
+        return True
+    expected_keywords = [kw.lower() for kw in (case.get("expected_keywords") or [])]
+    if not expected_keywords:
+        return False
+    haystack = " ".join([
+        str(item.get("title") or ""),
+        str(item.get("headingPath") or ""),
+        str(item.get("excerpt") or ""),
+    ]).lower()
+    return any(kw in haystack for kw in expected_keywords)
+
+
+def evaluate_rag(
+    base_url: str,
+    dataset_path: Path,
+    headers: dict[str, str] | None = None,
+    endpoint: str = "/api/knowledge/search",
+    top_k: int = 5,
+) -> dict[str, Any]:
+    cases = load_jsonl(dataset_path)
+    pos_cases = [c for c in cases if not c.get("negative", False)]
+    neg_cases = [c for c in cases if c.get("negative", False)]
+
+    hits_1 = 0
+    hits_3 = 0
+    recall_5_sum = 0.0
+    mrr_sum = 0.0
+    latencies: list[float] = []
+    pos_scores: list[float] = []
+    neg_scores: list[float] = []
+    errors = 0
+
+    for case in cases:
+        payload = {"query": case["query"], "topK": top_k}
+        status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
+        latencies.append(latency_ms)
+        if status != 200:
+            errors += 1
+            continue
+        data = body.get("data") if isinstance(body.get("data"), dict) else body
+        items = data.get("items") if isinstance(data, dict) else []
+        if not isinstance(items, list):
+            items = []
+        top_score = None
+        if items and isinstance(items[0].get("score"), (int, float)):
+            top_score = float(items[0]["score"])
+        if case.get("negative", False):
+            if top_score is not None:
+                neg_scores.append(top_score)
+            continue
+        if top_score is not None:
+            pos_scores.append(top_score)
+        first_rank = None
+        matched_doc_ids: set[str] = set()
+        expected_ids = set(case.get("expected_doc_ids") or [])
+        for rank, item in enumerate(items[:top_k], start=1):
+            if _is_hit(item, case):
+                if first_rank is None:
+                    first_rank = rank
+                doc_id = str(item.get("documentId") or item.get("document_id") or "")
+                if doc_id:
+                    matched_doc_ids.add(doc_id)
+        if first_rank == 1:
+            hits_1 += 1
+        if first_rank is not None and first_rank <= 3:
+            hits_3 += 1
+        if first_rank is not None:
+            mrr_sum += 1.0 / first_rank
+        if expected_ids:
+            if matched_doc_ids & expected_ids:
+                recall_5_sum += len(matched_doc_ids & expected_ids) / len(expected_ids)
+            elif first_rank is not None:
+                recall_5_sum += 1.0
+        else:
+            recall_5_sum += 1.0 if first_rank is not None else 0.0
+
+    denom = max(1, len(pos_cases))
+    lat_q = quantiles(latencies)
+    return {
+        "total_cases": len(cases),
+        "positive_cases": len(pos_cases),
+        "negative_cases": len(neg_cases),
+        "errors": errors,
+        "hit_at_1": round(hits_1 / denom, 4),
+        "hit_at_3": round(hits_3 / denom, 4),
+        "recall_at_5": round(recall_5_sum / denom, 4),
+        "mrr": round(mrr_sum / denom, 4),
+        "avg_latency_ms": round(sum(latencies) / max(1, len(latencies)), 2),
+        "p95_latency_ms": lat_q["p95"],
+        "positive_score_quantiles": quantiles(pos_scores),
+        "negative_score_quantiles": quantiles(neg_scores),
+    }

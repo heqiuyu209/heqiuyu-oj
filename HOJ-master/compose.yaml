@@ -154,6 +154,10 @@ services:
       - ./sqlAndsetting/learning-review-note.sql:/docker-entrypoint-initdb.d/34-learning-review-note.sql:ro
       - ./sqlAndsetting/algorithm-trd.sql:/docker-entrypoint-initdb.d/35-algorithm-trd.sql:ro
       - ./sqlAndsetting/mcp-api-token.sql:/docker-entrypoint-initdb.d/36-mcp-api-token.sql:ro
+      - ./sqlAndsetting/knowledge-async-job.sql:/docker-entrypoint-initdb.d/37-knowledge-async-job.sql:ro
+      - ./sqlAndsetting/ai-observability.sql:/docker-entrypoint-initdb.d/38-ai-observability.sql:ro
+      - ./sqlAndsetting/knowledge-phase3.sql:/docker-entrypoint-initdb.d/39-knowledge-phase3.sql:ro
+      - ./sqlAndsetting/ai-policy.sql:/docker-entrypoint-initdb.d/40-ai-policy.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

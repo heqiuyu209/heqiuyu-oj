@@ -116,4 +116,42 @@ class KnowledgeAnswerTest {
         Map<String,Object> result=parse(reply(true,claim("说明",quote("K2","物理页号"))));
         assertEquals(sources().get(1),((List<?>)result.get("citations")).get(0));
     }
+    @Test void sentenceIdsBackfillAuthoritativeVerbatimQuotes()throws Exception{
+        Map<String,Object> ev=new LinkedHashMap<>();ev.put("citationId","K1");ev.put("sentenceIds",Arrays.asList("K1-S2","K1-S1"));
+        Map<String,Object> result=parse(reply(true,claim("说明前缀和。",ev)));
+        List<?> claims=(List<?>)result.get("claims");
+        Map<?,?> parsedClaim=(Map<?,?>)claims.get(0);
+        List<?> evidence=(List<?>)parsedClaim.get("evidence");
+        Map<?,?> first=(Map<?,?>)evidence.get(0);
+        assertEquals("K1",first.get("citationId"));
+        assertEquals(Arrays.asList("K1-S1","K1-S2"),first.get("sentenceIds"));
+        assertEquals("建立前缀和。 区间查询使用两个前缀值相减。",first.get("quote"));
+        assertEquals(Collections.singletonList(sources().get(0)),result.get("citations"));
+    }
+    @Test void invalidCrossCitationOrDuplicateSentenceIdsAreRejected()throws Exception{
+        Map<String,Object> wrongPrefix=new LinkedHashMap<>();wrongPrefix.put("citationId","K1");wrongPrefix.put("sentenceIds",Collections.singletonList("K2-S1"));
+        rejected(reply(true,claim("说明",wrongPrefix)));
+        Map<String,Object> missing=new LinkedHashMap<>();missing.put("citationId","K1");missing.put("sentenceIds",Collections.singletonList("K1-S99"));
+        rejected(reply(true,claim("说明",missing)));
+        Map<String,Object> dup=new LinkedHashMap<>();dup.put("citationId","K1");dup.put("sentenceIds",Arrays.asList("K1-S1","K1-S1"));
+        rejected(reply(true,claim("说明",dup)));
+    }
+    @Test void legacyQuotesToleratePunctuationWhitespaceAndMarkdownDriftWhileBackfillingVerbatim()throws Exception{
+        List<Map<String,Object>> src=Collections.singletonList(citation("K1","使用 **二分查找** 时，注意边界条件和向上取整。"));
+        String drifted=reply(true,claim("说明",quote("K1","使用 二分查找 时, 注意边界条件和向上取整.")));
+        Map<String,Object> result=KnowledgeAnswer.parse(drifted,src,json);
+        Map<?,?> ev=(Map<?,?>)((List<?>)((Map<?,?>)((List<?>)result.get("claims")).get(0)).get("evidence")).get(0);
+        assertEquals("使用 **二分查找** 时，注意边界条件和向上取整。",ev.get("quote"));
+        // Short drifted normalized strings (< 4 chars) remain rejected
+        rejected(reply(true,claim("说明",quote("K1","前 缀"))));
+    }
+    @Test void formatExcerptsForPromptIncludesDeterministicSentenceIds(){
+        List<Map<String,Object>> formatted=KnowledgeAnswer.formatExcerptsForPrompt(sources());
+        List<?> sentences=(List<?>)formatted.get(0).get("sentences");
+        assertEquals(2,sentences.size());
+        assertEquals("K1-S1",((Map<?,?>)sentences.get(0)).get("id"));
+        assertEquals("建立前缀和。",((Map<?,?>)sentences.get(0)).get("text"));
+        assertEquals("K1-S2",((Map<?,?>)sentences.get(1)).get("id"));
+        assertEquals("区间查询使用两个前缀值相减。",((Map<?,?>)sentences.get(1)).get("text"));
+    }
 }

@@ -41,6 +41,7 @@ public class AiAssistantManager {
     @Autowired(required = false) private AiAgentTools agentTools;
     @Autowired(required = false) private AiSampleRunner sampleRunner;
     @Autowired(required = false) private AiSharedModelService sharedModels;
+    @Autowired(required = false) private AiTraceService traceService;
     @Autowired(required = false) private SemanticClaimStore claimStore;
     @Autowired(required = false) private CodeHabitMemoryService codeHabitMemory;
     @Autowired(required = false) private AiSubmissionTrajectoryService submissionTrajectory;
@@ -77,7 +78,16 @@ public class AiAssistantManager {
         return owner instanceof String && !((String) owner).isEmpty() ? (String) owner : uid;
     }
     boolean consumeSharedQuota(String uid, Map<String, Object> row) {
-        return sharedModels != null && sharedModels.consumeQuotaIfShared(uid, row);
+        AiTraceContext.setKeySourceFromSetting(row);
+        if (sharedModels == null) return false;
+        try {
+            return sharedModels.consumeQuotaIfShared(uid, row);
+        } catch (ObjectiveException e) {
+            if (traceService != null && (e.getStatus() == 429 || e.getStatus() == 403)) {
+                traceService.recordGuard(uid, AiTraceContext.currentScene("CHAT"), "DENY", "QUOTA_EXCEEDED", "HTTP_" + e.getStatus());
+            }
+            throw e;
+        }
     }
     void refundSharedQuota(String uid, boolean consumed) {
         if (consumed && sharedModels != null) sharedModels.refundQuota(uid, true);
@@ -199,12 +209,14 @@ public class AiAssistantManager {
     }
     public Map<String, Object> chat(AiDTO.Chat dto, AiStreamSink sink) {
         String uid = uid();
-        access.requireChat(uid);
-        if (AiStreamSink.safe(sink) == AiStreamSink.NOOP) return chatAuthorized(uid, dto, AiStreamSink.NOOP);
-        GuardedStream stream = new GuardedStream(uid, sink);
-        Map<String, Object> result = chatAuthorized(uid, dto, stream);
-        stream.flush();
-        return result;
+        try (AiTraceContext.Scope ignored = AiTraceContext.open("CHAT", uid)) {
+            access.requireChat(uid);
+            if (AiStreamSink.safe(sink) == AiStreamSink.NOOP) return chatAuthorized(uid, dto, AiStreamSink.NOOP);
+            GuardedStream stream = new GuardedStream(uid, sink);
+            Map<String, Object> result = chatAuthorized(uid, dto, stream);
+            stream.flush();
+            return result;
+        }
     }
 
     // Authorize each outgoing batch, including text buffered when a contest starts.
@@ -355,7 +367,7 @@ public class AiAssistantManager {
                     agentMessages.add(toolResultMessage(call.id, exec.content));
                 }
                 if (session.knowledgeRequested) {
-                    return groundedAgentReply(session, agentMessages, baseUrl, model, key, deadline);
+                    return groundedAgentReply(session, agentMessages, baseUrl, model, key, deadline, stream);
                 }
             }
             if (!unsupported) {
@@ -526,7 +538,8 @@ public class AiAssistantManager {
     }
 
     private Map<String, Object> groundedAgentReply(AiAgentTools.Session session, List<Map<String, Object>> messages,
-                                                   String baseUrl, String model, String key, long deadline) {
+                                                   String baseUrl, String model, String key, long deadline,
+                                                   AiStreamSink stream) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("toolTrace", session.trace);
         result.put("sourceItems", session.sourceItems);
@@ -539,19 +552,43 @@ public class AiAssistantManager {
             result.put("content", "已找到相关讲义，可展开查看原文。");
             return result;
         }
-        KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(session.latestQuestion);
-        messages.add(PlanningData.fields("role", "system", "content", "依据 lookup_knowledge 返回的片段作答。"
-                + KnowledgeAnswer.INSTRUCTION + (plan.structured() ? KnowledgeQuestionPlan.INSTRUCTION : "")));
-        if (plan.structured()) {
-            messages.add(PlanningData.fields("role", "user", "content", encodeSafe(PlanningData.fields("questions", plan.material()))));
+        List<Map<String, Object>> references = new ArrayList<>();
+        for (Map<String, Object> item : session.sourceItems) {
+            Map<String, Object> ref = new LinkedHashMap<>();
+            String title = item.get("title") == null ? "站内讲义" : String.valueOf(item.get("title"));
+            String heading = item.get("headingPath") == null ? "" : String.valueOf(item.get("headingPath"));
+            String label = item.get("timestampLabel") != null
+                    ? "[" + title + " " + item.get("timestampLabel") + "]"
+                    : (heading.isEmpty() ? "[" + title + "]" : "[" + title + " · " + heading + "]");
+            ref.put("citationId", item.get("citationId"));
+            ref.put("label", label);
+            if (item.get("url") != null) ref.put("url", item.get("url"));
+            if (item.get("excerpt") != null) ref.put("excerpt", item.get("excerpt"));
+            references.add(ref);
         }
+        messages.add(PlanningData.fields("role", "system", "content",
+                "已为你检索到站内权威讲义与视频片段。请用自然、启发式的苏格拉底口吻回答学生问题，不要输出 JSON 对象。"
+                        + "避免直接给出完整 AC 代码或答案；先帮助理解核心概念、边界条件和思考方向，并提出 1 个引导性问题。"
+                        + "引用资料时，请在正文中自然标注对应标签（例如 `[文档标题 MM:SS]` 或 `[文档标题 · 章节]`），"
+                        + "不要编造未出现在参考列表中的资料、时间戳或链接；若现有片段不足以覆盖某一部分，请如实说明。"));
+        Map<String, Object> groundingMaterial = new LinkedHashMap<>();
+        groundingMaterial.put("references", references);
+        messages.add(PlanningData.fields("role", "user", "content", encodeSafe(groundingMaterial)));
         try {
-            String reply = provider.agentStep(baseUrl, model, key, messages, Collections.emptyList(), 2048, deadline).content;
-            result.putAll(KnowledgeAnswer.parse(reply, session.sourceItems, json, plan));
+            stream.onStatus("正在结合站内讲义生成启发式解答...");
+            String reply = stream == AiStreamSink.NOOP
+                    ? provider.agentStep(baseUrl, model, key, messages, Collections.emptyList(), 2048, deadline).content
+                    : provider.streamMessages(baseUrl, model, key, messages, 2048, deadline, stream::onDelta).content;
+            if (reply == null || reply.trim().isEmpty()) {
+                result.put("generationFailed", true);
+                result.put("content", "未能生成讲解，请直接查看下方讲义原文。");
+            } else {
+                result.put("content", reply.trim());
+            }
         } catch (ObjectiveException e) {
             if (e.getStatus() == 401 || e.getStatus() == 403) throw e;
             result.put("generationFailed", true);
-            result.put("content", "未能生成可核验的解释，请查看讲义原文。");
+            result.put("content", "未能生成讲解，请查看讲义原文。");
         }
         session.sources.forEach(knowledge::verify);
         return result;
@@ -804,7 +841,8 @@ public class AiAssistantManager {
                 break;
             case LEARNING:
                 instruction += "先说目标知识点，再说明建议先学什么、再学什么和如何回到本题。"
-                        + "优先使用给出的学习顺序和一个起步练习。自述或练习记录只用于决定起点，缺少记录不能推断没学过。";
+                        + "优先使用给出的学习顺序、learningPathLessons 中的站内路线小节、canonicalTopicLectures 与 excerpts 中的讲义或 `[文档标题 MM:SS]` 视频时间戳。"
+                        + "自述或练习记录只用于决定起点，缺少记录不能推断没学过。";
                 break;
             case SUBMISSION:
             case EDITOR:
@@ -838,70 +876,82 @@ public class AiAssistantManager {
     }
 
     Map<String,Object> generateFromMaterial(List<Map<String,String>> messages,String modelFingerprint,Runnable verifySource){
-        String uid=uid();access.requireChat(uid);verifySource.run();
-        Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先在 AI 助教中配置本人的 API 地址、模型和 API Key");
-        confirmedModel(row,modelFingerprint);
-        if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
-        String requestId=UUID.randomUUID().toString();boolean acquired=false;boolean quotaConsumed=false;boolean upstreamDone=false;
-        try{
-            access.acquire(uid,requestId,160_000L);acquired=true;
-            String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
-            access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
-            quotaConsumed=consumeSharedQuota(uid,row);
-            String content=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,8192);
-            upstreamDone=true;
-            access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
-            Map<String,Object> result=new LinkedHashMap<>();result.put("content",content);result.put("model",row.get("model"));return result;
-        }finally{if(quotaConsumed&&!upstreamDone)refundSharedQuota(uid,true);if(acquired)access.release(uid,requestId);capacity.release();}
+        return generateFromMaterialForActor(uid(), messages, modelFingerprint, verifySource);
+    }
+
+    Map<String,Object> generateFromMaterialForActor(String uid,List<Map<String,String>> messages,String modelFingerprint,Runnable verifySource){
+        boolean opened = AiTraceContext.current() == null;
+        try (AiTraceContext.Scope ignored = opened ? AiTraceContext.open("CHAT", uid) : null) {
+            AiTraceContext.setUid(uid);
+            access.requireChat(uid);verifySource.run();
+            Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先在 AI 助教中配置本人的 API 地址、模型和 API Key");
+            confirmedModel(row,modelFingerprint);
+            if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
+            String requestId=UUID.randomUUID().toString();boolean acquired=false;boolean quotaConsumed=false;boolean upstreamDone=false;
+            try{
+                access.acquire(uid,requestId,160_000L);acquired=true;
+                String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
+                access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
+                quotaConsumed=consumeSharedQuota(uid,row);
+                String content=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,8192);
+                upstreamDone=true;
+                access.requireChat(uid);verifyModel(uid,modelFingerprint);verifySource.run();
+                Map<String,Object> result=new LinkedHashMap<>();result.put("content",content);result.put("model",row.get("model"));return result;
+            }finally{if(quotaConsumed&&!upstreamDone)refundSharedQuota(uid,true);if(acquired)access.release(uid,requestId);capacity.release();}
+        }
     }
     @SuppressWarnings("unchecked")
     public Map<String, Object> answerKnowledge(KnowledgeDTO.Question dto) {
-        String uid=uid(); access.requireChat(uid);
-        if(dto==null)throw new ObjectiveException(400,"请填写知识库问题");
-        // No opt-in: do not even load provider settings, decrypt a key or call a model.
-        if(!dto.isAllowModelExcerpts())return knowledge.search(dto.getSearch());
-        Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先配置 AI 助教的模型服务");
-        String modelFingerprint=confirmedModel(row,dto.getModelFingerprint());
-        if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
-        String requestId=UUID.randomUUID().toString();boolean acquired=false;
-        try{
-            access.acquire(uid,requestId);acquired=true;
-            KnowledgeManager.Context context=knowledge.retrieve(uid,dto.getSearch());
-            Map<String,Object> result=knowledge.view(context);
-            if (dto.getEvidenceFingerprint() != null && !dto.getEvidenceFingerprint().equals(result.get("evidenceFingerprint")))
-                throw new ObjectiveException(409, "参考资料已变化，请重新查询后再继续解释");
-            List<Map<String,Object>> citations=(List<Map<String,Object>>)result.get("items");
-            KnowledgeQuestionPlan questionPlan=KnowledgeQuestionPlan.from(context.query);
-            if(citations.isEmpty()){result.put("content",KnowledgeAnswer.INSUFFICIENT);result.put("answerable",false);result.put("answerCoverage","insufficient");result.put("unansweredQuestions",questionPlan.unanswered());result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;}
-            List<Map<String,String>> messages=new ArrayList<>();messages.add(message("system",INSTRUCTION));
-            messages.add(message("system",KnowledgeAnswer.INSTRUCTION+(questionPlan.structured()?KnowledgeQuestionPlan.INSTRUCTION:"")));
-            Map<String,Object> material=new LinkedHashMap<>();material.put("question",context.query);
-            if(questionPlan.structured())material.put("questions",questionPlan.material());
-            List<Map<String,Object>> excerpts=new ArrayList<>();
-            for(Map<String,Object> citation:citations){Map<String,Object> excerpt=new LinkedHashMap<>();for(String field:Arrays.asList("citationId","title","headingPath","excerpt"))excerpt.put(field,citation.get(field));excerpts.add(excerpt);}
-            material.put("excerpts",excerpts);
-            try{messages.add(message("user",json.writeValueAsString(material)));}catch(Exception e){throw new ObjectiveException(503,"知识库上下文暂不可用");}
-            verifyModel(uid,modelFingerprint);
-            String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
-            knowledge.verify(context);access.requireChat(uid);
-            verifyModel(uid,modelFingerprint);
-            boolean quotaConsumed=consumeSharedQuota(uid,row);
-            Map<String,Object> answer=null;ObjectiveException generationFailure=null;
+        String uid=uid();
+        try (AiTraceContext.Scope ignored = AiTraceContext.open("KNOWLEDGE", uid)) {
+            access.requireChat(uid);
+            if(dto==null)throw new ObjectiveException(400,"请填写知识库问题");
+            // No opt-in: do not even load provider settings, decrypt a key or call a model.
+            if(!dto.isAllowModelExcerpts())return knowledge.search(dto.getSearch());
+            Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先配置 AI 助教的模型服务");
+            String modelFingerprint=confirmedModel(row,dto.getModelFingerprint());
+            if(!capacity.tryAcquire())throw new ObjectiveException(429,"AI 助教当前繁忙，请稍后再试");
+            String requestId=UUID.randomUUID().toString();boolean acquired=false;
             try{
-                // A syntactically valid JSON prefix is not proof that generation finished.
-                String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,2048);
-                answer=KnowledgeAnswer.parse(reply,citations,json,questionPlan);
-            }catch(ObjectiveException error){generationFailure=error;refundSharedQuota(uid,quotaConsumed);}
-            // A generation error must not bypass current source, contest or model checks.
-            knowledge.verify(context);access.requireChat(uid);verifyModel(uid,modelFingerprint);
-            result.put("model",row.get("model"));result.put("modelFingerprint",modelFingerprint);result.put("excerptsSent",true);
-            if(generationFailure!=null){
-                result.put("modelUsed",false);result.put("modelAttempted",true);result.put("generationFailed",true);
-                result.put("generationError",generationFailure.getMessage());result.remove("answerable");result.put("content",null);result.remove("answerCoverage");result.put("unansweredQuestions",Collections.emptyList());
-                result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;
-            }
-            result.putAll(answer);result.put("modelUsed",true);return result;
-        }finally{if(acquired)access.release(uid,requestId);capacity.release();}
+                access.acquire(uid,requestId);acquired=true;
+                KnowledgeManager.Context context=knowledge.retrieve(uid,dto.getSearch());
+                Map<String,Object> result=knowledge.view(context);
+                if (dto.getEvidenceFingerprint() != null && !dto.getEvidenceFingerprint().equals(result.get("evidenceFingerprint")))
+                    throw new ObjectiveException(409, "参考资料已变化，请重新查询后再继续解释");
+                List<Map<String,Object>> citations=(List<Map<String,Object>>)result.get("items");
+                KnowledgeQuestionPlan questionPlan=KnowledgeQuestionPlan.from(context.query);
+                if(citations.isEmpty()){
+                    if (traceService != null) traceService.recordNonLlmOk(uid, "KNOWLEDGE", 0, AiTraceContext.consumeRagMs());
+                    result.put("content",KnowledgeAnswer.INSUFFICIENT);result.put("answerable",false);result.put("answerCoverage","insufficient");result.put("unansweredQuestions",questionPlan.unanswered());result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;
+                }
+                List<Map<String,String>> messages=new ArrayList<>();messages.add(message("system",INSTRUCTION));
+                messages.add(message("system",KnowledgeAnswer.INSTRUCTION+(questionPlan.structured()?KnowledgeQuestionPlan.INSTRUCTION:"")));
+                Map<String,Object> material=new LinkedHashMap<>();material.put("question",context.query);
+                if(questionPlan.structured())material.put("questions",questionPlan.material());
+                material.put("excerpts", KnowledgeAnswer.formatExcerptsForPrompt(citations));
+                try{messages.add(message("user",json.writeValueAsString(material)));}catch(Exception e){throw new ObjectiveException(503,"知识库上下文暂不可用");}
+                verifyModel(uid,modelFingerprint);
+                String key=secrets.decrypt(secretOwner(row,uid),(String)row.get("base_url"),(String)row.get("model"),(String)row.get("key_ciphertext"));
+                knowledge.verify(context);access.requireChat(uid);
+                verifyModel(uid,modelFingerprint);
+                boolean quotaConsumed=consumeSharedQuota(uid,row);
+                Map<String,Object> answer=null;ObjectiveException generationFailure=null;
+                try{
+                    // A syntactically valid JSON prefix is not proof that generation finished.
+                    String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,2048);
+                    answer=KnowledgeAnswer.parse(reply,citations,json,questionPlan);
+                }catch(ObjectiveException error){generationFailure=error;refundSharedQuota(uid,quotaConsumed);}
+                // A generation error must not bypass current source, contest or model checks.
+                knowledge.verify(context);access.requireChat(uid);verifyModel(uid,modelFingerprint);
+                result.put("model",row.get("model"));result.put("modelFingerprint",modelFingerprint);result.put("excerptsSent",true);
+                if(generationFailure!=null){
+                    result.put("modelUsed",false);result.put("modelAttempted",true);result.put("generationFailed",true);
+                    result.put("generationError",generationFailure.getMessage());result.remove("answerable");result.put("content",null);result.remove("answerCoverage");result.put("unansweredQuestions",Collections.emptyList());
+                    result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;
+                }
+                result.putAll(answer);result.put("modelUsed",true);return result;
+            }finally{if(acquired)access.release(uid,requestId);capacity.release();}
+        }
     }
     @SuppressWarnings("unchecked")
     public Map<String, Object> explain(AiDTO.RecommendationExplanation dto) {

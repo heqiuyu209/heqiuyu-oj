@@ -1,21 +1,105 @@
 package top.hcode.hoj.manager.oj.ai;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import java.io.*;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 
 /** Binary sources never have public paths; document/version ACL remains authoritative. */
 @Component
 public class KnowledgePdfManager {
+    private static final String STORAGE_PATH_PATTERN = "pdfs/[a-f0-9]{32}\\.pdf";
+
     @Autowired private KnowledgeManager knowledge;
     @Autowired private RagServiceClient parser;
     @Autowired private JdbcTemplate jdbc;
+    @Value("${hoj.knowledge.media-dir:}") private String mediaDirectory = "";
     private final Semaphore uploads = new Semaphore(1), downloads = new Semaphore(1);
+
+    static String storePdfToDisk(String mediaDirectory, byte[] data) {
+        if (mediaDirectory == null || mediaDirectory.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            Path root = Paths.get(mediaDirectory).toAbsolutePath().normalize();
+            if (root.equals(root.getRoot())) throw new IOException("Refusing root directory");
+            Path pdfDir = root.resolve("pdfs").normalize();
+            if (!pdfDir.startsWith(root)) throw new IOException("Invalid pdf directory");
+            Files.createDirectories(pdfDir);
+            String fileName = UUID.randomUUID().toString().replace("-", "") + ".pdf";
+            Path target = pdfDir.resolve(fileName).normalize();
+            Path tmp = pdfDir.resolve("staged-" + fileName + ".part").normalize();
+            if (!target.getParent().equals(pdfDir) || !tmp.getParent().equals(pdfDir)) {
+                throw new IOException("Invalid target path");
+            }
+            Files.write(tmp, data, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp, target);
+            }
+            return "pdfs/" + fileName;
+        } catch (IOException e) {
+            throw new ObjectiveException(503, "PDF 原件落盘失败，请稍后重试");
+        }
+    }
+
+    static void deleteStoredPdfQuietly(String mediaDirectory, String storagePath) {
+        if (mediaDirectory == null || mediaDirectory.trim().isEmpty()
+                || storagePath == null || !storagePath.matches(STORAGE_PATH_PATTERN)) {
+            return;
+        }
+        try {
+            Path root = Paths.get(mediaDirectory).toAbsolutePath().normalize();
+            Path pdfDir = root.resolve("pdfs").normalize();
+            Path target = root.resolve(storagePath).normalize();
+            if (target.getParent().equals(pdfDir)) {
+                Files.deleteIfExists(target);
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    static byte[] readStoredBytes(String mediaDirectory, Map<String, Object> row) {
+        Object rawPath = row.get("storage_path");
+        byte[] bytes;
+        if (rawPath instanceof String && !((String) rawPath).trim().isEmpty()) {
+            String storagePath = ((String) rawPath).trim();
+            if (!storagePath.matches(STORAGE_PATH_PATTERN)
+                    || mediaDirectory == null || mediaDirectory.trim().isEmpty()) {
+                throw new ObjectiveException(503, "PDF 原件路径校验失败，请联系管理员");
+            }
+            try {
+                Path root = Paths.get(mediaDirectory).toAbsolutePath().normalize();
+                Path pdfDir = root.resolve("pdfs").normalize();
+                Path file = root.resolve(storagePath).normalize();
+                if (!file.getParent().equals(pdfDir) || Files.isSymbolicLink(file) || !Files.isRegularFile(file)) {
+                    throw new IOException("Invalid PDF storage file");
+                }
+                bytes = Files.readAllBytes(file);
+            } catch (IOException e) {
+                throw new ObjectiveException(503, "PDF 原件缺失或不可读，请联系管理员");
+            }
+        } else {
+            Object blob = row.get("source_data");
+            if (!(blob instanceof byte[])) {
+                throw new ObjectiveException(503, "PDF 原件校验失败，请联系管理员");
+            }
+            bytes = (byte[]) blob;
+        }
+        if (bytes.length < 5 || bytes.length > KnowledgeLimits.PDF_BYTES
+                || bytes.length != ((Number) row.get("byte_length")).intValue()
+                || !RagServiceClient.hash(bytes).equals(row.get("source_hash"))) {
+            throw new ObjectiveException(503, "PDF 原件校验失败，请联系管理员");
+        }
+        return bytes;
+    }
 
     public interface PdfWriter { void write(String name, byte[] data) throws IOException; }
 
@@ -168,11 +252,10 @@ public class KnowledgePdfManager {
     private Map<String,Object> load(String id, int version, boolean requireParsed) {
         List<Map<String,Object>> rows = jdbc.queryForList("SELECT s.*,v.content,v.format,v.title,v.state,l.layout_json FROM knowledge_source s JOIN knowledge_version v ON v.document_id=s.document_id AND v.version=s.version LEFT JOIN knowledge_pdf_layout l ON l.document_id=s.document_id AND l.version=s.version WHERE s.document_id=? AND s.version=?", id, version);
         if (rows.isEmpty() || !"pdf".equals(rows.get(0).get("format"))) throw new ObjectiveException(404, "PDF 原件不存在或已撤回");
-        Map<String,Object> row = rows.get(0); Object bytes = row.get("source_data");
+        Map<String,Object> row = rows.get(0);
         if (!Arrays.asList("NATIVE","NATIVE_REVIEWED","OCR","OCR_REVIEWED").contains(row.get("extraction_mode"))) throw new ObjectiveException(503, "PDF 提取方式无效，请联系管理员");
-        if (!(bytes instanceof byte[]) || ((byte[])bytes).length < 5 || ((byte[])bytes).length > KnowledgeLimits.PDF_BYTES
-                || ((byte[])bytes).length != ((Number)row.get("byte_length")).intValue()
-                || !RagServiceClient.hash((byte[])bytes).equals(row.get("source_hash"))) throw new ObjectiveException(503, "PDF 原件校验失败，请联系管理员");
+        byte[] verified = readStoredBytes(mediaDirectory, row);
+        row.put("source_data", verified);
         sourceName((String)row.get("source_name"));
         int count = ((Number)row.get("pages")).intValue();
         if ("EXTRACTING".equals(row.get("state")) || "FAILED".equals(row.get("state")) && count == 0) {

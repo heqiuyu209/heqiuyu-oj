@@ -101,10 +101,44 @@ public class RagServiceClient {
                 || !("markdown".equals(dto.getFormat()) || "text".equals(dto.getFormat()) || "pdf".equals(dto.getFormat()) || "video".equals(dto.getFormat())))
             throw new ObjectiveException(400, "知识库入库内容无效");
         if("video".equals(dto.getFormat()))try{VideoTranscript.parse(dto.getContent());}catch(IllegalArgumentException error){throw new ObjectiveException(400,"视频时间轴无效");}
-        JsonNode result = post("ingest", dto, "pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_INGEST_TIMEOUT_MS - 30000 : 115000);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("documentId", dto.getDocumentId());
+        body.put("version", dto.getVersion());
+        body.put("contentHash", dto.getContentHash());
+        body.put("title", dto.getTitle());
+        body.put("format", dto.getFormat());
+        body.put("content", dto.getContent());
+        if (dto.getVisibility() != null) body.put("visibility", dto.getVisibility());
+        if (dto.getIsActiveVersion() != null) body.put("isActiveVersion", dto.getIsActiveVersion());
+        if (dto.getDocState() != null) body.put("docState", dto.getDocState());
+        if (dto.getDifficultyTier() != null) body.put("difficultyTier", dto.getDifficultyTier());
+        if (dto.getTopicTags() != null && !dto.getTopicTags().isEmpty()) body.put("topicTags", dto.getTopicTags());
+        if (dto.getCanonicalTopicId() != null) body.put("canonicalTopicId", dto.getCanonicalTopicId());
+        JsonNode result = post("ingest", body, "pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_INGEST_TIMEOUT_MS - 30000 : 115000);
         if (!sameVersion(result, dto) || !"INDEXED".equals(result.path("state").asText()) || !result.path("chunks").isIntegralNumber() || !result.path("chunks").canConvertToInt()
                 || result.path("chunks").asInt() < 1 || result.path("chunks").asInt() > ("pdf".equals(dto.getFormat()) ? KnowledgeLimits.PDF_CHUNKS : 400)) throw invalidResult();
         return result.path("chunks").asInt();
+    }
+
+    public void syncDocumentStatus(String documentId, KnowledgeIndexDTO.DocumentStatus status) {
+        if (documentId == null || !documentId.matches("[a-f0-9]{32}") || status == null
+                || !Arrays.asList("PUBLIC", "ADMIN").contains(status.getVisibility())
+                || !Arrays.asList("ACTIVE", "ARCHIVED", "DELETED").contains(status.getDocState())) {
+            throw new ObjectiveException(400, "知识库文档状态同步参数无效");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("visibility", status.getVisibility());
+        body.put("docState", status.getDocState());
+        body.put("activeVersion", "ACTIVE".equals(status.getDocState()) ? status.getActiveVersion() : null);
+        if (status.isUpdateMetadata()) {
+            body.put("difficultyTier", status.getDifficultyTier());
+            body.put("topicTags", status.getTopicTags() == null ? Collections.emptyList() : status.getTopicTags());
+            body.put("canonicalTopicId", status.getCanonicalTopicId());
+        }
+        JsonNode result = post("documents/" + documentId + "/status", body, 15000);
+        if (!documentId.equals(result.path("documentId").asText()) || !result.path("updated").asBoolean(false)) {
+            throw invalidResult();
+        }
     }
 
     public KnowledgeDTO.PdfText extractPdf(byte[] bytes) {
@@ -221,6 +255,11 @@ public class RagServiceClient {
     }
 
     public List<KnowledgeIndexDTO.Hit> retrieve(String query, List<KnowledgeIndexDTO.VersionRef> allowedVersions, int topK) {
+        return retrieve(query, allowedVersions, topK, null);
+    }
+
+    public List<KnowledgeIndexDTO.Hit> retrieve(String query, List<KnowledgeIndexDTO.VersionRef> allowedVersions, int topK,
+                                                KnowledgeIndexDTO.RetrieveFilter filter) {
         if (query == null || query.trim().isEmpty() || length(query) > 2000 || query.indexOf('\0') >= 0 || topK < 1 || topK > 10
                 || allowedVersions == null || allowedVersions.size() > 500) throw new ObjectiveException(400, "知识库检索范围无效");
         Set<String> identities = new HashSet<>(), versions = new HashSet<>();
@@ -230,11 +269,66 @@ public class RagServiceClient {
             identities.add(identity(ref));
         }
         if (allowedVersions.isEmpty()) return Collections.emptyList();
-        List<Map<String, Object>> references = new ArrayList<>(); for (KnowledgeIndexDTO.VersionRef ref : allowedVersions) references.add(referenceBody(ref));
-        Map<String, Object> dto = new LinkedHashMap<>(); dto.put("query", query); dto.put("allowedVersions", references); dto.put("topK", topK);
-        JsonNode result = post("retrieve", dto, 25000), items = result.path("items");
+        List<Map<String, Object>> references = new ArrayList<>();
+        for (KnowledgeIndexDTO.VersionRef ref : allowedVersions) references.add(referenceBody(ref));
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("query", query);
+        dto.put("allowedVersions", references);
+        dto.put("topK", topK);
+        appendMetadataFilters(dto, filter);
+        JsonNode result = post("retrieve", dto, 25000);
+        return parseAndValidateHits(result, topK, identities, null);
+    }
+
+    public List<KnowledgeIndexDTO.Hit> retrieveByScope(String query, KnowledgeIndexDTO.RetrieveFilter filter, int topK) {
+        if (query == null || query.trim().isEmpty() || length(query) > 2000 || query.indexOf('\0') >= 0 || topK < 1 || topK > 10
+                || filter == null || !Arrays.asList("PUBLIC", "ALL").contains(filter.getVisibilityScope())) {
+            throw new ObjectiveException(400, "知识库检索范围无效");
+        }
+        Set<String> allowedDocIds = null;
+        if (filter.getDocumentIds() != null) {
+            if (filter.getDocumentIds().size() > 100) throw new ObjectiveException(400, "知识库检索范围无效");
+            allowedDocIds = new LinkedHashSet<>();
+            for (String docId : filter.getDocumentIds()) {
+                if (docId == null || !docId.matches("[a-f0-9]{32}") || !allowedDocIds.add(docId)) {
+                    throw new ObjectiveException(400, "知识库资料标识无效或重复");
+                }
+            }
+            if (allowedDocIds.isEmpty()) return Collections.emptyList();
+        }
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("query", query);
+        dto.put("visibilityScope", filter.getVisibilityScope());
+        dto.put("topK", topK);
+        if (allowedDocIds != null) dto.put("documentIds", new ArrayList<>(allowedDocIds));
+        appendMetadataFilters(dto, filter);
+        JsonNode result = post("retrieve", dto, 25000);
+        return parseAndValidateHits(result, topK, null, allowedDocIds);
+    }
+
+    private void appendMetadataFilters(Map<String, Object> dto, KnowledgeIndexDTO.RetrieveFilter filter) {
+        if (filter == null) return;
+        if (filter.getExcludeChunkTypes() != null && !filter.getExcludeChunkTypes().isEmpty()) {
+            dto.put("excludeChunkTypes", filter.getExcludeChunkTypes());
+        }
+        if (filter.getDifficultyTiers() != null && !filter.getDifficultyTiers().isEmpty()) {
+            dto.put("difficultyTiers", filter.getDifficultyTiers());
+        }
+        if (filter.getTopicTags() != null && !filter.getTopicTags().isEmpty()) {
+            dto.put("topicTags", filter.getTopicTags());
+        }
+        if (filter.getCanonicalTopicIds() != null && !filter.getCanonicalTopicIds().isEmpty()) {
+            dto.put("canonicalTopicIds", filter.getCanonicalTopicIds());
+        }
+    }
+
+    private List<KnowledgeIndexDTO.Hit> parseAndValidateHits(JsonNode result, int topK,
+                                                             Set<String> allowedIdentities,
+                                                             Set<String> allowedDocIds) {
+        JsonNode items = result.path("items");
         if (!items.isArray() || items.size() > topK) throw invalidResult();
-        List<KnowledgeIndexDTO.Hit> hits = new ArrayList<>(); Set<String> chunkIds = new HashSet<>();
+        List<KnowledgeIndexDTO.Hit> hits = new ArrayList<>();
+        Set<String> chunkIds = new HashSet<>();
         try {
             for (JsonNode item : items) {
                 for (String field : Arrays.asList("documentId", "contentHash", "chunkId", "chunkHash", "title", "excerpt", "headingPath"))
@@ -243,7 +337,10 @@ public class RagServiceClient {
                         || !item.path("chunkIndex").isIntegralNumber() || !item.path("chunkIndex").canConvertToInt()
                         || !item.path("score").isNumber()) throw invalidResult();
                 KnowledgeIndexDTO.Hit hit = json.treeToValue(item, KnowledgeIndexDTO.Hit.class);
-                if (!identities.contains(identity(hit)) || hit.getChunkId() == null || !hit.getChunkId().matches("[a-f0-9]{64}")
+                ref(hit);
+                if (allowedIdentities != null && !allowedIdentities.contains(identity(hit))) throw invalidResult();
+                if (allowedDocIds != null && !allowedDocIds.contains(hit.getDocumentId())) throw invalidResult();
+                if (hit.getChunkId() == null || !hit.getChunkId().matches("[a-f0-9]{64}")
                         || !chunkIds.add(hit.getChunkId()) || hit.getChunkIndex() < 0 || hit.getChunkIndex() >= KnowledgeLimits.PDF_CHUNKS
                         || hit.getExcerpt() == null || hit.getExcerpt().trim().isEmpty() || length(hit.getExcerpt()) > 1000
                         || !hash(hit.getExcerpt()).equals(hit.getChunkHash()) || hit.getTitle() == null || length(hit.getTitle()) > 200

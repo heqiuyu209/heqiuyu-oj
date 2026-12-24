@@ -83,12 +83,12 @@ class KnowledgeLectureManagerTest {
 
         AtomicReference<String> capturedPayload = new AtomicReference<>();
         AtomicInteger calls = new AtomicInteger();
-        when(knowledge.lectureSource(DOC_ID, 1)).thenReturn(source);
-        when(knowledge.replayLecture(eq("lec_req_001"), any())).thenReturn(null);
-        when(assistant.generateFromMaterial(any(), eq(FINGERPRINT), any()))
+        when(knowledge.lectureSourceForAdmin("root", DOC_ID, 1)).thenReturn(source);
+        when(knowledge.replayLectureForAdmin(eq("root"), eq("lec_req_001"), any())).thenReturn(null);
+        when(assistant.generateFromMaterialForActor(eq("root"), any(), eq(FINGERPRINT), any()))
                 .thenAnswer(inv -> {
                     int step = calls.incrementAndGet();
-                    List<?> sent = inv.getArgument(0);
+                    List<?> sent = inv.getArgument(1);
                     Map<?, ?> userMessage = (Map<?, ?>) sent.get(1);
                     if (step == 1) {
                         capturedPayload.set(String.valueOf(userMessage.get("content")));
@@ -104,12 +104,12 @@ class KnowledgeLectureManagerTest {
                                     + "```python\nimport sys, heapq\ndef solve():\n    pass\n```\n\n"
                                     + "```java\nimport java.io.*;\npublic class Main {\n    public static void main(String[] args) {}\n}\n```");
                 });
-        when(knowledge.createLecture(eq(source), eq("lec_req_001"), any(), eq("D02 教学讲义"), any()))
+        when(knowledge.createLectureForAdmin(eq("root"), eq(source), eq("lec_req_001"), any(), eq("D02 教学讲义"), any()))
                 .thenAnswer(inv -> {
                     Map<String, Object> saved = new LinkedHashMap<>();
                     saved.put("id", "abcd1234abcd1234abcd1234abcd1234");
-                    saved.put("content", inv.getArgument(4));
-                    saved.put("sourceUrl", ((KnowledgeManager.LectureSource) inv.getArgument(0)).sourceUrl);
+                    saved.put("content", inv.getArgument(5));
+                    saved.put("sourceUrl", ((KnowledgeManager.LectureSource) inv.getArgument(1)).sourceUrl);
                     return saved;
                 });
 
@@ -152,7 +152,7 @@ class KnowledgeLectureManagerTest {
         bad.setModelFingerprint(FINGERPRINT);
         Map<String, Object> pdfRow = new LinkedHashMap<>(row);
         pdfRow.put("format", "pdf");
-        when(knowledge.lectureSource("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1))
+        when(knowledge.lectureSourceForAdmin("root", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1))
                 .thenReturn(new KnowledgeManager.LectureSource("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, pdfRow));
         assertThrows(ObjectiveException.class, () -> manager.generate("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, bad));
     }

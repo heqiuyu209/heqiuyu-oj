@@ -200,10 +200,13 @@ class AiAgentToolsTest {
         assertEquals(2, toolPayloads.size());
         assertTrue(toolPayloads.get(0).contains("\"permitted\":false"));
         assertTrue(toolPayloads.get(1).contains("SECRET_EXCERPT"));
-        assertEquals(true, reply.get("generationFailed"));
-        assertFalse(reply.get("content").toString().contains("已帮你查到讲义目录"));
+        assertFalse(Boolean.TRUE.equals(reply.get("generationFailed")));
+        assertEquals("已帮你查到讲义目录。", reply.get("content"));
         verifyNoInteractions(profiles);
         assertEquals(1, ((List<?>) reply.get("sourceItems")).size());
+        org.mockito.ArgumentCaptor<top.hcode.hoj.pojo.dto.KnowledgeDTO.Search> searchCap = org.mockito.ArgumentCaptor.forClass(top.hcode.hoj.pojo.dto.KnowledgeDTO.Search.class);
+        verify(knowledge).retrieve(eq("alice"), searchCap.capture());
+        assertEquals(Collections.singletonList("code_template"), searchCap.getValue().getExcludeChunkTypes());
 
         reset(provider);
         when(provider.agentStep(anyString(), anyString(), anyString(), anyList(), anyList(), eq(2048), anyLong()))

@@ -32,6 +32,8 @@ public class AiTutoringManager {
     @Autowired private LearningProfileManager profiles;
     @Autowired private KnowledgeManager knowledge;
     @Autowired private AiAccessGuard access;
+    @Autowired(required = false) private CanonicalTopicRegistry canonicalTopics;
+    @Autowired(required = false) private KnowledgeLearningManager learningPath;
 
     static final class Turn {
         AiTutoringIntent intent;
@@ -239,6 +241,25 @@ public class AiTutoringManager {
         if (!next.isEmpty()) {
             turn.material.put("learningOrder", next.stream().map(topic -> topic.name).collect(Collectors.toList()));
             turn.material.put("firstExercise", next.get(0).exercise);
+            if (canonicalTopics != null) {
+                String canonicalId = canonicalTopics.resolve(next.get(0).code);
+                if (canonicalId != null) {
+                    turn.material.put("canonicalTopicId", canonicalId);
+                    if (learningPath != null) {
+                        List<Map<String, Object>> lessons = learningPath.lessonsForCanonicalTopic(canonicalId);
+                        if (!lessons.isEmpty()) {
+                            turn.material.put("learningPathLessons", lessons);
+                        }
+                    }
+                    try {
+                        List<Map<String, Object>> docs = knowledge.publishedDocumentsForCanonicalTopic(canonicalId, false);
+                        if (docs != null && !docs.isEmpty()) {
+                            turn.material.put("canonicalTopicLectures", docs);
+                        }
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
         }
     }
 
@@ -272,13 +293,7 @@ public class AiTutoringManager {
             if (fromKnowledge) turn.localReply = "找到了以下站内资料，可以展开原文。";
             return;
         }
-        List<Map<String, Object>> excerpts = new ArrayList<>();
-        for (Map<String, Object> item : turn.sourceItems) {
-            Map<String, Object> excerpt = new LinkedHashMap<>();
-            for (String field : Arrays.asList("citationId", "title", "headingPath", "excerpt")) excerpt.put(field, item.get(field));
-            excerpts.add(excerpt);
-        }
-        turn.material.put("excerpts", excerpts);
+        turn.material.put("excerpts", KnowledgeAnswer.formatExcerptsForPrompt(turn.sourceItems));
         if (fromKnowledge) {
             turn.groundedQuestions = plan;
             if (turn.groundedQuestions.structured()) turn.material.put("questions", turn.groundedQuestions.material());
@@ -305,9 +320,21 @@ public class AiTutoringManager {
         KnowledgeDTO.Search search = new KnowledgeDTO.Search();
         search.setQuery(turn.intent == AiTutoringIntent.LEARNING ? topic + " 入门" : topic);
         search.setTopK(turn.intent == AiTutoringIntent.KNOWLEDGE ? 5 : 2);
+        search.setExcludeChunkTypes(Collections.singletonList("code_template"));
+        Object canonicalId = turn.material.get("canonicalTopicId");
+        if (turn.intent == AiTutoringIntent.LEARNING && canonicalId instanceof String) {
+            search.setCanonicalTopicIds(Collections.singletonList((String) canonicalId));
+        }
         try {
             access.allowKnowledgeRead(uid);
             turn.sources = knowledge.retrieve(uid, search);
+            if (turn.sources != null && turn.sources.hits.isEmpty() && search.getCanonicalTopicIds() != null) {
+                KnowledgeDTO.Search fallback = new KnowledgeDTO.Search();
+                fallback.setQuery(search.getQuery());
+                fallback.setTopK(search.getTopK());
+                fallback.setExcludeChunkTypes(search.getExcludeChunkTypes());
+                turn.sources = knowledge.retrieve(uid, fallback);
+            }
         } catch (ObjectiveException e) {
             if (e.getStatus() == 401 || e.getStatus() == 403) throw e;
             turn.sourcesMessage = "站内讲义检索暂时不可用。";

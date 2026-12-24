@@ -1,6 +1,9 @@
 package top.hcode.hoj.manager.oj;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -8,6 +11,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.ai.AiAccessGuard;
+import top.hcode.hoj.manager.oj.ai.AiPolicyRegistry;
+import top.hcode.hoj.manager.oj.ai.AiTraceService;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -15,9 +20,11 @@ import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 @Component
 public class UserApiTokenManager {
+    private static final Logger LOG = LoggerFactory.getLogger(UserApiTokenManager.class);
     private static final String TOKEN_PREFIX = "hoj_pat_";
     private static final int MAX_ACTIVE_TOKENS = 10;
     private static final int MAX_NAME_LEN = 80;
@@ -41,6 +48,9 @@ public class UserApiTokenManager {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired(required = false) private AiAccessGuard aiAccessGuard;
+    @Autowired(required = false) private AiTraceService traceService;
+    @Autowired(required = false) private AiPolicyRegistry policyRegistry;
+    @Autowired(required = false) private StringRedisTemplate redis;
 
     public static String sha256Hex(String raw) {
         try {
@@ -156,18 +166,25 @@ public class UserApiTokenManager {
 
     public TokenPrincipal authenticate(String rawHeader, boolean requireAdmin, boolean enforceContestFence) {
         String token = extractRawToken(rawHeader);
-        if (token.isEmpty()) throw new ObjectiveException(401, "缺少 HOJ MCP 访问令牌");
+        if (token.isEmpty()) {
+            if (traceService != null) traceService.recordGuard(null, "MCP", "DENY", "MCP_UNAUTHORIZED", "HTTP_401");
+            throw new ObjectiveException(401, "缺少 HOJ MCP 访问令牌");
+        }
         String hash = sha256Hex(token);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT t.id, t.uid, t.scope, t.expires_at, u.username "
                         + "FROM user_api_token t JOIN user_info u ON u.uuid=t.uid "
                         + "WHERE t.token_hash=? AND t.revoked_at IS NULL AND u.status=0",
                 hash);
-        if (rows.isEmpty()) throw new ObjectiveException(401, "无效或已吊销的访问令牌");
+        if (rows.isEmpty()) {
+            if (traceService != null) traceService.recordGuard(null, "MCP", "DENY", "MCP_UNAUTHORIZED", "HTTP_401");
+            throw new ObjectiveException(401, "无效或已吊销的访问令牌");
+        }
         Map<String, Object> row = rows.get(0);
         Object expObj = row.get("expires_at");
         if (expObj instanceof Timestamp) {
             if (((Timestamp) expObj).getTime() <= System.currentTimeMillis()) {
+                if (traceService != null) traceService.recordGuard(String.valueOf(row.get("uid")), "MCP", "DENY", "MCP_UNAUTHORIZED", "HTTP_401");
                 throw new ObjectiveException(401, "访问令牌已过期，请重新签发");
             }
         }
@@ -176,17 +193,42 @@ public class UserApiTokenManager {
         String scope = String.valueOf(row.get("scope"));
         boolean liveAdmin = hasAdminRole(uid);
         if (requireAdmin && (!"ADMIN".equals(scope) || !liveAdmin)) {
+            if (traceService != null) traceService.recordGuard(uid, "MCP", "DENY", "MCP_FORBIDDEN", "HTTP_403");
             throw new ObjectiveException(403, "需要有效的管理员范围令牌");
         }
         if (enforceContestFence && aiAccessGuard != null) {
             aiAccessGuard.requireNonContestSilent(uid);
         }
+        enforceRpmLimit(uid, hash);
         try {
             jdbc.update("UPDATE user_api_token SET last_used_at=? WHERE id=?",
                     new Timestamp(System.currentTimeMillis()), ((Number) row.get("id")).longValue());
         } catch (Exception ignored) {
         }
         return new TokenPrincipal(uid, username, scope, liveAdmin);
+    }
+
+    private void enforceRpmLimit(String uid, String tokenHash) {
+        if (redis == null) {
+            return;
+        }
+        int rpm = policyRegistry != null ? policyRegistry.mcpTokenRpm() : 60;
+        long minute = System.currentTimeMillis() / 60_000L;
+        String key = "ai:mcp:rpm:" + tokenHash + ":" + minute;
+        try {
+            Long count = redis.opsForValue().increment(key, 1L);
+            if (count != null && count == 1L) {
+                redis.expire(key, 65L, TimeUnit.SECONDS);
+            }
+            if (count != null && count > rpm) {
+                if (traceService != null) traceService.recordGuard(uid, "MCP", "DENY", "MCP_RATE_LIMIT", "HTTP_429");
+                throw new ObjectiveException(429, "MCP 令牌请求过于频繁，请稍后再试");
+            }
+        } catch (ObjectiveException e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.warn("MCP RPM Redis check failed ({})", e.getClass().getSimpleName());
+        }
     }
 
     private boolean hasAdminRole(String uid) {
@@ -201,7 +243,7 @@ public class UserApiTokenManager {
         }
     }
 
-    static String extractRawToken(String rawHeader) {
+    public static String extractRawToken(String rawHeader) {
         if (rawHeader == null) return "";
         String trimmed = rawHeader.trim();
         if (trimmed.regionMatches(true, 0, "Bearer ", 0, 7)) {

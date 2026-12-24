@@ -25,6 +25,7 @@ public class AiSharedModelService {
     @Autowired private AiEndpointPolicy endpoints;
     @Autowired private AiProviderClient provider;
     @Autowired(required = false) private PlatformTransactionManager transactions;
+    @Autowired(required = false) private AiPolicyRegistry policyRegistry;
 
     public static class AdminConfigRequest {
         public Boolean enabled;
@@ -105,7 +106,8 @@ public class AiSharedModelService {
         Map<String, Object> row = loadEnabledSharedRow();
         if (row == null) return null;
         String base = str(row.get("base_url")), model = str(row.get("model")), cipher = str(row.get("key_ciphertext"));
-        int limit = row.get("daily_limit") == null ? 20 : ((Number) row.get("daily_limit")).intValue();
+        int dbLimit = row.get("daily_limit") == null ? 20 : ((Number) row.get("daily_limit")).intValue();
+        int limit = policyRegistry != null ? policyRegistry.sharedDailyLimit(dbLimit) : dbLimit;
         return new ResolvedModel("SHARED", SHARED_OWNER, base, model, cipher, sharedFingerprint(base, model, cipher), limit);
     }
 
@@ -134,7 +136,8 @@ public class AiSharedModelService {
 
     public boolean consumeQuotaIfShared(String uid, Map<String, Object> row) {
         if (row == null || !"SHARED".equals(row.get("source"))) return false;
-        int limit = row.get("daily_limit") == null ? 20 : ((Number) row.get("daily_limit")).intValue();
+        int dbLimit = row.get("daily_limit") == null ? 20 : ((Number) row.get("daily_limit")).intValue();
+        int limit = policyRegistry != null ? policyRegistry.sharedDailyLimit(dbLimit) : dbLimit;
         if (limit <= 0) return false;
         java.sql.Date date = java.sql.Date.valueOf(today());
         Runnable action = () -> {

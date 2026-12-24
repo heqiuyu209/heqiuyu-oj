@@ -24,6 +24,7 @@ public final class KnowledgeVideoDTO {
         private Long expectedRevision;
     }
     @Getter @Setter public static class Proofread {
+        private String requestId;
         private String content;
         private String title;
         private String modelFingerprint;

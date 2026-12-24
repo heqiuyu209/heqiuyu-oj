@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.controller.KnowledgeVideoResponse;
+import top.hcode.hoj.manager.oj.ai.KnowledgeAsyncJobManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoImports;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoProofreader;
 import top.hcode.hoj.manager.oj.ai.KnowledgeVideoSources;
@@ -26,6 +27,7 @@ import java.util.function.Supplier;
 public class KnowledgeVideoAdminController {
     @Autowired private KnowledgeVideoImports imports;
     @Autowired private KnowledgeVideoProofreader proofreader;
+    @Autowired(required = false) private KnowledgeAsyncJobManager asyncJobs;
     @Autowired private KnowledgeVideoSources sources;
     @Autowired private KnowledgeVideoSession sessions;
     @ModelAttribute public void noCache(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
@@ -61,7 +63,7 @@ public class KnowledgeVideoAdminController {
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @PostMapping("/video-proofread")
     public CommonResult<Map<String,Object>> proofread(@RequestBody KnowledgeVideoDTO.Proofread dto) {
-        return call(() -> proofreader.proofread(dto));
+        return call(() -> asyncJobs != null ? asyncJobs.submitVideoProofread(dto) : proofreader.proofread(dto));
     }
 
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)

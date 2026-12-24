@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import top.hcode.hoj.shiro.AccountProfile;
+import top.hcode.hoj.utils.RedisUtils;
 import top.hcode.hoj.utils.ShiroUtils;
 
 import java.io.IOException;
@@ -24,11 +26,17 @@ import java.util.*;
 @Slf4j(topic = "hoj")
 @Component
 public class KnowledgeLearningManager {
+    static final String LEARNING_PATH_CACHE_KEY = "hoj:knowledge:learning-path:v1";
+    private static final long LEARNING_PATH_CACHE_TTL_SECONDS = 120L;
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate parameters;
     private final ObjectMapper json;
     private final AiAccessGuard access;
+    private volatile RedisUtils redisUtils;
+    private volatile CanonicalTopicRegistry canonicalTopics;
     private volatile CurriculumSnapshot current;
+    private volatile String cachedSerializedJson;
 
     public KnowledgeLearningManager(JdbcTemplate jdbc, ObjectMapper json, AiAccessGuard access) throws IOException {
         this.jdbc = jdbc;
@@ -42,6 +50,25 @@ public class KnowledgeLearningManager {
             }
         }
         this.current = validateAndBuild(loaded);
+        this.cachedSerializedJson = serializeQuietly(this.current.stages);
+    }
+
+    @Autowired(required = false)
+    void setRedisUtils(RedisUtils redisUtils) {
+        this.redisUtils = redisUtils;
+    }
+
+    @Autowired(required = false)
+    void setCanonicalTopics(CanonicalTopicRegistry canonicalTopics) {
+        this.canonicalTopics = canonicalTopics;
+    }
+
+    private String serializeQuietly(List<Stage> stages) {
+        try {
+            return json.writeValueAsString(stages);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public Map<String, Object> path() {
@@ -109,7 +136,7 @@ public class KnowledgeLearningManager {
     }
 
     public Map<String, Object> adminGet() {
-        CurriculumSnapshot snap = this.current;
+        CurriculumSnapshot snap = getCurrentSnapshot();
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("stages", snap.stages);
         try {
@@ -147,6 +174,14 @@ public class KnowledgeLearningManager {
                         + "ON DUPLICATE KEY UPDATE content_json=VALUES(content_json), updated_by=VALUES(updated_by)",
                 serialized, profile.getUsername());
         this.current = validated;
+        this.cachedSerializedJson = serialized;
+        if (redisUtils != null) {
+            try {
+                redisUtils.del(LEARNING_PATH_CACHE_KEY);
+            } catch (Exception e) {
+                log.warn("Failed to invalidate learning path Redis cache: {}", e.getMessage());
+            }
+        }
         return adminGet();
     }
 
@@ -233,8 +268,85 @@ public class KnowledgeLearningManager {
         return result;
     }
 
+    public List<Map<String, Object>> lessonsForCanonicalTopic(String canonicalTopicId) {
+        if (!CanonicalTopicRegistry.isValidCanonicalId(canonicalTopicId)) {
+            return Collections.emptyList();
+        }
+        Set<String> mappedLessonIds = canonicalTopics == null
+                ? Collections.emptySet()
+                : new HashSet<>(canonicalTopics.lessonIdsFor(canonicalTopicId));
+        CurriculumSnapshot snap = getCurrentSnapshot();
+        Map<String, Map<String, Object>> documents = visibleDocuments(snap.documentIds);
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (Stage stage : snap.stages) {
+            for (Lesson lesson : stage.getLessons()) {
+                String explicit = lesson.getCanonicalTopicId();
+                boolean matches = canonicalTopicId.equals(explicit)
+                        || mappedLessonIds.contains(lesson.getId());
+                if (!matches) continue;
+                List<Map<String, Object>> refs = new ArrayList<>();
+                for (Material material : lesson.getMaterials()) {
+                    Map<String, Object> doc = documents.get(material.getDocumentId());
+                    if (doc != null) {
+                        Map<String, Object> ref = new LinkedHashMap<>(doc);
+                        ref.put("page", material.getPage());
+                        ref.put("heading", material.getHeading());
+                        refs.add(ref);
+                    }
+                }
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("stageId", stage.getId());
+                entry.put("stageTitle", stage.getTitle());
+                entry.put("lessonId", lesson.getId());
+                entry.put("lessonTitle", lesson.getTitle());
+                entry.put("goal", lesson.getGoal());
+                entry.put("canonicalTopicId", explicit != null ? explicit : canonicalTopicId);
+                entry.put("problems", lesson.getProblems());
+                entry.put("materials", refs);
+                matched.add(entry);
+            }
+        }
+        return matched;
+    }
+
     private CurriculumSnapshot getCurrentSnapshot() {
-        return this.current;
+        RedisUtils redis = this.redisUtils;
+        if (redis == null) {
+            return this.current;
+        }
+        try {
+            Object cached = redis.get(LEARNING_PATH_CACHE_KEY);
+            if (cached instanceof String && !((String) cached).trim().isEmpty()) {
+                String raw = (String) cached;
+                if (raw.equals(this.cachedSerializedJson) && this.current != null) {
+                    return this.current;
+                }
+                List<Stage> parsed = json.readValue(raw, new TypeReference<List<Stage>>() {});
+                CurriculumSnapshot rebuilt = validateAndBuild(parsed);
+                this.current = rebuilt;
+                this.cachedSerializedJson = raw;
+                return rebuilt;
+            }
+            List<Stage> loaded = loadFromDatabase();
+            CurriculumSnapshot rebuilt;
+            String serialized;
+            if (loaded != null) {
+                rebuilt = validateAndBuild(loaded);
+                serialized = serializeQuietly(rebuilt.stages);
+            } else {
+                rebuilt = this.current;
+                serialized = this.cachedSerializedJson != null ? this.cachedSerializedJson : serializeQuietly(rebuilt.stages);
+            }
+            this.current = rebuilt;
+            this.cachedSerializedJson = serialized;
+            if (serialized != null) {
+                redis.set(LEARNING_PATH_CACHE_KEY, serialized, LEARNING_PATH_CACHE_TTL_SECONDS);
+            }
+            return rebuilt;
+        } catch (Exception e) {
+            log.warn("Learning path Redis cache unavailable, using local snapshot: {}", e.getMessage());
+            return this.current;
+        }
     }
 
     private List<Stage> loadFromDatabase() {
@@ -401,6 +513,7 @@ public class KnowledgeLearningManager {
         private String id;
         private String title;
         private String goal;
+        private String canonicalTopicId;
         private List<String> notes = new ArrayList<>();
         private List<String> problems = new ArrayList<>();
         private List<Material> materials = new ArrayList<>();

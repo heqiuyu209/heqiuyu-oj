@@ -26,6 +26,7 @@ public class AiCbmPolicyService {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired(required = false) private StringRedisTemplate redis;
+    @Autowired(required = false) private AiPolicyRegistry policyRegistry;
 
     public static final class Policy {
         public final int minFailStreak;
@@ -89,26 +90,36 @@ public class AiCbmPolicyService {
             LOG.debug("Falling back to default CBM policy for {}: {}", uid, e.getMessage());
         }
 
+        AiPolicyRegistry.IntBounds streakBounds = policyRegistry != null
+                ? policyRegistry.cbmMinFailStreakBounds()
+                : new AiPolicyRegistry.IntBounds(2, 5, DEFAULT_MIN_FAIL_STREAK);
+        AiPolicyRegistry.LongBounds cooldownBounds = policyRegistry != null
+                ? policyRegistry.cbmCooldownSecondsBounds()
+                : new AiPolicyRegistry.LongBounds(600L, 1800L, DEFAULT_COOLDOWN_SECONDS);
+
         boolean mutedToday = isMutedToday(uid);
-        int streak = DEFAULT_MIN_FAIL_STREAK;
-        long cooldown = DEFAULT_COOLDOWN_SECONDS;
+        int streak = streakBounds.defaultValue;
+        long cooldown = cooldownBounds.defaultValue;
         int interactions = clicked + dismissed;
 
         if ((dismissed >= 4 && clicked == 0) || (interactions >= 5 && dismissed * 100 / interactions >= 80)) {
-            streak = 5;
-            cooldown = 1800L;
+            streak = streakBounds.max;
+            cooldown = cooldownBounds.max;
         } else if (dismissed >= 3 && dismissed > clicked * 2) {
-            streak = 4;
-            cooldown = 1200L;
+            streak = Math.max(streakBounds.min, Math.min(streakBounds.max, 4));
+            cooldown = Math.max(cooldownBounds.min, Math.min(cooldownBounds.max, 1200L));
         } else if (clicked >= 3 && clicked >= dismissed * 2) {
-            streak = 2;
-            cooldown = 600L;
+            streak = streakBounds.min;
+            cooldown = cooldownBounds.min;
         }
 
         if (muteEvents >= 2) {
-            streak = Math.min(5, Math.max(streak, 4));
-            cooldown = Math.max(cooldown, 1500L);
+            streak = Math.min(streakBounds.max, Math.max(streak, 4));
+            cooldown = Math.min(cooldownBounds.max, Math.max(cooldown, 1500L));
         }
+
+        streak = Math.max(streakBounds.min, Math.min(streakBounds.max, streak));
+        cooldown = Math.max(cooldownBounds.min, Math.min(cooldownBounds.max, cooldown));
 
         return new Policy(streak, cooldown, mutedToday, shown, clicked, dismissed);
     }

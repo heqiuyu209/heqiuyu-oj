@@ -8,10 +8,13 @@ import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.manager.oj.McpBridgeManager;
 import top.hcode.hoj.manager.oj.UserApiTokenManager;
 import top.hcode.hoj.manager.oj.UserApiTokenManager.TokenPrincipal;
+import top.hcode.hoj.manager.oj.ai.AiTraceContext;
+import top.hcode.hoj.manager.oj.ai.AiTraceService;
 
 import javax.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 @RestController
 @RequestMapping("/api/mcp-bridge")
@@ -20,6 +23,27 @@ public class McpBridgeController {
 
     @Autowired private UserApiTokenManager tokenManager;
     @Autowired private McpBridgeManager bridge;
+    @Autowired(required = false) private AiTraceService traceService;
+
+    private <T> CommonResult<T> traced(String authHeader, String mcpHeader,
+                                       boolean requireAdmin, boolean enforceContestFence,
+                                       HttpServletResponse response,
+                                       Function<TokenPrincipal, T> action) {
+        noStore(response);
+        long start = System.currentTimeMillis();
+        try (AiTraceContext.Scope ignored = AiTraceContext.open("MCP", null)) {
+            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), requireAdmin, enforceContestFence);
+            AiTraceContext.setUid(p.uid);
+            T data = action.apply(p);
+            if (traceService != null) {
+                int elapsed = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, System.currentTimeMillis() - start));
+                traceService.recordNonLlmOk(p.uid, "MCP", elapsed, AiTraceContext.consumeRagMs());
+            }
+            return CommonResult.successResponse(data);
+        } catch (ObjectiveException e) {
+            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
+        }
+    }
 
     @AnonApi
     @GetMapping("/whoami")
@@ -27,13 +51,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.whoami(p));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, bridge::whoami);
     }
 
     @AnonApi
@@ -43,13 +61,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.getProblem(p, problemId));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.getProblem(p, problemId));
     }
 
     @AnonApi
@@ -60,13 +72,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.listMySubmissions(p, problemId, limit));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.listMySubmissions(p, problemId, limit));
     }
 
     @AnonApi
@@ -75,13 +81,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.getSkillTree(p));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, bridge::getSkillTree);
     }
 
     @AnonApi
@@ -91,18 +91,14 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
+        return traced(authHeader, mcpHeader, false, true, response, p -> {
             String query = body == null || body.get("query") == null ? "" : String.valueOf(body.get("query"));
             int topK = 5;
             if (body != null && body.get("topK") instanceof Number) {
                 topK = ((Number) body.get("topK")).intValue();
             }
-            return CommonResult.successResponse(bridge.searchKnowledge(p, query, topK));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+            return bridge.searchKnowledge(p, query, topK);
+        });
     }
 
     @AnonApi
@@ -115,13 +111,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.listReviewNotes(p, keyword, tag, linkType, limit));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.listReviewNotes(p, keyword, tag, linkType, limit));
     }
 
     @AnonApi
@@ -131,13 +121,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.createReviewNote(p, body));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.createReviewNote(p, body));
     }
 
     @AnonApi
@@ -150,13 +134,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.listTrd(p, scope, domainCode, language, keyword));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.listTrd(p, scope, domainCode, language, keyword));
     }
 
     @AnonApi
@@ -166,13 +144,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), false, true);
-            return CommonResult.successResponse(bridge.createTrd(p, body));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, false, true, response, p -> bridge.createTrd(p, body));
     }
 
     @AnonApi
@@ -183,13 +155,7 @@ public class McpBridgeController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
-        noStore(response);
-        try {
-            TokenPrincipal p = tokenManager.authenticate(pickHeader(authHeader, mcpHeader), true, false);
-            return CommonResult.successResponse(bridge.adminCohortWeakness(p, days, grade));
-        } catch (ObjectiveException e) {
-            return CommonResult.errorResponse(e.getMessage(), e.getStatus());
-        }
+        return traced(authHeader, mcpHeader, true, false, response, p -> bridge.adminCohortWeakness(p, days, grade));
     }
 
     private String pickHeader(String authHeader, String mcpHeader) {

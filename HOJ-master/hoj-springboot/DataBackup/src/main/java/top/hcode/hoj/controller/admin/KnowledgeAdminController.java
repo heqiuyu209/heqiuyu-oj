@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
+import top.hcode.hoj.manager.oj.ai.KnowledgeAsyncJobManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgeManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgeLectureManager;
 import top.hcode.hoj.manager.oj.ai.KnowledgePdfManager;
@@ -23,6 +24,16 @@ public class KnowledgeAdminController {
     @Autowired private KnowledgePdfManager pdf;
     @Autowired private KnowledgeVideoSources videos;
     @Autowired private KnowledgeLectureManager knowledgeLectures;
+    @Autowired(required = false) private KnowledgeAsyncJobManager asyncJobs;
+
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @GetMapping("/async-jobs/{jobId}")
+    public CommonResult<Map<String,Object>> asyncJob(@PathVariable String jobId) {
+        return call(() -> {
+            if (asyncJobs == null) throw new ObjectiveException(503, "异步任务服务尚未就绪");
+            return asyncJobs.getJob(jobId);
+        });
+    }
 
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @GetMapping("/documents/{id}/versions/{version}/lecture-excerpt")
@@ -36,14 +47,14 @@ public class KnowledgeAdminController {
     @PostMapping("/documents/{id}/versions/{version}/lecture-draft")
     public CommonResult<Map<String,Object>> lectureDraft(@PathVariable String id, @PathVariable int version,
                                                          @RequestBody KnowledgeDTO.LectureDraft body) {
-        return call(() -> knowledgeLectures.generate(id, version, body));
+        return call(() -> asyncJobs != null ? asyncJobs.submitLectureDraft(id, version, body) : knowledgeLectures.generate(id, version, body));
     }
 
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @PostMapping("/documents/{id}/versions/{version}/code-templates")
     public CommonResult<Map<String,Object>> codeTemplates(@PathVariable String id, @PathVariable int version,
                                                           @RequestBody KnowledgeDTO.CodeTemplates body) {
-        return call(() -> knowledgeLectures.generateCodeTemplates(id, version, body));
+        return call(() -> asyncJobs != null ? asyncJobs.submitCodeTemplates(id, version, body) : knowledgeLectures.generateCodeTemplates(id, version, body));
     }
     @ModelAttribute public void noCache(HttpServletResponse response){response.setHeader("Cache-Control","no-store");}
     private CommonResult<Map<String,Object>> call(Supplier<Map<String,Object>> action){try{return CommonResult.successResponse(action.get());}catch(ObjectiveException e){return CommonResult.errorResponse(e.getMessage(),e.getStatus());}}

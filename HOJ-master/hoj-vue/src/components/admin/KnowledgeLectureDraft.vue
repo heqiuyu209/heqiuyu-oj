@@ -73,7 +73,7 @@
         </div>
         <p v-if="error" class="knowledge-error" role="alert">{{ error }}</p>
         <div class="lecture-draft-actions">
-          <small v-if="generating" class="knowledge-muted" role="status">正在生成讲义</small>
+          <small v-if="generating" class="knowledge-muted" role="status">{{ stageMessage || '正在生成讲义' }}</small>
           <el-button :disabled="generating" @click="$emit('close')">取消</el-button>
           <el-button native-type="submit" type="primary" :loading="generating" :disabled="!canGenerate">生成并保存草稿</el-button>
         </div>
@@ -83,6 +83,7 @@
 </template>
 <script>
 import api from '@/common/api';
+import { pollKnowledgeAsyncJob } from '@/common/knowledgeApi';
 import { requestId, responseData, errorMessage } from '@/common/objective';
 import { aiRequestError } from '@/common/aiDiagnostics';
 import KnowledgePdfPreview from '@/components/oj/learning/KnowledgePdfPreview';
@@ -101,7 +102,7 @@ export default {
   },
   data: () => ({
     title: '', wholeVideo: false, codeLanguages: [], topic: null, section: 1, total: 1, originalPage: 1, excerpt: null, selected: [],
-    consent: false, model: null, nonce: null,
+    consent: false, model: null, nonce: null, stageMessage: '',
     loadingExcerpt: false, loadingModel: false, generating: false,
     excerptError: '', modelError: '', error: '',
   }),
@@ -174,10 +175,10 @@ export default {
     },
     async generate() {
       if (!this.canGenerate) return;
-      this.generating = true; this.error = '';
+      this.generating = true; this.error = ''; this.stageMessage = '正在提交生成任务...';
       if (!this.nonce) this.nonce = requestId();
       try {
-        const draft = responseData(await api.knowledgeLectureDraft(this.id, this.version, {
+        const submitted = responseData(await api.knowledgeLectureDraft(this.id, this.version, {
           requestId: this.nonce,
           title: this.title,
           wholeVideo: this.isWholeVideo,
@@ -186,7 +187,19 @@ export default {
           allowModelExcerpts: true,
           modelFingerprint: this.model.fingerprint,
         }));
-        if (!this._isDestroyed) this.$emit('saved', draft);
+        if (this._isDestroyed) return;
+        const draft = submitted && submitted.jobId
+          ? await pollKnowledgeAsyncJob(submitted.jobId, {
+            isCancelled: () => this._isDestroyed,
+            onProgress: job => {
+              if (!this._isDestroyed && job) {
+                const suffix = job.progressTotal > 0 ? ' (' + job.progressDone + '/' + job.progressTotal + ')' : '';
+                this.stageMessage = (job.stageMessage || '正在生成讲义') + suffix;
+              }
+            },
+          })
+          : submitted;
+        if (draft && !this._isDestroyed) this.$emit('saved', draft);
       } catch (error) {
         if (this._isDestroyed) return;
         const body = error.data || error.response && error.response.data;
@@ -196,6 +209,7 @@ export default {
         this.error = aiRequestError(error, '生成讲义');
       } finally {
         this.generating = false;
+        this.stageMessage = '';
       }
     },
   },

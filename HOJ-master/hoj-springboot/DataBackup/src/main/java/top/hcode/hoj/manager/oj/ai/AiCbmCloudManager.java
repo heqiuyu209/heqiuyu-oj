@@ -67,6 +67,9 @@ public class AiCbmCloudManager {
     @Autowired private AiProviderClient provider;
     @Autowired(required = false) private SemanticClaimStore claimStore;
     @Autowired(required = false) private AiCbmPolicyService cbmPolicyService;
+    @Autowired(required = false) private AiTraceService traceService;
+    @Autowired(required = false) private AiPolicyRegistry policyRegistry;
+    @Autowired(required = false) private AiPolicyEngine policyEngine;
     @Autowired private ObjectMapper json;
 
     public static final class ConstraintItem {
@@ -101,10 +104,28 @@ public class AiCbmCloudManager {
 
     public Map<String, Object> check(AiDTO.CbmCheck dto) {
         String uid = uid();
-        access.requireActiveUser(uid);
-        if (access.contestBlocked(uid)) {
-            return blockedResult();
+        try (AiTraceContext.Scope ignored = AiTraceContext.open("CBM", uid)) {
+            if (policyEngine != null) {
+                PolicyDecision decision = policyEngine.evaluate(
+                        new PolicyRequest().setScene("CBM").setUid(uid).setEnforceContestFence(true));
+                if (decision.isDeny()) {
+                    if ("CONTEST_ACTIVE".equals(decision.ruleCode) || "CONTEST_CHECK_FAILED".equals(decision.ruleCode)) {
+                        return blockedResult();
+                    }
+                    throw new ObjectiveException(decision.httpStatus, decision.reason);
+                }
+            } else {
+                access.requireActiveUser(uid);
+                if (access.contestBlocked(uid)) {
+                    if (traceService != null) traceService.recordGuard(uid, "CBM", "DENY", "CONTEST_ACTIVE", "HTTP_403");
+                    return blockedResult();
+                }
+            }
+            return doCheck(uid, dto);
         }
+    }
+
+    private Map<String, Object> doCheck(String uid, AiDTO.CbmCheck dto) {
         if (dto == null || dto.getReference() == null || dto.getReference().getContestId() != null
                 || dto.getReference().getRunId() != null || !"PROGRAMMING".equals(dto.getReference().getKind())) {
             throw new ObjectiveException(403, "题面云朵仅适用于非比赛公开编程题");
@@ -497,7 +518,7 @@ public class AiCbmCloudManager {
         Map<String, Object> row = assistantManager.setting(uid);
         if (row == null) return null;
         String counterKey = dailyKey(uid);
-        if (dailyL2Count(counterKey) >= DAILY_L2_LIMIT) return null;
+        if (dailyL2Count(counterKey) >= effectiveDailyL2Limit()) return null;
         boolean quotaConsumed = false;
         boolean l2Counted = false;
         boolean upstreamDone = false;
@@ -539,7 +560,9 @@ public class AiCbmCloudManager {
         if (row == null) return null;
         if (access.contestBlocked(uid)) return null;
         String counterKey = dailyKey(uid);
-        if (dailyL2Count(counterKey) >= DAILY_L2_LIMIT) return null;
+        if (dailyL2Count(counterKey) >= effectiveDailyL2Limit()) {
+            return maybeDegradeToL0(uid, constraints, "DEGRADE_L0_QUOTA");
+        }
 
         boolean quotaConsumed = false;
         boolean l2Counted = false;
@@ -549,7 +572,9 @@ public class AiCbmCloudManager {
             String model = (String) row.get("model");
             String key = secrets.decrypt(AiAssistantManager.secretOwner(row, uid), baseUrl, model, (String) row.get("key_ciphertext"));
             List<Map<String, String>> messages = buildVerificationMessages(language, rawCode, constraints, activeClaimTitles);
-            if (!incrementDailyL2Count(counterKey)) return null;
+            if (!incrementDailyL2Count(counterKey)) {
+                return maybeDegradeToL0(uid, constraints, "DEGRADE_L0_QUOTA");
+            }
             l2Counted = true;
             quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
             AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 450, System.currentTimeMillis() + 18_000L);
@@ -559,9 +584,15 @@ public class AiCbmCloudManager {
             }
             return parseL2Verification(comp.content, constraints, activeClaimTitles);
         } catch (ObjectiveException e) {
+            if (e.getStatus() == 429) {
+                return maybeDegradeToL0(uid, constraints, "DEGRADE_L0_QUOTA");
+            }
+            if (e.getStatus() == 502 || e.getStatus() == 503 || e.getStatus() == 504) {
+                return maybeDegradeToL0(uid, constraints, "DEGRADE_L0_TIMEOUT");
+            }
             return null;
         } catch (Exception e) {
-            return null;
+            return maybeDegradeToL0(uid, constraints, "DEGRADE_L0_TIMEOUT");
         } finally {
             if (l2Counted && !upstreamDone) {
                 decrementDailyL2Count(counterKey);
@@ -570,6 +601,38 @@ public class AiCbmCloudManager {
                 assistantManager.refundSharedQuota(uid, true);
             }
         }
+    }
+
+    private CloudMatch maybeDegradeToL0(String uid, List<ConstraintItem> constraints, String ruleCode) {
+        if (policyRegistry == null || !policyRegistry.isFallbackToL0Enabled()) {
+            return null;
+        }
+        CloudMatch fallback = buildL0FallbackMatch(constraints);
+        if (fallback != null && traceService != null) {
+            traceService.recordGuard(uid, "CBM", "DEGRADE", ruleCode, "DEGRADED");
+        }
+        return fallback;
+    }
+
+    static CloudMatch buildL0FallbackMatch(List<ConstraintItem> constraints) {
+        if (constraints == null || constraints.isEmpty()) {
+            return null;
+        }
+        for (ConstraintItem item : constraints) {
+            if (item == null) continue;
+            String rawQ = item.checkHint != null && !item.checkHint.trim().isEmpty()
+                    ? item.checkHint.trim()
+                    : (item.rule != null ? "请核对：" + item.rule.trim() : null);
+            String sanitized = sanitizeQuestion(rawQ);
+            if (sanitized != null) {
+                return buildL0Match(item, 0.70d, 1, sanitized);
+            }
+        }
+        return null;
+    }
+
+    private int effectiveDailyL2Limit() {
+        return policyRegistry != null ? policyRegistry.cbmUserDailyLimit() : DAILY_L2_LIMIT;
     }
 
     private List<Map<String, String>> buildExtractionMessages(Map<String, Object> material) {
@@ -716,15 +779,17 @@ public class AiCbmCloudManager {
             String raw = redis.opsForValue().get(key);
             return raw == null ? 0 : Integer.parseInt(raw.trim());
         } catch (Exception e) {
-            return DAILY_L2_LIMIT;
+            return effectiveDailyL2Limit();
         }
     }
 
     private boolean incrementDailyL2Count(String key) {
         if (redis == null) return true;
+        int limit = effectiveDailyL2Limit();
+        if (limit <= 0) return false;
         try {
             return Long.valueOf(1).equals(redis.execute(RESERVE_DAILY_L2,
-                    Collections.singletonList(key), Integer.toString(DAILY_L2_LIMIT)));
+                    Collections.singletonList(key), Integer.toString(limit)));
         } catch (Exception e) {
             return false;
         }

@@ -3,6 +3,9 @@ CREATE TABLE IF NOT EXISTS knowledge_document (
   id char(32) NOT NULL,
   title varchar(200) NOT NULL,
   visibility varchar(16) NOT NULL,
+  difficulty_tier varchar(32) DEFAULT NULL,
+  topic_tags varchar(512) DEFAULT NULL,
+  canonical_topic_id varchar(80) DEFAULT NULL,
   state varchar(16) NOT NULL,
   latest_version int NOT NULL,
   published_version int DEFAULT NULL,
@@ -14,7 +17,8 @@ CREATE TABLE IF NOT EXISTS knowledge_document (
   updated_at datetime(3) NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_knowledge_create (created_by,request_id),
-  KEY idx_knowledge_publication (state,visibility,published_version)
+  KEY idx_knowledge_publication (state,visibility,published_version),
+  KEY idx_knowledge_canonical_topic (canonical_topic_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE IF NOT EXISTS knowledge_version (
@@ -53,7 +57,8 @@ CREATE TABLE IF NOT EXISTS knowledge_source (
   byte_length int NOT NULL,
   pages int NOT NULL,
   empty_pages varchar(4096) NOT NULL,
-  source_data longblob NOT NULL,
+  storage_path varchar(255) DEFAULT NULL,
+  source_data longblob DEFAULT NULL,
   extraction_mode varchar(16) NOT NULL DEFAULT 'NATIVE',
   PRIMARY KEY (document_id,version),
   CONSTRAINT fk_knowledge_source_version FOREIGN KEY (document_id,version)

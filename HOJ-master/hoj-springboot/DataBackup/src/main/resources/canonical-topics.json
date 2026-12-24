@@ -1,0 +1,218 @@
+[
+  {
+    "canonicalId": "basics.io",
+    "name": "基本输入输出",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["input-output", "addition"],
+    "learningPathLessonIds": ["c-input-output", "cpp-streams"],
+    "aliases": ["输入输出", "A+B", "scanf", "cin", "cout"]
+  },
+  {
+    "canonicalId": "basics.control_flow",
+    "name": "条件与循环",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["loops"],
+    "learningPathLessonIds": ["c-control-flow", "c-functions"],
+    "aliases": ["分支", "循环", "for", "while", "函数"]
+  },
+  {
+    "canonicalId": "basics.array",
+    "name": "数组与字符串",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["arrays"],
+    "learningPathLessonIds": ["c-arrays-strings", "cpp-containers"],
+    "aliases": ["数组", "字符串", "vector", "string"]
+  },
+  {
+    "canonicalId": "basics.enumeration",
+    "name": "复杂度与枚举",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.general", "basics.complexity", "basics.simulation", "basics.enumeration"],
+    "learningPathLessonIds": ["algo-enumeration"],
+    "aliases": ["枚举", "模拟", "复杂度", "暴力"]
+  },
+  {
+    "canonicalId": "basics.sorting",
+    "name": "排序与比较规则",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.sorting"],
+    "learningPathLessonIds": ["cpp-stl", "algo-sort"],
+    "aliases": ["排序", "sort", "比较器"]
+  },
+  {
+    "canonicalId": "basics.binary_search",
+    "name": "二分查找与二分答案",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.binary-search"],
+    "learningPathLessonIds": ["algo-binary-search"],
+    "aliases": ["二分", "二分查找", "二分答案", "binary search"]
+  },
+  {
+    "canonicalId": "basics.prefix_sum",
+    "name": "前缀和与差分",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.prefix-sum"],
+    "learningPathLessonIds": ["algo-prefix-sums"],
+    "aliases": ["前缀和", "差分", "prefix sum"]
+  },
+  {
+    "canonicalId": "basics.two_pointers",
+    "name": "双指针与滑动窗口",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.two-pointers"],
+    "learningPathLessonIds": ["algo-two-pointers"],
+    "aliases": ["双指针", "滑动窗口", "two pointers"]
+  },
+  {
+    "canonicalId": "basics.greedy",
+    "name": "贪心策略",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["basics.greedy"],
+    "learningPathLessonIds": ["algo-greedy"],
+    "aliases": ["贪心", "greedy"]
+  },
+  {
+    "canonicalId": "search.dfs",
+    "name": "深度优先搜索与回溯",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["search.general", "search.dfs", "search.backtracking"],
+    "learningPathLessonIds": ["algo-search"],
+    "aliases": ["深搜", "递归", "回溯", "dfs"]
+  },
+  {
+    "canonicalId": "search.bfs",
+    "name": "广度优先搜索",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["search.bfs"],
+    "learningPathLessonIds": ["algo-graphs"],
+    "aliases": ["广搜", "bfs", "最短步数"]
+  },
+  {
+    "canonicalId": "data_structure.stack_queue",
+    "name": "栈与队列",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["data-structure.general", "data-structure.stack-queue"],
+    "learningPathLessonIds": ["algo-structures"],
+    "aliases": ["栈", "队列", "stack", "queue"]
+  },
+  {
+    "canonicalId": "data_structure.heap",
+    "name": "堆与优先队列",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["data-structure.heap"],
+    "learningPathLessonIds": ["algo-structures"],
+    "aliases": ["堆", "优先队列", "priority_queue"]
+  },
+  {
+    "canonicalId": "data_structure.dsu",
+    "name": "并查集",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["data-structure.dsu"],
+    "learningPathLessonIds": [],
+    "aliases": ["并查集", "dsu", "union find"]
+  },
+  {
+    "canonicalId": "data_structure.fenwick",
+    "name": "树状数组",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["data-structure.fenwick"],
+    "learningPathLessonIds": [],
+    "aliases": ["树状数组", "fenwick", "bit", "lowbit"]
+  },
+  {
+    "canonicalId": "data_structure.segment_tree",
+    "name": "线段树",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["data-structure.segment-tree"],
+    "learningPathLessonIds": [],
+    "aliases": ["线段树", "segment tree", "lazy tag"]
+  },
+  {
+    "canonicalId": "graph.representation",
+    "name": "图的表示与邻接表",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["graph.general"],
+    "learningPathLessonIds": ["algo-graphs"],
+    "aliases": ["图论基础", "邻接表", "graphs"]
+  },
+  {
+    "canonicalId": "graph.traversal",
+    "name": "图的遍历",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["graph.traversal"],
+    "learningPathLessonIds": ["algo-graphs"],
+    "aliases": ["图的遍历", "连通块"]
+  },
+  {
+    "canonicalId": "graph.shortest_path.dijkstra",
+    "name": "Dijkstra 最短路",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["graph.shortest-path", "dijkstra"],
+    "learningPathLessonIds": ["algo-graphs"],
+    "aliases": ["最短路", "dijkstra", "松弛", "负权边"]
+  },
+  {
+    "canonicalId": "graph.mst",
+    "name": "最小生成树",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["graph.mst"],
+    "learningPathLessonIds": [],
+    "aliases": ["最小生成树", "kruskal", "prim", "mst"]
+  },
+  {
+    "canonicalId": "graph.topological",
+    "name": "拓扑排序",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["graph.topological"],
+    "learningPathLessonIds": [],
+    "aliases": ["拓扑排序", "dag", "kahn"]
+  },
+  {
+    "canonicalId": "dp.basic",
+    "name": "动态规划基础",
+    "difficultyTier": "L1_COURSE",
+    "tutoringCodes": ["dp.general"],
+    "learningPathLessonIds": ["algo-dp"],
+    "aliases": ["动态规划", "dp", "状态转移"]
+  },
+  {
+    "canonicalId": "dp.knapsack.01",
+    "name": "背包 DP",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["dp.knapsack"],
+    "learningPathLessonIds": ["algo-dp"],
+    "aliases": ["01背包", "完全背包", "背包问题", "knapsack"]
+  },
+  {
+    "canonicalId": "dp.linear",
+    "name": "线性 DP",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["dp.linear"],
+    "learningPathLessonIds": ["algo-dp"],
+    "aliases": ["线性dp", "lis", "lcs"]
+  },
+  {
+    "canonicalId": "dp.interval",
+    "name": "区间 DP",
+    "difficultyTier": "L3_ADVANCED",
+    "tutoringCodes": ["dp.interval"],
+    "learningPathLessonIds": [],
+    "aliases": ["区间dp", "石子合并"]
+  },
+  {
+    "canonicalId": "dp.tree",
+    "name": "树形 DP",
+    "difficultyTier": "L3_ADVANCED",
+    "tutoringCodes": ["dp.tree"],
+    "learningPathLessonIds": [],
+    "aliases": ["树形dp", "换根dp"]
+  },
+  {
+    "canonicalId": "math.modular",
+    "name": "同余与模逆元",
+    "difficultyTier": "L2_CONTEST_BASIC",
+    "tutoringCodes": ["math.modular"],
+    "learningPathLessonIds": [],
+    "aliases": ["模逆元", "费马小定理", "快速幂", "同余"]
+  }
+]

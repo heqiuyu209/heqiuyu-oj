@@ -333,6 +333,7 @@
 </template>
 <script>
 import api from '@/common/api';
+import { pollKnowledgeAsyncJob } from '@/common/knowledgeApi';
 import authoringGuard, { confirmAuthoringDiscard } from '@/common/authoringGuard';
 import { requestId, responseData, errorMessage } from '@/common/objective';
 import { pdfLimits, knowledgePdfBlob, saveKnowledgePdf } from '@/common/knowledgeDownload';
@@ -535,13 +536,19 @@ export default {
           return;
         }
         if (!this.current(identity, epoch)) return;
-        const data = responseData(await api.knowledgeLectureCodeTemplates(this.selectedId, this.selectedVersion, {
+        const submitted = responseData(await api.knowledgeLectureCodeTemplates(this.selectedId, this.selectedVersion, {
           requestId: requestId(),
           languages: ['cpp', 'python', 'java'],
           allowModelExcerpts: true,
           modelFingerprint: model.fingerprint,
         }));
         if (!this.current(identity, epoch)) return;
+        const data = submitted && submitted.jobId
+          ? await pollKnowledgeAsyncJob(submitted.jobId, {
+            isCancelled: () => !this.current(identity, epoch),
+          })
+          : submitted;
+        if (!data || !this.current(identity, epoch)) return;
         this.form = { ...this.form, content: data.content };
         this.$message.success(this.$t('m.KA_Gen_Codes_Done'));
       } catch (error) {
@@ -796,13 +803,20 @@ export default {
           return;
         }
         if (!this.current(identity, epoch)) return;
-        const data = responseData(await api.knowledgeProofreadVideo({
+        const submitted = responseData(await api.knowledgeProofreadVideo({
+          requestId: requestId(),
           content: this.form.content,
           title: this.form.title || '',
           modelFingerprint: model.fingerprint,
           allowModelExcerpts: true,
         }));
         if (!this.current(identity, epoch)) return;
+        const data = submitted && submitted.jobId
+          ? await pollKnowledgeAsyncJob(submitted.jobId, {
+            isCancelled: () => !this.current(identity, epoch),
+          })
+          : submitted;
+        if (!data || !this.current(identity, epoch)) return;
         this.form = { ...this.form, content: data.content, reviewedVideo: true };
         if (data.failedBatches > 0) {
           this.$message.warning(this.$t('m.KV_Proofread_Partial', { changed: data.changedCount, total: data.totalSegments, failed: data.failedBatches }));
