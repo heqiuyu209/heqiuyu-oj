@@ -3,11 +3,11 @@
     <ProblemNavigation />
     <section class="objective-list">
     <header class="objective-heading">
-      <div><h1>客观题练习</h1><p>选择一道题直接练习，也可以通过题集和试卷进行系统自测。</p></div>
+      <div><h1>客观题练习</h1><p>选择一道题直接练习；完整组卷模拟考试请前往上方「套卷」。</p></div>
     </header>
     <el-tabs v-model="tab" @tab-click="reset">
       <el-tab-pane label="单题练习" name="questions" />
-      <el-tab-pane label="题集与试卷" name="sets" />
+      <el-tab-pane v-if="showSetsTab" label="题集与试卷" name="sets" />
       <el-tab-pane label="我的作答 / 错题复习" name="history" />
     </el-tabs>
     <form v-if="tab !== 'history'" class="objective-filters" @submit.prevent="reset">
@@ -60,9 +60,10 @@ export default {
       keyword: typeof q.keyword === 'string' ? q.keyword.slice(0, 100) : '',
       mode: modes[q.mode] ? q.mode : '', type: questionTypes[q.questionType] ? q.questionType : '',
       page: Math.max(1, Math.min(100000, Math.floor(Number(q.listPage)) || 1)), loadedContext: {},
-      total: 0, rows: [], loading: false, error: '', starting: null, startIds: {}, request: 0, modes, questionTypes };
+      total: 0, rows: [], loading: false, error: '', starting: null, startIds: {}, request: 0, hasSets: false, modes, questionTypes };
   },
   computed: {
+    showSetsTab() { return this.hasSets || this.tab === 'sets'; },
     uid() { return this.$store.getters.userInfo.uid; },
     emptyText() {
       if (this.error) return '暂时无法加载，请重试';
@@ -72,10 +73,18 @@ export default {
     },
   },
   watch: { uid() { this.request++; this.rows = []; this.startIds = {}; this.starting = null; this.reset(); } },
-  created() { this.load(); },
+  created() { this.load(); this.probeSets(); },
   beforeDestroy() { this.request++; },
   methods: {
     releaseLabel,
+    async probeSets() {
+      try {
+        const data = responseData(await api.objectiveSets({ currentPage: 1, limit: 1 }, { hojInlineError: true }));
+        this.hasSets = Number(data && data.total) > 0;
+      } catch (_) {
+        this.hasSets = false;
+      }
+    },
     reset() { this.page = 1; this.load(); },
     changePage(page) { this.page = page; this.load(); },
     async load() {

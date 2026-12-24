@@ -12,24 +12,19 @@
         <p v-if="settings.submissionSupported === false" class="credential-note credential-pending">当前未开放此平台的代码提交，可先管理会话授权。</p>
         <ol class="credential-steps">
           <li><span>登录 {{ platformName }}</span><p class="credential-note">确认源站当前登录的是 {{ account.handle }}。</p><a :href="loginUrl" target="_blank" rel="noopener noreferrer" class="credential-login">打开源站登录 <i class="el-icon-top-right" /></a></li>
-          <li><label for="remote-submit-session">粘贴浏览器请求的 Cookie 值</label>
-            <p v-if="account.platform === 'NOWCODER'" class="credential-note">登录牛客后，在题目页按 F12 打开 Network（网络）并刷新。选中 <code>ac.nowcoder.com</code> 的页面请求，在 Headers → Request Headers 中复制 Cookie 一栏的整行值。</p>
-            <p v-else class="credential-note">浏览器不会自动共享源站登录信息，请手动复制。</p>
-            <el-input id="remote-submit-session" v-model="cookieHeader" type="password" autocomplete="off" maxlength="8192" :disabled="busy" :placeholder="settings.configured ? '粘贴最新的 Cookie 值，更新登录授权' : '粘贴整行 Cookie 值'" />
-            <template v-if="account.platform === 'NOWCODER'">
-              <p v-if="nowCoderCookieHint" class="credential-note credential-input-hint" role="status">{{ nowCoderCookieHint }}</p>
-              <p class="credential-note">按一行填写，用英文 <code>=</code> 和 <code>;</code>。把 <code>YOUR_</code> 开头的占位符换成同一次登录的实际值。</p>
-              <dl class="credential-examples">
-                <dt>源站请求只有登录字段时</dt>
-                <dd><code>t=YOUR_T</code></dd>
-                <dt>源站请求同时带有校验字段时</dt>
-                <dd><code>t=YOUR_T; csrf_token=YOUR_CSRF</code></dd>
-                <dt>带可选字段的写法</dt>
-                <dd><code>t=YOUR_T; csrf_token=YOUR_CSRF; NOWCODERUID=YOUR_UID; NOWCODERCLINETID=YOUR_CLIENT; acw_tc=YOUR_ACW</code></dd>
-              </dl>
-              <p class="credential-note">保留浏览器发送的字段原名，同名字段保留一项。提交时由牛客核对代交授权。</p>
-            </template>
-            <details v-else class="credential-help"><summary>如何获取会话？</summary><p>在已登录的源站页面按 F12 打开开发者工具，切到 Network（网络），刷新页面，选中该源站的页面请求，在 Request Headers（请求标头）里复制 Cookie 的值。只粘贴这个值，不要粘贴整段请求或运行任何脚本。</p><p>会话能代表你的登录身份，请只填在这里。会话过期或源站要求验证时，需要重新登录并授权。</p></details>
+          <li><label for="remote-submit-session">粘贴 {{ platformSpec.host }} 请求头里的 Cookie 值</label>
+            <div class="credential-field-spec">
+              <div><strong>必填字段：</strong><code v-for="f in platformSpec.required" :key="'req-' + f" class="spec-chip is-required">{{ f }}</code></div>
+              <div><strong>可选字段：</strong><code v-for="f in platformSpec.optional" :key="'opt-' + f" class="spec-chip">{{ f }}</code></div>
+              <small>直接复制浏览器 F12 → Network（网络）→ 刷新页面 → 选中 <code>{{ platformSpec.host }}</code> 请求 → Request Headers → <code>Cookie</code> 一栏的整行值粘贴即可。系统仅提取上述白名单字段并加密保存，不会打印到日志。</small>
+            </div>
+            <el-input id="remote-submit-session" v-model="cookieHeader" type="password" autocomplete="off" maxlength="8192" :disabled="busy" :placeholder="settings.configured ? '粘贴最新的整行 Cookie 值以更新授权' : '示例：' + platformSpec.example" />
+            <p v-if="cookieHint" class="credential-note credential-input-hint" :class="{ 'is-ready': cookieHintReady }" role="status">{{ cookieHint }}</p>
+            <dl class="credential-examples">
+              <dt>{{ platformName }} 最简写法</dt>
+              <dd><code>{{ platformSpec.example }}</code></dd>
+            </dl>
+            <p class="credential-note">按一行填写，用英文 <code>=</code> 和 <code>;</code> 分隔。会话能代表你的登录身份，过期或源站触发验证时需重新登录并更新授权。</p>
           </li>
         </ol>
         <el-checkbox v-model="authorized" :disabled="busy" class="credential-consent">我授权本站核对会话身份，并在我主动提交时使用此账号代提交代码。</el-checkbox>
@@ -42,6 +37,28 @@
 <script>
 import api from '@/common/api';
 import { responseData, errorMessage } from '@/common/objective';
+
+const PLATFORM_COOKIE_SPECS = {
+  CODEFORCES: {
+    host: 'codeforces.com',
+    required: ['JSESSIONID'],
+    optional: ['39ce7', 'cf_clearance', '__cf_bm'],
+    example: 'JSESSIONID=你的值; 39ce7=你的值',
+  },
+  ATCODER: {
+    host: 'atcoder.jp',
+    required: ['REVEL_SESSION'],
+    optional: ['cf_clearance', '__cf_bm'],
+    example: 'REVEL_SESSION=你的值',
+  },
+  NOWCODER: {
+    host: 'ac.nowcoder.com',
+    required: ['t'],
+    optional: ['csrf_token', 'NOWCODERUID', 'NOWCODERCLINETID', 'acw_tc'],
+    example: 't=你的值; csrf_token=你的值',
+  },
+};
+
 export default {
   name: 'RemoteCredentialSettings',
   props: { account: { type: Object, required: true } },
@@ -52,25 +69,29 @@ export default {
     context() { return [this.actor, this.account.id, this.account.platform, this.account.handle, this.ownershipVerified].join(':'); },
     platformName() { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客' })[this.account.platform] || this.account.platform; },
     loginUrl() { return this.account.platform === 'NOWCODER' ? 'https://ac.nowcoder.com/login' : this.account.platform === 'ATCODER' ? 'https://atcoder.jp/login?lang=en' : 'https://codeforces.com/enter?locale=en'; },
-    nowCoderCookieHint() {
-      if (this.account.platform !== 'NOWCODER' || !this.cookieHeader) return '';
-      if (/[^\x20-\x7e]/.test(this.cookieHeader)) return '请填一行 Cookie，使用英文等号和分号。换行、中文标点和省略号会触发格式错误。';
-
+    platformSpec() { return PLATFORM_COOKIE_SPECS[this.account.platform] || PLATFORM_COOKIE_SPECS.CODEFORCES; },
+    cookieCheck() {
+      if (!this.cookieHeader) return { text: '', ready: false };
+      if (/[^\x20-\x7e]/.test(this.cookieHeader)) return { text: '请填一行 Cookie，使用英文等号和分号，不要包含换行或中文标点。', ready: false };
+      const spec = this.platformSpec;
       const fields = new Set();
       const pairs = this.cookieHeader.trim().replace(/^Cookie: */i, '').split(';');
       for (const pair of pairs) {
         if (!pair.trim()) continue;
         const equals = pair.indexOf('=');
         const name = pair.slice(0, equals).trim();
-        if (equals < 1 || !/^[A-Za-z0-9_!#$%&'*+.^\x60|~-]{1,64}$/.test(name)) return '请按名称=值填写，每项之间用英文分号隔开。';
+        if (equals < 1 || !/^[A-Za-z0-9_!#$%&'*+.^\x60|~-]{1,64}$/.test(name)) return { text: '请按 名称=值 填写，每项之间用英文分号隔开。', ready: false };
         const value = pair.slice(equals + 1).trim();
         if (value && value !== '""') fields.add(name);
       }
-      if (!fields.has('t')) return '当前输入缺少登录字段 t。';
-      if (fields.has('csrf_token')) return '已看到 t 和 csrf_token。点击「核对并保存授权」验证当前登录。';
-      if (fields.has('csrfToken')) return '当前输入有 t 和 csrfToken。保留字段原名，提交时由牛客核对授权。';
-      return '当前输入有 t，可核对登录身份。提交时由牛客核对授权。';
+      const missing = spec.required.filter(k => !fields.has(k));
+      if (missing.length) return { text: '当前输入缺少必填登录字段：' + missing.join(', ') + '。请从请求头重新复制整行 Cookie。', ready: false };
+      const foundOpt = spec.optional.filter(k => fields.has(k));
+      const detail = foundOpt.length ? '（含可选字段：' + foundOpt.join(', ') + '）' : '（未检测到可选字段，可先尝试核对）';
+      return { text: '已检测到必填字段 ' + spec.required.join(', ') + detail + '，点击「核对并保存授权」即可验证。', ready: true };
     },
+    cookieHint() { return this.cookieCheck.text; },
+    cookieHintReady() { return this.cookieCheck.ready; },
   },
   watch: { context() { this.visible = false; this.dismiss(); } },
   beforeDestroy() { this.disposed = true; this.dismiss(); },
@@ -118,7 +139,13 @@ export default {
 .remote-credential-dialog .credential-account { color: var(--accent); font-weight: 600; margin-top: 0; }
 .remote-credential-dialog .credential-note { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 8px 0; }
 .remote-credential-dialog .credential-status { color: var(--text); font-size: 14px; }
-.remote-credential-dialog .credential-input-hint { color: var(--accent); }
+.remote-credential-dialog .credential-input-hint { color: #c76b2a; }
+.remote-credential-dialog .credential-input-hint.is-ready { color: #2b8a5b; }
+.remote-credential-dialog .credential-field-spec { margin: 8px 0 10px; padding: 10px 12px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 1.6; }
+.remote-credential-dialog .credential-field-spec > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.remote-credential-dialog .credential-field-spec small { color: var(--muted); }
+.remote-credential-dialog .spec-chip { padding: 1px 7px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 12px; }
+.remote-credential-dialog .spec-chip.is-required { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .remote-credential-dialog .credential-examples { margin: 8px 0; padding: 10px 12px; border-radius: 6px; background: var(--soft); font-size: 12px; }
 .remote-credential-dialog .credential-examples dt { font-weight: 600; }
 .remote-credential-dialog .credential-examples dd { margin: 3px 0 8px; overflow-wrap: anywhere; line-height: 1.6; }

@@ -20,7 +20,7 @@ export default {
   adminPaperPrograms: params => axios.get('/api/admin/papers/program-questions', { params }),
   objectiveQuestions: (params, config) => axios.get(base + '/questions', { params, ...(config || {}) }),
   objectiveNeighbors: (id, params) => axios.get(base + '/questions/' + id + '/neighbors', { params }),
-  objectiveSets: params => axios.get(base + '/sets', { params }),
+  objectiveSets: (params, config) => axios.get(base + '/sets', { params, ...(config || {}) }),
   objectiveSet: id => axios.get(base + '/sets/' + id),
   objectiveStart: data => axios.post(base + '/runs', data),
   objectiveRuns: params => axios.get(base + '/runs', { params }),

@@ -146,9 +146,14 @@ public class CodeforcesTrainingImportManager {
         }
     }
 
+    private int nextTrainingRank() {
+        Integer next = jdbc.queryForObject("SELECT COALESCE(MAX(`rank`), 0) + 1 FROM training WHERE is_group=0", Integer.class);
+        return next == null || next < 1 ? 1 : next;
+    }
+
     private Map<String, Object> createDraft(Plan plan, long categoryId) {
         Training draft = new Training().setTitle(plan.title).setDescription("原赛题面 " + pageUrl(plan.contestId))
-                .setAuthor(ShiroUtils.getProfile().getUsername()).setAuth("Public").setRank(1)
+                .setAuthor(ShiroUtils.getProfile().getUsername()).setAuth("Public").setRank(nextTrainingRank())
                 .setSourcePlatform(TrainingPlatform.CODEFORCES.name())
                 .setStatus(false).setIsGroup(false);
         try {
