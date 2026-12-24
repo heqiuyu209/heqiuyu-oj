@@ -391,13 +391,13 @@ export default {
 }
 .container {
   box-sizing: border-box;
-  background-color: #fff;
+  background-color: var(--surface);
   box-shadow: 0 2px 12px 0 rgb(0 0 0 / 10%);
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--line);
   margin-bottom: 20px;
 }
 .title-article {
-  background: #fff;
+  background: var(--surface);
   overflow: hidden;
   padding: 10px 20px;
   position: relative;
@@ -406,7 +406,7 @@ export default {
 .title-article h1.title {
   font-size: 25px;
   font-weight: 600;
-  color: #34495e;
+  color: var(--text);
   padding: 0 0 10px;
   width: 80%;
   line-height: 32px;
@@ -415,13 +415,13 @@ export default {
 .title-article .title-msg {
   margin-bottom: 0px;
   font-size: 12px;
-  color: #999;
+  color: var(--muted);
 }
 .title-article .title-msg span {
   margin-right: 2px;
 }
 .title-article .title-msg span a.c999 {
-  color: #999 !important;
+  color: var(--muted);
 }
 .title-article .title-msg span a.c999:hover {
   color: #007bff !important;
@@ -461,7 +461,7 @@ export default {
 }
 
 .body-article {
-  background: #fff;
+  background: var(--surface);
   overflow: hidden;
   width: 100%;
   padding: 20px 20px;

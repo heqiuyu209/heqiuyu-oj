@@ -340,15 +340,17 @@ export default {
       api.admin_getGeneralSystemInfo().then(
         (res) => {
           this.generalInfo = res.data.data;
-          this.generalInfo.backupService[0][
-            'backupCores'
-          ] = this.generalInfo.backupCores;
-          this.generalInfo.backupService[0][
-            'backupPercentCpuLoad'
-          ] = this.generalInfo.backupPercentCpuLoad;
-          this.generalInfo.backupService[0][
-            'backupPercentMemoryLoad'
-          ] = this.generalInfo.backupPercentMemoryLoad;
+          if (this.generalInfo && this.generalInfo.backupService && this.generalInfo.backupService.length) {
+            this.generalInfo.backupService[0][
+              'backupCores'
+            ] = this.generalInfo.backupCores;
+            this.generalInfo.backupService[0][
+              'backupPercentCpuLoad'
+            ] = this.generalInfo.backupPercentCpuLoad;
+            this.generalInfo.backupService[0][
+              'backupPercentMemoryLoad'
+            ] = this.generalInfo.backupPercentMemoryLoad;
+          }
         },
         () => {
           clearInterval(this.intervalId);
@@ -377,6 +379,9 @@ export default {
   beforeRouteLeave(to, from, next) {
     clearInterval(this.intervalId);
     next();
+  },
+  beforeDestroy() {
+    clearInterval(this.intervalId);
   },
 };
 </script>

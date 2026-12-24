@@ -255,15 +255,13 @@ export default {
     width: 30%;
   }
 }
-</style>
-<style>
 .user-avatar {
   margin-right: 5px !important;
   vertical-align: middle;
 }
 .search-btn {
-  color: #fff !important;
-  background-color: #409eff !important;
-  border-color: #409eff !important;
+  color: var(--on-primary) !important;
+  background-color: var(--primary) !important;
+  border-color: var(--primary) !important;
 }
 </style>

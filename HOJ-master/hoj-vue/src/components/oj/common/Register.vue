@@ -118,6 +118,7 @@ export default {
       btnRegisterLoading: false,
       btnEmailLoading: false,
       countdownNum: null,
+      countdownTimer: null,
       registerForm: {
         username: '',
         password: '',
@@ -200,6 +201,9 @@ export default {
       },
     };
   },
+  beforeDestroy() {
+    clearTimeout(this.countdownTimer);
+  },
   methods: {
     ...mapActions([
       'changeModalStatus',
@@ -219,7 +223,8 @@ export default {
         return;
       }
       this.countdownNum = i;
-      setTimeout(() => {
+      clearTimeout(this.countdownTimer);
+      this.countdownTimer = setTimeout(() => {
         this.countDown();
       }, 1000);
     },

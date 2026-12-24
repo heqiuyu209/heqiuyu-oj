@@ -385,7 +385,7 @@ export default {
           myMessage.success(this.$i18n.t("m.Copied_successfully"));
         },
         () => {
-          myMessage.success(this.$i18n.t("m.Copied_failed"));
+          myMessage.error(this.$i18n.t("m.Copied_failed"));
         }
       );
     },
@@ -585,11 +585,6 @@ export default {
   padding-right: 5px !important;
 }
 
-@media screen and (min-width: 1050px) {
-  /deep/ .vxe-table--body-wrapper {
-    overflow-x: hidden !important;
-  }
-}
 .subtask-title {
   width: 100%;
   padding-left: 20px;
@@ -602,11 +597,11 @@ export default {
   }
 }
 .subtask-title span {
-  color: rgba(0, 0, 0, 0.4);
+  color: var(--muted);
 }
 .subtask-item:hover .subtask-title span,
 .subtask-title.active span {
-  color: rgba(0, 0, 0, 0.87);
+  color: var(--text);
 }
 
 .subtask-item:hover .text-color-green,
@@ -630,7 +625,7 @@ export default {
   color: #909399 !important;
 }
 .subtask-item:hover .text-color-purple,
-.subtask-title.active .text-color-purple.active {
+.subtask-title.active .text-color-purple {
   color: #676fc1 !important;
 }
 </style>

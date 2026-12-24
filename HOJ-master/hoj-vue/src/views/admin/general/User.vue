@@ -790,7 +790,7 @@ export default {
             api
               .admin_deleteUsers(ids)
               .then((res) => {
-                myMessage.success(this.$i18n.$t('m.Delete_successfully'));
+                myMessage.success(this.$i18n.t('m.Delete_successfully'));
                 this.selectedUsers = [];
                 this.getUserList(this.currentPage);
               })
@@ -868,6 +868,7 @@ export default {
           myMessage.error(error);
         },
       });
+      return false;
     },
     handleUsersUpload() {
       api

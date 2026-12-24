@@ -83,7 +83,10 @@ const mutations = {
   },
   substractUnreadMessageCount(state,{needSubstractMsg}){
     // 负数也没关系
-    state.unreadMessage[needSubstractMsg.name] = state.unreadMessage[needSubstractMsg.name]-needSubstractMsg.num;
+    state.unreadMessage[needSubstractMsg.name] = Math.max(
+      0,
+      (state.unreadMessage[needSubstractMsg.name] || 0) - (needSubstractMsg.num || 0)
+    );
   },
   changeUserAuthInfo(state, {roles}){
     state.userInfo.roleList = roles;

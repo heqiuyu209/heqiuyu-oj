@@ -810,7 +810,7 @@ export default {
 .metric-tabs button[aria-pressed='true'] {
   color: var(--accent);
   border-color: var(--accent);
-  background: var(--panel);
+  background: var(--surface);
   font-weight: 600;
 }
 .metric-tabs button:disabled {
@@ -922,7 +922,7 @@ export default {
   stroke-width: 2;
 }
 .radar-dot {
-  stroke: var(--panel, #fff);
+  stroke: var(--surface);
   stroke-width: 1.5;
 }
 .radar-legend {

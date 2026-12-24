@@ -1,7 +1,7 @@
 /* CDUTETC: original badge colors, blue accents, quiet surfaces. */
 :root {
   --page: #edf3f6; --surface: #ffffff; --soft: #f4f8fa; --text: #233e4c;
-  --muted: #657c88; --accent: #217c9e; --line: #d8e5eb;
+  --muted: #546a76; --accent: #217c9e; --line: #d8e5eb;
   --glass: rgba(247, 252, 255, .72); --shadow: 0 5px 24px rgba(40, 77, 96, .045);
   --nav-glass: rgba(244, 249, 252, .72); --nav-glass-hover: rgba(250, 253, 255, .90); --nav-edge: rgba(255, 255, 255, .78);
   --nav-hover: rgba(33, 124, 158, .09); --nav-ink: #294454;
@@ -291,3 +291,58 @@ html[data-motion='reduced'] #app #header,
 html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled:hover,
 html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled.nav-engaged { transform: translateX(-50%); }
 @supports not (backdrop-filter: blur(1px)) { #app #header::before, #app .mobile-nav { background: var(--surface); } }
+/* Shared dark-mode styles for Element UI controls, popups, drawers, and notifications. */
+:root[data-theme='dark'] #app .el-switch__label.is-active { color: var(--accent); }
+:root[data-theme='dark'] #app .el-switch__core { background: #455f70; border-color: #455f70; }
+:root[data-theme='dark'] #app .el-switch.is-checked .el-switch__core { background: var(--primary); border-color: var(--primary); }
+:root[data-theme='dark'] #app .el-radio__inner,
+:root[data-theme='dark'] #app .el-checkbox__inner { background: var(--surface); border-color: var(--muted); }
+:root[data-theme='dark'] #app .el-radio__input.is-checked .el-radio__inner,
+:root[data-theme='dark'] #app .el-checkbox__input.is-checked .el-checkbox__inner,
+:root[data-theme='dark'] #app .el-checkbox__input.is-indeterminate .el-checkbox__inner { background: var(--primary); border-color: var(--primary); }
+:root[data-theme='dark'] #app .el-checkbox__input.is-checked .el-checkbox__inner::after { border-color: var(--on-primary); }
+:root[data-theme='dark'] #app .el-checkbox__input.is-indeterminate .el-checkbox__inner::before,
+:root[data-theme='dark'] #app .el-radio__inner::after { background: var(--on-primary); }
+:root[data-theme='dark'] #app .el-radio-button__orig-radio:checked + .el-radio-button__inner { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: -1px 0 0 var(--primary); }
+:root[data-theme='dark'] #app .el-checkbox__label,
+:root[data-theme='dark'] #app .el-checkbox__input.is-checked + .el-checkbox__label { color: var(--text); }
+:root[data-theme='dark'] #app .el-upload-dragger { background: var(--soft); border-color: var(--line); }
+:root[data-theme='dark'] #app .el-upload-dragger .el-upload__text,
+:root[data-theme='dark'] #app .el-upload__tip,
+:root[data-theme='dark'] #app .el-upload-list__item-name { color: var(--muted); }
+:root[data-theme='dark'] #app .el-upload-list__item:hover { background: var(--soft); }
+:root[data-theme='dark'] body .el-picker-panel__sidebar,
+:root[data-theme='dark'] body .el-picker-panel__footer,
+:root[data-theme='dark'] body .el-time-panel,
+:root[data-theme='dark'] body .el-time-panel__footer { background: var(--surface); border-color: var(--line); color: var(--text); }
+:root[data-theme='dark'] body .el-picker-panel__shortcut,
+:root[data-theme='dark'] body .el-picker-panel__icon-btn,
+:root[data-theme='dark'] body .el-date-picker__header-label,
+:root[data-theme='dark'] body .el-date-table th,
+:root[data-theme='dark'] body .el-month-table td .cell,
+:root[data-theme='dark'] body .el-year-table td .cell { color: var(--text); }
+:root[data-theme='dark'] body .el-date-table td.next-month,
+:root[data-theme='dark'] body .el-date-table td.prev-month,
+:root[data-theme='dark'] body .el-time-spinner__item { color: var(--muted); }
+:root[data-theme='dark'] body .el-date-table td.in-range div,
+:root[data-theme='dark'] body .el-date-table td.disabled div,
+:root[data-theme='dark'] body .el-time-spinner__item:hover:not(.disabled):not(.active) { background: var(--soft); }
+:root[data-theme='dark'] body .el-date-table td.today span,
+:root[data-theme='dark'] body .el-time-spinner__item.active:not(.disabled) { color: var(--accent); }
+:root[data-theme='dark'] body .el-date-table td.current:not(.disabled) span,
+:root[data-theme='dark'] body .el-date-table td.start-date span,
+:root[data-theme='dark'] body .el-date-table td.end-date span { background: var(--primary); color: var(--on-primary); }
+:root[data-theme='dark'] body .el-picker-panel__content,
+:root[data-theme='dark'] body .el-date-range-picker__time-header,
+:root[data-theme='dark'] body .el-picker-panel__sidebar,
+:root[data-theme='dark'] body .el-date-table th { border-color: var(--line); }
+:root[data-theme='dark'] body .el-notification { background: var(--surface); border-color: var(--line); color: var(--text); }
+:root[data-theme='dark'] body .el-notification__title { color: var(--text); }
+:root[data-theme='dark'] body .el-notification__content,
+:root[data-theme='dark'] body .el-notification__closeBtn { color: var(--muted); }
+:root[data-theme='dark'] body .el-drawer { background: var(--surface); color: var(--text); }
+:root[data-theme='dark'] body .el-drawer__header { color: var(--text); border-bottom: 1px solid var(--line); }
+:root[data-theme='dark'] body .m-message { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+:root[data-theme='dark'] body .m-message--description,
+:root[data-theme='dark'] body .m-message--button { color: var(--muted); }
+html[data-motion='reduced'] #app *, html[data-motion='reduced'] #app *::before, html[data-motion='reduced'] #app *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

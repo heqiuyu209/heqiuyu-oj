@@ -358,7 +358,7 @@ export default {
   align-items: center;
   font-size: 16px;
   line-height: 1.5;
-  color: rgba(0, 0, 0, 0.75);
+  color: var(--text);
 }
 .info-rows > * > *:first-child {
   flex: 1 0 auto;
@@ -372,7 +372,7 @@ export default {
   padding-bottom: 0px;
 }
 /deep/.el-tabs__nav-wrap {
-  background: #fff;
+  background: var(--surface);
   border-radius: 3px;
 }
 /deep/.el-tabs--top .el-tabs__item.is-top:nth-child(2) {

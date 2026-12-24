@@ -289,7 +289,7 @@ export default {
 .todo-edit { display: grid; gap: 6px; width: 100%; min-width: 0; }
 .todo-date-fields { display: flex; flex-wrap: wrap; gap: 8px; }
 .todo-date-fields label { display: grid; gap: 4px; color: var(--muted); }
-.todo-date-fields input, .todo-date-fields select { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-bg, white); padding: 4px 6px; color: var(--text); }
+.todo-date-fields input, .todo-date-fields select { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 4px 6px; color: var(--text); }
 .todo-date-fields input[type="number"] { width: 72px; }
 .todo-pagination, .todo-import { margin-top: 6px; }
 .todo-empty, .todo-error { margin: 12px 0 0; color: var(--muted); font-size: 13px; }

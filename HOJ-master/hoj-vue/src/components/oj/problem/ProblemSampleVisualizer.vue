@@ -100,7 +100,7 @@ export default {
   border: 1px solid var(--line, #dce3ec);
   border-radius: 8px;
   overflow: hidden;
-  background: var(--panel, #fff);
+  background: var(--surface);
 }
 .visualizer-hint {
   margin: 8px 0 0;

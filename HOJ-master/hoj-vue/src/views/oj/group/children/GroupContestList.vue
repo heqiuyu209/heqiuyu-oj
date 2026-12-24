@@ -95,7 +95,7 @@
             @click="handleEditProblemPage"
             icon="el-icon-back"
             >{{ $t('m.Back_Admin_Contest_Problem_List') }}</el-button
-          >`
+          >
           <el-button
             v-if="createProblemPage"
             type="primary"
@@ -103,7 +103,7 @@
             @click="handleCreateProblemPage"
             icon="el-icon-back"
             >{{ $t('m.Back_Admin_Contest_Problem_List') }}</el-button
-          >`
+          >
         </el-col>
         <el-col
           :md="18"
@@ -187,7 +187,6 @@
                       size="mini"
                       round
                       :type="'primary'"
-                      @click="onRuleChange(contest.type)"
                       ><i class="fa fa-trophy"></i>
                       {{ contest.type | parseContestType }}
                     </el-button>
@@ -211,7 +210,6 @@
                         size="mini"
                         round
                         :type="'warning'"
-                        @click="onRuleChange(contest.type)"
                         ><i class="fa fa-trophy"></i>
                         {{ contest.type | parseContestType }}
                       </el-button>
@@ -548,7 +546,7 @@ export default {
   margin-left: -20px;
   margin-top: 10px;
   width: 100%;
-  border-bottom: 1px solid rgba(187, 187, 187, 0.5);
+  border-bottom: 1px solid var(--line);
   list-style: none;
   text-align: center;
 }
@@ -563,7 +561,7 @@ export default {
   margin-bottom: 0;
 }
 #contest-list .contest-main .contest-title a.entry {
-  color: #495060;
+  color: var(--text);
 }
 #contest-list .contest-main .contest-title a:hover {
   color: #2d8cf0;

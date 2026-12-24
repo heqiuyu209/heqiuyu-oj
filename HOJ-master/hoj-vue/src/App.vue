@@ -84,14 +84,12 @@
         </div>
         <div class="mundb-footer">
           <a
-            style="color:#1E9FFF"
             :href="websiteConfig.recordUrl"
             target="_blank"
           >{{ websiteConfig.recordName }}</a>
           基于 HOJ 开源项目构建 ·
           <a
             :href="websiteConfig.projectUrl"
-            style="color:#1E9FFF"
             target="_blank"
           >{{ websiteConfig.projectName }}</a>
           <span style="margin-left:10px">
@@ -562,13 +560,13 @@ a:hover {
   color: #fff !important;
 }
 .own-submit-row {
-  background: rgb(230, 255, 223) !important;
+  background: var(--primary-soft) !important;
 }
 .submission-hover:hover {
   cursor: pointer;
 }
 .vxe-table {
-  color: #000 !important;
+  color: var(--text) !important;
   font-size: 12px !important;
   font-weight: 500 !important;
 }
@@ -805,7 +803,7 @@ footer h1 {
   position: relative !important;
   overflow-y: hidden !important;
   font-size: 1rem !important;
-  background: #f8f8f9 !important;
+  background: var(--soft) !important;
   white-space: pre !important;
 }
 .markdown-body pre code {
@@ -820,8 +818,8 @@ footer h1 {
   padding: 0;
   list-style-type: none;
   counter-reset: sectioncounter;
-  background: #f1f1f1;
-  color: #777;
+  background: var(--soft);
+  color: var(--muted);
   font-size: 12px;
 }
 .markdown-body pre ol.pre-numbering li {
@@ -857,12 +855,12 @@ footer h1 {
 }
 
 .markdown-body blockquote {
-  color: #666;
+  color: var(--muted);
   border-left: 4px solid #8bc34a;
   padding: 10px;
   margin-left: 0;
   font-size: 14px;
-  background: #f8f8f8;
+  background: var(--soft);
 }
 .markdown-body h1,
 .markdown-body h2,

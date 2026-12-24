@@ -512,7 +512,7 @@ export default {
 .statement-hl-popover {
   position: absolute;
   z-index: 40;
-  background: var(--panel, #fff);
+  background: var(--surface);
   color: var(--text, #1f2937);
   border: 1px solid var(--line, #dce3ec);
   border-radius: 8px;

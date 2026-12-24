@@ -277,12 +277,12 @@ export default {
 .row {
   padding: 8px 10px;
   margin-bottom: 6px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
-.row:hover { border-color: #c6e2ff; background: #fafcff; }
+.row:hover { border-color: var(--accent); background: var(--soft); }
 .row-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .title { font-weight: 600; word-break: break-all; }
 .status { font-size: 12px; }
@@ -292,10 +292,10 @@ export default {
 .status.yellow { color: #e6a23c; }
 .status.red { color: #f56c6c; }
 .status.purple { color: #676fc1; }
-.meta { margin: 4px 0 0; font-size: 12px; color: #606266; word-break: break-all; }
+.meta { margin: 4px 0 0; font-size: 12px; color: var(--muted); word-break: break-all; }
 .detail { padding: 0; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.create-form { margin-bottom: 10px; padding: 8px; border: 1px solid #ebeef5; border-radius: 4px; background: #fafcff; }
+.create-form { margin-bottom: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); }
 .create-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .scope-select { width: 92px; flex-shrink: 0; }
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
@@ -306,14 +306,14 @@ export default {
   flex-wrap: wrap;
   gap: 6px;
   padding: 4px 0;
-  border-top: 1px dashed #ebeef5;
+  border-top: 1px dashed var(--line);
   font-size: 12px;
-  color: #606266;
+  color: var(--muted);
 }
-.evidence-item .kind { color: #303133; }
+.evidence-item .kind { color: var(--text); }
 .evidence-item .dir.up { color: #67c23a; }
 .evidence-item .dir.down { color: #f56c6c; }
 .evidence-item .ref { font-variant-numeric: tabular-nums; }
-.evidence-item .rev { color: #909399; }
-.evidence-item .note { color: #909399; word-break: break-all; }
+.evidence-item .rev { color: var(--muted); }
+.evidence-item .note { color: var(--muted); word-break: break-all; }
 </style>

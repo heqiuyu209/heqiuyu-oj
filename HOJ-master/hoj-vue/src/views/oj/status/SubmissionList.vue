@@ -40,7 +40,7 @@
                 class="drop-menu"
                 @command="handleStatusChange"
                 placement="bottom"
-                trigger="hover"
+                trigger="click"
               >
                 <span class="el-dropdown-link">
                   {{ status }}
@@ -84,6 +84,7 @@
                 size="small"
                 icon="el-icon-refresh"
                 circle
+                :aria-label="$t('m.Refresh')"
                 @click="getSubmissions"
               ></el-button>
             </el-col>
@@ -1244,6 +1245,9 @@ export default {
     clearInterval(this.refreshStatus);
     next();
   },
+  beforeDestroy() {
+    clearTimeout(this.refreshStatus);
+  },
 };
 </script>
 
@@ -1280,11 +1284,6 @@ export default {
 @media only screen and (min-width: 768px) and (max-width: 992px) {
   .el-col-sm-12 {
     padding-top: 10px;
-  }
-}
-@media screen and (min-width: 1350px) {
-  /deep/ .vxe-table--body-wrapper {
-    overflow-x: hidden !important;
   }
 }
 /deep/.vxe-table .vxe-cell{

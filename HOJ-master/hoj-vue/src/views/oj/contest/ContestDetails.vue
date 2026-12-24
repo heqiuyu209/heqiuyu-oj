@@ -120,7 +120,7 @@
           </el-row>
           <div class="contest-config" v-if="isShowContestSetting">
             <el-popover
-              trigger="hover"
+              trigger="click"
               placement="left-start"
             >
               <el-button
@@ -626,7 +626,7 @@ export default {
   padding-bottom: 0px;
 }
 /deep/.el-tabs__nav-wrap {
-  background: #fff;
+  background: var(--surface);
   border-radius: 3px;
 }
 /deep/.el-tabs--top .el-tabs__item.is-top:nth-child(2) {
@@ -640,12 +640,12 @@ export default {
   font-size: 16px;
 }
 .el-tag--dark {
-  border-color: #fff;
+  border-color: var(--line);
 }
 .el-tag {
   color: rgb(25, 190, 107);
-  background: #fff;
-  border: 1px solid #e9eaec;
+  background: var(--surface);
+  border: 1px solid var(--line);
   font-size: 18px;
 }
 .sub-menu {

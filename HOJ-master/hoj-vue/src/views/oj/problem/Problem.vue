@@ -698,7 +698,7 @@
 
     <el-dialog
       :visible.sync="graphVisible"
-      width="400px"
+      width="min(420px, 92vw)"
     >
       <div id="pieChart-detail">
         <ECharts
@@ -708,7 +708,6 @@
       </div>
       <div slot="footer">
         <el-button
-          type="ghost"
           @click="graphVisible = false"
           size="small"
         >{{
@@ -942,6 +941,7 @@ export default {
     clearInterval(this.virtualTimer);
     clearInterval(this.proctorSnapshotTimer);
     clearTimeout(this.aiHintTimer);
+    clearTimeout(this.refreshStatus);
     window.removeEventListener('hoj-ai-access-changed', this.onAiAccessChanged);
     this.abortAndClearCbm(false);
     publishAiPageContext(this._uid, null);
@@ -1737,10 +1737,7 @@ export default {
             this.submitting = false;
             this.submissionExists = true;
             if (!detailsVisible) {
-              this.$Modal.success({
-                title: "Success",
-                content: this.$i18n.t("m.Submit_code_successfully"),
-              });
+              myMessage.success(this.$i18n.t("m.Submit_code_successfully"));
               return;
             } else {
               myMessage.success(this.$i18n.t("m.Submit_code_successfully"));
@@ -1847,7 +1844,7 @@ export default {
       myMessage.success(this.$i18n.t("m.Copied_successfully"));
     },
     onCopyError(e) {
-      myMessage.success(this.$i18n.t("m.Copied_failed"));
+      myMessage.error(this.$i18n.t("m.Copied_failed"));
     },
     openTestJudgeDrawer() {
       this.openTestCaseDrawer = !this.openTestCaseDrawer;
@@ -1881,7 +1878,33 @@ export default {
         fontSize: this.fontSize,
         tabSize: this.tabSize,
       });
-    }
+    },
+    submissionRoute() {
+      if (!this.submissionId) return;
+      if (this.virtualRunId) {
+        this.$router.push({ name: "SubmissionDetails", params: { submitID: this.submissionId } });
+      } else if (this.contestID) {
+        // 比赛提交详情
+        this.$router.push({
+          name: "ContestSubmissionDetails",
+          params: {
+            contestID: this.contestID,
+            problemID: this.problemID,
+            submitID: this.submissionId,
+          },
+        });
+      } else if (this.groupID) {
+        this.$router.push({
+          name: "GroupSubmissionDetails",
+          params: { submitID: this.submissionId, gid: this.groupID },
+        });
+      } else {
+        this.$router.push({
+          name: "SubmissionDetails",
+          params: { submitID: this.submissionId },
+        });
+      }
+    },
   },
   computed: {
     learningLesson() {
@@ -1999,31 +2022,6 @@ export default {
         color: JUDGE_STATUS[this.result.status]["rgb"],
       };
     },
-    submissionRoute() {
-      if (this.virtualRunId) {
-        this.$router.push({ name: "SubmissionDetails", params: { submitID: this.submissionId } });
-      } else if (this.contestID) {
-        // 比赛提交详情
-        this.$router.push({
-          name: "ContestSubmissionDetails",
-          params: {
-            contestID: this.contestID,
-            problemID: this.problemID,
-            submitID: this.submissionId,
-          },
-        });
-      } else if (this.groupID) {
-        this.$router.push({
-          name: "GroupSubmissionDetails",
-          params: { submitID: this.submissionId, gid: this.groupID },
-        });
-      } else {
-        this.$router.push({
-          name: "SubmissionDetails",
-          params: { submitID: this.submissionId },
-        });
-      }
-    },
     isShowProblemDiscussion() {
       if (!this.contestID) {
         if (this.groupID) {
@@ -2112,7 +2110,13 @@ export default {
 </script>
 <style>
 .katex .katex-mathml {
-  display: none;
+  position: absolute;
+  clip: rect(1px, 1px, 1px, 1px);
+  padding: 0;
+  border: 0;
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
 }
 </style>
 
@@ -2359,11 +2363,13 @@ a {
 
 .example {
   align-items: stretch;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 .example-input,
 .example-output {
-  width: 50%;
-  flex: 1 1 auto;
+  flex: 1 1 240px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -2380,7 +2386,6 @@ a {
   border: 1px dashed var(--line, #d8e5eb);
   overflow: auto;
   font-size: 1.1em;
-  margin-right: 7%;
 }
 #submit-code {
   height: auto;
