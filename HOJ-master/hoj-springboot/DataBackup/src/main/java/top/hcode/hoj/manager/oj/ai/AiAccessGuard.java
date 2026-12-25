@@ -44,8 +44,6 @@ public class AiAccessGuard {
             if (policyRegistry != null && policyRegistry.isGlobalContestMode()) return true;
             if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1", Boolean.class))) return true;
             Timestamp time = new Timestamp(now());
-            // Membership comes from persisted server-side activity, never a browser contestId or role exemption.
-            // Hiding a contest leaves the competition clock and restrictions for existing participants in effect.
             return jdbc.queryForObject("SELECT COUNT(*) FROM contest c WHERE c.start_time<=? AND (c.end_time>? OR c.end_time IS NULL) AND ("
                     + "EXISTS (SELECT 1 FROM contest_register r WHERE r.cid=c.id AND r.uid=? AND r.status=0) OR "
                     + "EXISTS (SELECT 1 FROM ai_contest_entry e WHERE e.cid=c.id AND e.uid=?) OR "

@@ -906,7 +906,6 @@ public class AiAssistantManager {
         try (AiTraceContext.Scope ignored = AiTraceContext.open("KNOWLEDGE", uid)) {
             access.requireChat(uid);
             if(dto==null)throw new ObjectiveException(400,"请填写知识库问题");
-            // No opt-in: do not even load provider settings, decrypt a key or call a model.
             if(!dto.isAllowModelExcerpts())return knowledge.search(dto.getSearch());
             Map<String,Object> row=setting(uid);if(row==null)throw new ObjectiveException(400,"请先配置 AI 助教的模型服务");
             String modelFingerprint=confirmedModel(row,dto.getModelFingerprint());
@@ -937,11 +936,9 @@ public class AiAssistantManager {
                 boolean quotaConsumed=consumeSharedQuota(uid,row);
                 Map<String,Object> answer=null;ObjectiveException generationFailure=null;
                 try{
-                    // A syntactically valid JSON prefix is not proof that generation finished.
                     String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,2048);
                     answer=KnowledgeAnswer.parse(reply,citations,json,questionPlan);
                 }catch(ObjectiveException error){generationFailure=error;refundSharedQuota(uid,quotaConsumed);}
-                // A generation error must not bypass current source, contest or model checks.
                 knowledge.verify(context);access.requireChat(uid);verifyModel(uid,modelFingerprint);
                 result.put("model",row.get("model"));result.put("modelFingerprint",modelFingerprint);result.put("excerptsSent",true);
                 if(generationFailure!=null){

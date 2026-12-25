@@ -17,6 +17,8 @@ import org.apache.shiro.authc.UsernamePasswordToken;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
@@ -45,7 +47,7 @@ class AiPolicyEngineTest {
     private JdbcTemplate jdbc;
     private DataSourceTransactionManager txManager;
     private StringRedisTemplate redis;
-    private ValueOperations<String, String> valueOps;
+    @Mock private ValueOperations<String, String> valueOps;
     private Map<String, String> redisStore;
     private AiPolicyRegistry registry;
     private AiAccessGuard accessGuard;
@@ -55,9 +57,9 @@ class AiPolicyEngineTest {
     private AiTraceService traceService;
     private AiPolicyEngine engine;
 
-    @SuppressWarnings("unchecked")
     @BeforeEach
     void setUp() throws Exception {
+        MockitoAnnotations.initMocks(this);
         DriverManagerDataSource ds = new DriverManagerDataSource(
                 "jdbc:h2:mem:ai_policy_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
                 "sa", "");
@@ -84,7 +86,6 @@ class AiPolicyEngineTest {
 
         redisStore = new HashMap<>();
         redis = mock(StringRedisTemplate.class);
-        valueOps = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(valueOps);
         when(valueOps.get(anyString())).thenAnswer(inv -> redisStore.get(inv.getArgument(0)));
         doAnswer(inv -> {
@@ -247,10 +248,9 @@ class AiPolicyEngineTest {
         assertTrue(registry.isGlobalContestMode());
         assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT contest_mode FROM ai_site_policy WHERE id=1", Boolean.class));
 
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> audits = (List<Map<String, Object>>) registry.listAuditLogs(30).get("items");
+        List<?> audits = (List<?>) registry.listAuditLogs(30).get("items");
         assertEquals(1, audits.size());
-        Map<String, Object> audit = audits.get(0);
+        Map<?, ?> audit = (Map<?, ?>) audits.get(0);
         assertEquals("admin1", audit.get("operatorUid"));
         assertEquals(AiPolicyRegistry.RULE_SITE_CONTEST_MODE, audit.get("ruleKey"));
         assertEquals("{\"enabled\":false}", audit.get("oldValueJson"));

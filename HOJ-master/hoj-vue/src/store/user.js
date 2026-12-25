@@ -82,7 +82,6 @@ const mutations = {
     state.unreadMessage = unreadMessage
   },
   substractUnreadMessageCount(state,{needSubstractMsg}){
-    // 负数也没关系
     state.unreadMessage[needSubstractMsg.name] = Math.max(
       0,
       (state.unreadMessage[needSubstractMsg.name] || 0) - (needSubstractMsg.num || 0)

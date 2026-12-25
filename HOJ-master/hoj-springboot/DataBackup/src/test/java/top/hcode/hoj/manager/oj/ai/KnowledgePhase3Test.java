@@ -7,6 +7,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -45,13 +47,14 @@ class KnowledgePhase3Test {
     private RagServiceClient index;
     private AiAccessGuard access;
     private RedisUtils redis;
-    private RedisTemplate<String, Object> redisTemplate;
+    @Mock private RedisTemplate<String, Object> redisTemplate;
+    @Mock private ValueOperations<String, Object> valueOps;
     private Map<String, Object> redisStore;
     private boolean administrator;
 
-    @SuppressWarnings("unchecked")
     @BeforeEach
     void setUp() throws Exception {
+        MockitoAnnotations.initMocks(this);
         source = new DriverManagerDataSource("jdbc:h2:mem:phase3_" + UUID.randomUUID()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(source);
@@ -71,8 +74,6 @@ class KnowledgePhase3Test {
         when(index.ingest(any())).thenReturn(1);
 
         redisStore = new HashMap<>();
-        redisTemplate = mock(RedisTemplate.class);
-        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.get(any())).thenAnswer(inv -> redisStore.get(inv.getArgument(0)));
         doAnswer(inv -> {
@@ -266,8 +267,10 @@ class KnowledgePhase3Test {
         when(subject.getPrincipal()).thenReturn(profile);
         ThreadContext.bind(subject);
 
-        @SuppressWarnings("unchecked")
-        List<KnowledgeLearningManager.Stage> stages = (List<KnowledgeLearningManager.Stage>) learning.adminGet().get("stages");
+        List<KnowledgeLearningManager.Stage> stages = new ArrayList<>();
+        for (Object item : (List<?>) learning.adminGet().get("stages")) {
+            stages.add((KnowledgeLearningManager.Stage) item);
+        }
         learning.adminSave(stages);
         verify(redisTemplate).delete(KnowledgeLearningManager.LEARNING_PATH_CACHE_KEY);
     }

@@ -1,4 +1,3 @@
-"""Deterministic CBM proactive cloud hint evaluation script (no LLM-as-a-Judge)."""
 from __future__ import annotations
 
 import re

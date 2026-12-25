@@ -1884,7 +1884,6 @@ export default {
       if (this.virtualRunId) {
         this.$router.push({ name: "SubmissionDetails", params: { submitID: this.submissionId } });
       } else if (this.contestID) {
-        // 比赛提交详情
         this.$router.push({
           name: "ContestSubmissionDetails",
           params: {

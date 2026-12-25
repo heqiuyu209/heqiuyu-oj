@@ -2,7 +2,6 @@ package top.hcode.hoj.manager.oj.ai;
 
 import java.util.Map;
 
-/** Request envelope evaluated by AiPolicyEngine's fixed-order pipeline. */
 public class PolicyRequest {
     private String scene = "CHAT";
     private String uid;

@@ -291,7 +291,6 @@ html[data-motion='reduced'] #app #header,
 html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled:hover,
 html[data-motion='reduced'] #app #header.nav-dynamic.nav-scrolled.nav-engaged { transform: translateX(-50%); }
 @supports not (backdrop-filter: blur(1px)) { #app #header::before, #app .mobile-nav { background: var(--surface); } }
-/* Shared dark-mode styles for Element UI controls, popups, drawers, and notifications. */
 :root[data-theme='dark'] #app .el-switch__label.is-active { color: var(--accent); }
 :root[data-theme='dark'] #app .el-switch__core { background: #455f70; border-color: #455f70; }
 :root[data-theme='dark'] #app .el-switch.is-checked .el-switch__core { background: var(--primary); border-color: var(--primary); }

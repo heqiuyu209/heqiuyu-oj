@@ -113,7 +113,7 @@ class KnowledgeVideoProofreaderTest {
     @Test
     void concurrentBatchesPreserveOrderAndRetryTransientBatchFailure() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
-        int total = 200; // 5 batches of 45
+        int total = 200;
         List<Map<String, Object>> segments = new ArrayList<>();
         for (int i = 0; i < total; i++) {
             Map<String, Object> seg = new LinkedHashMap<>();

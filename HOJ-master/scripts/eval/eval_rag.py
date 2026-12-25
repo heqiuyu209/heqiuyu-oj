@@ -1,4 +1,3 @@
-"""Deterministic RAG retrieval evaluation script."""
 from __future__ import annotations
 
 from pathlib import Path

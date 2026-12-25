@@ -142,7 +142,6 @@ class KnowledgeAnswerTest {
         Map<String,Object> result=KnowledgeAnswer.parse(drifted,src,json);
         Map<?,?> ev=(Map<?,?>)((List<?>)((Map<?,?>)((List<?>)result.get("claims")).get(0)).get("evidence")).get(0);
         assertEquals("使用 **二分查找** 时，注意边界条件和向上取整。",ev.get("quote"));
-        // Short drifted normalized strings (< 4 chars) remain rejected
         rejected(reply(true,claim("说明",quote("K1","前 缀"))));
     }
     @Test void formatExcerptsForPromptIncludesDeterministicSentenceIds(){

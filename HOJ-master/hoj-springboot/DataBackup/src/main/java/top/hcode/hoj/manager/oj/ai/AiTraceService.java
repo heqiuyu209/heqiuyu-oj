@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -144,7 +145,6 @@ public class AiTraceService {
                 }
             }
         } catch (Throwable ignored) {
-            // Observability must never interrupt main request execution.
         }
     }
 
@@ -445,8 +445,7 @@ public class AiTraceService {
                 else if ("DISMISSED".equals(type)) dismissed = cnt;
                 else if ("MUTE_TODAY".equals(type)) muteToday = cnt;
             }
-        } catch (Throwable ignored) {
-            // Optional table may not be initialized in minimal test schemas.
+        } catch (DataAccessException ignored) {
         }
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("shown", shown);

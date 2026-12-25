@@ -10,7 +10,6 @@ import java.io.InputStream;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Shared canonical topic dictionary linking learning paths, tutoring topics, and knowledge documents. */
 @Component
 public class CanonicalTopicRegistry {
     private static final Pattern CANONICAL_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9._-]{0,79}$");

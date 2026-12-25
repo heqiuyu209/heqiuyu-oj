@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Unified decision object returned by AiPolicyEngine. */
 public final class PolicyDecision {
     public enum Action {
         ALLOW,

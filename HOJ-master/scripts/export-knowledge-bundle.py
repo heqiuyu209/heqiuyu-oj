@@ -1,5 +1,3 @@
-"""Export HOJ knowledge base, learning path, RAG vector store, problems/testcases, trainings, skill tree, team TRD, and media assets into a checksummed tar.gz bundle."""
-
 import argparse
 from datetime import datetime, timezone
 import hashlib

@@ -168,7 +168,6 @@ public class AiAgentTools {
         return new Execution(encode(PlanningData.fields("count", compact.size(), "items", compact)), false);
     }
 
-    @SuppressWarnings("unchecked")
     static List<String> preferredDifficultyTiers(LearningProfileManager profiles, String uid) {
         if (profiles == null || uid == null || uid.trim().isEmpty()) {
             return Collections.emptyList();
@@ -179,7 +178,7 @@ public class AiAgentTools {
             if (!(overallObj instanceof Map)) {
                 return Collections.singletonList("L1_COURSE");
             }
-            Object ratingObj = ((Map<String, Object>) overallObj).get("representativeRating");
+            Object ratingObj = ((Map<?, ?>) overallObj).get("representativeRating");
             if (!(ratingObj instanceof Number)) {
                 return Collections.singletonList("L1_COURSE");
             }

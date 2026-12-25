@@ -4,8 +4,8 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div v-if="owner" class="external-guide" aria-label="绑定与授权步骤">
       <div class="guide-step"><strong>1. 关联账号（免密码）</strong><span>选择平台填用户名（牛客填主页数字 ID）</span></div>
-      <div class="guide-step"><strong>2. 校验码验归属（无需 Token）</strong><span>把校验码放进源站资料，即可自动同步刷题与 Rating</span></div>
-      <div class="guide-step"><strong>3. 会话授权（可选）</strong><span>仅在 HOJ 做题页代交代码到外站时，才需粘贴登录 Cookie</span></div>
+      <div class="guide-step"><strong>2. 校验码验归属（无需 Token）</strong><span>把校验码临时放进源站资料即可自动同步刷题与 Rating，验完立刻可恢复原资料（一次性有效）</span></div>
+      <div class="guide-step"><strong>3. 会话授权（可选）</strong><span>可跳过：平时直接去原站提交即可自动同步；仅在 HOJ 站内代交代码时才需粘贴登录 Cookie</span></div>
     </div>
     <template v-if="snapshot">
       <div class="external-totals" aria-label="去重后的通过题数"><span>本站公开练习 <strong>{{ snapshot.summary.localSolved }}</strong></span><span>已验证外部来源 <strong>{{ snapshot.summary.externalSolved }}</strong></span><span class="unique-total">合计去重 <strong>{{ snapshot.summary.uniqueSolved }}</strong> 题</span><small>合并 {{ snapshot.summary.duplicatesRemoved }} 条重复记录{{ snapshot.summary.complete ? '' : '，外部历史仍在补全' }}</small></div>
@@ -27,6 +27,7 @@
           <strong>验证 {{ platformName(account.platform) }} 账号归属</strong>
           <ol>
             <li v-if="account.platform === 'CODEFORCES'"><a href="https://codeforces.com/settings/social" target="_blank" rel="noopener noreferrer">打开 CF 社交资料设置</a>，登录对应账号。</li>
+            <li v-else-if="account.platform === 'ATCODER'"><a href="https://atcoder.jp/settings" target="_blank" rel="noopener noreferrer">打开 AtCoder 资料设置（General Settings）</a>，登录对应账号。</li>
             <li v-else><a :href="account.profileUrl" target="_blank" rel="noopener noreferrer">打开源站个人主页</a>，登录对应账号。</li>
             <li v-if="account.platform === 'CODEFORCES'">暂时把 Organization（组织）改为下方校验码。若弹出 New organization，把同一码填入 English name 并保存，再保存资料设置。</li>
             <li v-else>把校验码追加到 {{ proofField(account.platform) }}，保存公开资料。</li>
@@ -74,7 +75,7 @@ export default {
     value(value) { return value === null || value === undefined ? '—' : value; },
     platformName(platform) { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客' })[platform] || platform; },
     ratingLabel(platform) { return ({ CODEFORCES: 'CF Rating', ATCODER: '算法 Rating', NOWCODER: '牛客 Rating' })[platform] || 'Rating'; },
-    proofField(platform) { return platform === 'NOWCODER' ? '牛客个人资料的公开简介中' : 'AtCoder Settings → My Profile → Affiliation（所属）字段'; },
+    proofField(platform) { return platform === 'NOWCODER' ? '牛客个人资料的公开简介中' : 'AtCoder Settings → General Settings → Affiliation（所属）字段'; },
     async copyProof(code) {
       try { await this.$copyText(code); this.$message.success('已复制校验码'); }
       catch (_) { this.$message.error('复制失败，请选中校验码手动复制'); }

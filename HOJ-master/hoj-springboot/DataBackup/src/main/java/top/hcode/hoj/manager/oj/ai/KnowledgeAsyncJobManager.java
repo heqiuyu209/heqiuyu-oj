@@ -21,11 +21,6 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Durable async job runner for long-running admin LLM operations:
- * video subtitle proofreading, lecture draft generation, and multi-language code templates.
- * Runs off the HTTP request thread to prevent Nginx 504 timeouts while preserving actor checks.
- */
 @Component
 public class KnowledgeAsyncJobManager {
     private static final Logger LOG = LoggerFactory.getLogger(KnowledgeAsyncJobManager.class);

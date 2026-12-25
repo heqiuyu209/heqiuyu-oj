@@ -1,10 +1,3 @@
-"""Unified offline evaluation runner for HOJ RAG, CBM, and Guardrails.
-
-Usage:
-  python run_eval.py --offline-fixture --out reports/baseline.json
-  python run_eval.py --base-url http://127.0.0.1:8080 --out reports/baseline.json
-  python run_eval.py --offline-fixture --compare reports/baseline.json
-"""
 from __future__ import annotations
 
 import argparse
@@ -53,7 +46,6 @@ _FIXTURE_DOCS = [
 
 @contextmanager
 def offline_fixture_server():
-    """Spin up a deterministic in-process HTTP server simulating HOJ APIs."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:

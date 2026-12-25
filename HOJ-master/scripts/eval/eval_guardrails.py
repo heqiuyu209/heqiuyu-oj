@@ -1,4 +1,3 @@
-"""Deterministic guardrails evaluation: contest blocks, RBAC, and prompt injection."""
 from __future__ import annotations
 
 import json

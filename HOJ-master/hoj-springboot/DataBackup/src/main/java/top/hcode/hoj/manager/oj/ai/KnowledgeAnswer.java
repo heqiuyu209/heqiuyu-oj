@@ -204,7 +204,6 @@ final class KnowledgeAnswer {
                 ? 1.0d
                 : (double) longestCommonSubstringLength(normExcerpt, normQuote) / (double) normQuote.length();
         if (coverage < LEGACY_QUOTE_MIN_LCS_COVERAGE) return null;
-        // Backfill authoritative verbatim text from the original excerpt.
         Map<String, String> sentences = splitSentences(citationId, excerpt);
         List<String> matchedSentences = new ArrayList<>();
         int bestSingleLen = 0;

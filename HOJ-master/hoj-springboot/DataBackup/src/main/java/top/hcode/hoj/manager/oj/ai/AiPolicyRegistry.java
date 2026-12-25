@@ -1,6 +1,7 @@
 package top.hcode.hoj.manager.oj.ai;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,9 +17,6 @@ import java.sql.Timestamp;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Lightweight externalized policy registry with Redis + short local cache and transactional audit trail.
- */
 @Component
 public class AiPolicyRegistry {
     private static final Logger LOG = LoggerFactory.getLogger(AiPolicyRegistry.class);
@@ -473,21 +471,22 @@ public class AiPolicyRegistry {
         return toJson(list);
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, RuleState> decodeCacheJson(String raw) throws Exception {
-        List<Map<String, Object>> list = JSON.readValue(raw, new TypeReference<List<Map<String, Object>>>() {});
+        JsonNode root = JSON.readTree(raw);
+        if (!root.isArray()) return Collections.emptyMap();
         Map<String, RuleState> map = new LinkedHashMap<>();
-        for (Map<String, Object> item : list) {
-            String key = str(item.get("ruleKey"));
+        for (JsonNode item : root) {
+            String key = item.hasNonNull("ruleKey") ? item.get("ruleKey").asText() : "";
             if (!DEFAULTS.containsKey(key)) continue;
-            Map<String, Object> value = item.get("value") instanceof Map
-                    ? (Map<String, Object>) item.get("value")
+            JsonNode valueNode = item.get("value");
+            Map<String, Object> value = valueNode != null && valueNode.isObject()
+                    ? JSON.convertValue(valueNode, new TypeReference<Map<String, Object>>() {})
                     : DEFAULTS.get(key);
-            boolean enabled = asBool(item.get("enabled"), true);
-            map.put(key, new RuleState(key, value, toJson(value), enabled,
-                    item.get("description") == null ? DESCRIPTIONS.get(key) : str(item.get("description")),
-                    item.get("updatedBy") == null ? null : str(item.get("updatedBy")),
-                    item.get("gmtModified")));
+            boolean enabled = item.has("enabled") ? item.get("enabled").asBoolean(true) : true;
+            String description = !item.hasNonNull("description") ? DESCRIPTIONS.get(key) : item.get("description").asText();
+            String updatedBy = !item.hasNonNull("updatedBy") ? null : item.get("updatedBy").asText();
+            Object gmtModified = item.hasNonNull("gmtModified") ? JSON.convertValue(item.get("gmtModified"), Object.class) : null;
+            map.put(key, new RuleState(key, value, toJson(value), enabled, description, updatedBy, gmtModified));
         }
         return map;
     }

@@ -1,4 +1,3 @@
-"""Shared stdlib-only helpers for HOJ offline evaluation scripts."""
 from __future__ import annotations
 
 import json
