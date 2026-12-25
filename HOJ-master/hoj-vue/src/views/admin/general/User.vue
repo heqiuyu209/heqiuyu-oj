@@ -33,6 +33,17 @@
             >
             </el-switch>
           </span>
+          <span>
+            <el-button
+              type="primary"
+              plain
+              icon="el-icon-link"
+              size="small"
+              @click="openExternalVerifyDialog"
+            >
+              外站账号归属审核
+            </el-button>
+          </span>
         </div>
       </div>
       <vxe-table
@@ -381,6 +392,71 @@
       </el-form>
     </el-card>
 
+    <el-dialog
+      title="外站账号归属审核"
+      :visible.sync="showExternalDialog"
+      width="820px"
+    >
+      <div class="filter-row" style="margin-top: 0; margin-bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <el-input
+          v-model="externalFilter.keyword"
+          placeholder="搜索用户名 / 姓名 / Handle"
+          size="small"
+          clearable
+          style="width: 220px;"
+          @keyup.enter.native="loadExternalAccounts(1)"
+        />
+        <el-select v-model="externalFilter.platform" size="small" clearable placeholder="全部平台" style="width: 130px;" @change="loadExternalAccounts(1)">
+          <el-option label="Codeforces" value="CODEFORCES" />
+          <el-option label="AtCoder" value="ATCODER" />
+          <el-option label="牛客" value="NOWCODER" />
+        </el-select>
+        <el-select v-model="externalFilter.verified" size="small" clearable placeholder="全部状态" style="width: 120px;" @change="loadExternalAccounts(1)">
+          <el-option label="待验证" :value="false" />
+          <el-option label="已验证" :value="true" />
+        </el-select>
+        <el-button type="primary" size="small" @click="loadExternalAccounts(1)">查询</el-button>
+      </div>
+      <el-table :data="externalAccounts" v-loading="loadingExternal" size="small" border max-height="420">
+        <el-table-column prop="username" label="站内用户" min-width="110" show-overflow-tooltip />
+        <el-table-column prop="realname" label="姓名" min-width="90" show-overflow-tooltip />
+        <el-table-column prop="platform" label="平台" width="105" />
+        <el-table-column prop="handle" label="Handle" min-width="130" show-overflow-tooltip />
+        <el-table-column label="状态" width="90">
+          <template slot-scope="{ row }">
+            <el-tag :type="row.verified ? 'success' : 'warning'" size="mini">
+              {{ row.verified ? '已验证' : '待验证' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="proofCode" label="校验码" min-width="125" show-overflow-tooltip />
+        <el-table-column label="操作" width="125" fixed="right">
+          <template slot-scope="{ row }">
+            <el-button
+              v-if="!row.verified"
+              type="primary"
+              size="mini"
+              :loading="verifyingExternalId === row.id"
+              @click="confirmExternalVerify(row)"
+            >
+              一键确认归属
+            </el-button>
+            <span v-else style="color: #67c23a; font-size: 12px;">已完成</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div style="margin-top: 12px; text-align: right; padding-bottom: 12px;">
+        <el-pagination
+          small
+          layout="total, prev, pager, next"
+          :total="externalTotal"
+          :page-size="15"
+          :current-page="externalPage"
+          @current-change="loadExternalAccounts"
+        />
+      </div>
+    </el-dialog>
+
     <!--编辑用户的对话框-->
     <el-dialog
       :title="$t('m.User')"
@@ -615,6 +691,17 @@ export default {
       // 是否显示用户对话框
       showUserDialog: false,
       onlyAdmin: false,
+      showExternalDialog: false,
+      loadingExternal: false,
+      verifyingExternalId: null,
+      externalAccounts: [],
+      externalTotal: 0,
+      externalPage: 1,
+      externalFilter: {
+        keyword: '',
+        platform: '',
+        verified: false,
+      },
 
       // 当前用户model
       selectUser: {
@@ -882,6 +969,42 @@ export default {
     },
     handleResetData() {
       this.uploadUsers = [];
+    },
+    openExternalVerifyDialog() {
+      this.showExternalDialog = true;
+      this.loadExternalAccounts(1);
+    },
+    loadExternalAccounts(page) {
+      if (page) this.externalPage = page;
+      this.loadingExternal = true;
+      const params = { page: this.externalPage, limit: 15 };
+      if (this.externalFilter.keyword) params.keyword = this.externalFilter.keyword.trim();
+      if (this.externalFilter.platform) params.platform = this.externalFilter.platform;
+      if (this.externalFilter.verified === true || this.externalFilter.verified === false) {
+        params.verified = this.externalFilter.verified;
+      }
+      api.adminExternalAccounts(params).then((res) => {
+        const data = (res.data && res.data.data) || {};
+        this.externalAccounts = data.records || [];
+        this.externalTotal = data.total || 0;
+      }).catch(() => {}).finally(() => {
+        this.loadingExternal = false;
+      });
+    },
+    confirmExternalVerify(row) {
+      this.$confirm(`确认将 ${row.platform} 账号「${row.handle}」归属核验给用户「${row.username}」？`, '一键确认归属', {
+        type: 'warning',
+        confirmButtonText: '确认',
+        cancelButtonText: '取消',
+      }).then(() => {
+        this.verifyingExternalId = row.id;
+        api.adminVerifyExternalAccount(row.id).then(() => {
+          myMessage.success('已确认外站账号归属');
+          this.loadExternalAccounts(this.externalPage);
+        }).catch(() => {}).finally(() => {
+          this.verifyingExternalId = null;
+        });
+      }).catch(() => {});
     },
   },
   computed: {

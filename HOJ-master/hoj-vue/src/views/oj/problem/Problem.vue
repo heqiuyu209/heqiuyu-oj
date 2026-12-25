@@ -492,11 +492,11 @@
             <PersonalRemoteSubmit
               v-if="supportsPersonalRemote && !contestUpsolveCodeforces"
               :key="'remote:' + draftIdentity"
-              :scope="{ pid: problemID, cid: contestID, tid: trainingID, gid: groupID }"
+              :scope="{ pid: problemID, cid: contestID, tid: trainingID, gid: groupID, virtualRunId: virtualRunId }"
               :source-problem="problemData.problem.problemId || ''"
               :code="code"
               :language="language"
-              :disabled="problemSubmitDisabled || submitDisabled"
+              :disabled="(virtualRunId ? virtualRemaining <= 0 : problemSubmitDisabled) || submitDisabled"
               @active="personalRemoteActive = $event"
               @synced="refreshSubmissionState"
               @finished="refreshSubmissionState"
@@ -642,7 +642,7 @@
                       />
                     </div>
                   </template>
-                  <el-link v-if="virtualRun && virtualRun.cfContestId && codeforcesSourceUrl"
+                  <el-link v-if="virtualRun && virtualRun.cfContestId && codeforcesSourceUrl && (!supportsPersonalRemote || !personalRemoteActive)"
                     class="fl-right" type="primary" :href="codeforcesSourceUrl" target="_blank" rel="noopener noreferrer">
                     去 CF 提交 ↗
                   </el-link>
@@ -1960,7 +1960,16 @@ export default {
       return !this.contestID && source
         && !(this.codeforcesSourceUrl && /^codeforces$/i.test(source.replace(/<[^>]*>/g, '').trim()));
     },
-    supportsPersonalRemote() { return !this.virtualRunId && !this.isObjective && this.problemData.problem.isRemote && /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(this.problemData.problem.problemId || ''); },
+    supportsPersonalRemote() {
+      const problemId = this.problemData.problem.problemId || '';
+      const isRemotePlatform = /^(?:(CF|GYM|AC)-|NC-[1-9][0-9]{0,11}(?:-[A-Za-z][A-Za-z0-9]{0,15})?$)/.test(problemId);
+      if (this.virtualRunId) {
+        return !this.isObjective && this.problemData.problem.isRemote
+          && this.virtualRun && Boolean(this.virtualRun.cfContestId)
+          && this.virtualRemaining > 0 && /^CF-/.test(problemId);
+      }
+      return !this.isObjective && this.problemData.problem.isRemote && isRemotePlatform;
+    },
     isObjective() { return ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_BLANK'].includes(this.problemData.problem.questionType); },
     cbmDisabled() {
       return !this.isAuthenticated || !this.isAiProactiveAllowed() || this.cbmContestBlocked;

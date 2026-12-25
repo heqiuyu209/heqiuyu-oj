@@ -31,4 +31,6 @@ export default {
   remoteCredentials: id => axios.get(account(id) + '/submission-credentials'),
   saveRemoteCredentials: (id, cookieHeader, version, authorized) => axios.put(account(id) + '/submission-credentials', { cookieHeader, version, authorized }, { hojInlineError: true }),
   deleteRemoteCredentials: (id, version) => axios.delete(account(id) + '/submission-credentials', { params: { version } }),
+  adminExternalAccounts: params => axios.get('/api/admin/external-accounts', { params }),
+  adminVerifyExternalAccount: id => axios.post('/api/admin/external-accounts/' + encodeURIComponent(id) + '/verify'),
 };

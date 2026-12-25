@@ -13,6 +13,7 @@
           <span v-if="run.cfContestId">CF · {{ run.cfHandle }}</span>
           <el-button v-if="run.cfContestId" size="small" :loading="synchronizing" @click="sync">同步 CF 提交</el-button>
           <el-button v-else size="small" :loading="loading" @click="load">刷新成绩</el-button>
+          <span v-if="run.cfContestId && remaining > 0" class="vp-hojkit-tip">点开题目即可通过 HOJKit 扩展直接提交并自动回写 VP 榜</span>
         </div>
         <el-table :data="run.problems" row-key="slotId" size="small">
           <el-table-column prop="displayId" label="题号" min-width="104" />
@@ -154,5 +155,6 @@ export default {
 .vp-clock { font-size: 21px; font-variant-numeric: tabular-nums; color: var(--accent, #2186a2); white-space: nowrap; }
 .vp-card { margin-bottom: 14px; }
 .vp-card-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.vp-hojkit-tip { font-size: 12px; color: var(--muted, #68828f); }
 .vp-error { color: var(--danger, #d64040); }
 </style>

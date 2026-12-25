@@ -36,8 +36,9 @@ public class CodeforcesBrowserSubmitController {
                                                     @RequestParam(required = false) Long groupId,
                                                     @RequestParam(required = false) Long contestId,
                                                     @RequestParam(required = false) String displayId,
+                                                    @RequestParam(required = false) Long virtualRunId,
                                                     HttpServletResponse response) {
-        return call(response, () -> submissions.latest(problem, trainingId, groupId, contestId, displayId));
+        return call(response, () -> submissions.latest(problem, trainingId, groupId, contestId, displayId, virtualRunId));
     }
 
     @GetMapping("/{id}")
