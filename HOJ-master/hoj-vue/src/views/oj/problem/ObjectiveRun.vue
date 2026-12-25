@@ -33,6 +33,14 @@
               <div class="question-origin"><span><i class="el-icon-collection-tag" /> 来源：{{ selectedQuestion.source || '本校题库' }}</span><span>Rating {{ selectedQuestion.rating == null ? '未评级' : selectedQuestion.rating }}</span><span>题号 {{ selectedQuestion.id }}</span><span>版本 {{ selectedQuestion.version }}</span></div>
               <p v-if="!run.questionId" class="question-set"><i class="el-icon-folder-opened" /> 所属{{ run.mode === 'PAPER' ? '试卷' : '题集' }}：{{ run.title }}</p>
               <AiProblemHelp context-only :reference="{ kind: 'OBJECTIVE_RUN', runId: run.id, questionKey: String(selectedQuestion.id) }" :title="selectedQuestion.title" />
+              <div v-if="finished && selectedQuestion.answerVisible" class="review-note-bar">
+                <el-button size="mini" type="primary" plain icon="el-icon-notebook-2" :loading="savingNote" @click="saveToReviewNote">
+                  记入复盘时间线
+                </el-button>
+                <router-link v-if="savedNoteIds[selectedQuestion.id]" class="review-note-link" :to="{ path: '/learning', query: { tab: 'notes' } }">
+                  查看复盘笔记 →
+                </router-link>
+              </div>
             </header>
             <h3>题目描述</h3><p class="question-stem">{{ selectedQuestion.stem }}</p>
             <div class="practice-rules"><h3>作答说明</h3>
@@ -61,7 +69,7 @@ import { modes, questionTypes, releaseLabel, requestId, responseData, errorMessa
 export default {
   name: 'ObjectiveRun',
   components: { ObjectiveAnswer, WorkspaceLayout, QuestionNavigation, AiProblemHelp },
-  data: () => ({ run: null, selectedId: null, type: '', onlyWrong: false, loading: false, saving: false, error: '', request: 0, restartId: '',
+  data: () => ({ run: null, selectedId: null, type: '', onlyWrong: false, loading: false, saving: false, savingNote: false, savedNoteIds: {}, error: '', request: 0, restartId: '',
     neighbors: { previous: null, next: null }, neighborsLoading: false, neighborsError: '', navigating: false, approvedRunId: '', navigationIds: {}, visitedRuns: {}, modes, questionTypes }),
   computed: {
     uid() { return this.$store.getters.userInfo.uid; },
@@ -217,6 +225,37 @@ export default {
       } catch (error) { if (request === this.request) this.error = errorMessage(error); }
       finally { if (request === this.request) this.saving = false; }
     },
+    async saveToReviewNote() {
+      const q = this.selectedQuestion;
+      if (!q || this.savingNote) return;
+      this.savingNote = true;
+      try {
+        const answerText = Array.isArray(q.correctAnswers) ? q.correctAnswers.join(', ') : (q.correctAnswers || '');
+        const lines = [
+          '### 客观题错题复盘',
+          '',
+          q.stem || '',
+          '',
+          answerText ? `**参考答案**：${answerText}` : '',
+          q.explanation ? `**解析**：${q.explanation}` : '',
+          '',
+          '#客观题错题',
+        ].filter(line => line !== '');
+        const res = responseData(await api.createReviewNote({
+          title: `客观题复盘 · ${q.title}`,
+          contentMd: lines.join('\n'),
+          sourceKind: 'MANUAL',
+          sourceRef: `objective:${q.id}`,
+          tags: ['客观题错题'],
+        }));
+        if (res && res.id) this.$set(this.savedNoteIds, q.id, res.id);
+        this.$message.success('已记入复盘时间线');
+      } catch (error) {
+        this.$message.error(errorMessage(error));
+      } finally {
+        this.savingNote = false;
+      }
+    },
   },
 };
 </script>
@@ -241,6 +280,9 @@ export default {
 .question-content h2 { font-size: 23px; line-height: 1.6; margin: 14px 0 8px; overflow-wrap: anywhere; }
 .question-origin { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
 .question-set { color: var(--accent); font-size: 12px; line-height: 1.7; }
+.review-note-bar { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.review-note-link { font-size: 12px; color: var(--accent); text-decoration: none; }
+.review-note-link:hover { text-decoration: underline; }
 .question-content h3 { font-size: 15px; margin: 28px 0 12px; }
 .question-stem { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; margin: 0; }
 .practice-rules { margin-top: 32px; padding-top: 4px; border-top: 1px solid var(--line); }
