@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Any
 
 from eval_common import http_json, load_jsonl, quantiles
@@ -28,6 +29,7 @@ def evaluate_rag(
     headers: dict[str, str] | None = None,
     endpoint: str = "/api/knowledge/search",
     top_k: int = 5,
+    delay_seconds: float = 0.0,
 ) -> dict[str, Any]:
     cases = load_jsonl(dataset_path)
     pos_cases = [c for c in cases if not c.get("negative", False)]
@@ -37,16 +39,20 @@ def evaluate_rag(
     hits_3 = 0
     recall_5_sum = 0.0
     mrr_sum = 0.0
+    neg_fp = 0
     latencies: list[float] = []
     pos_scores: list[float] = []
     neg_scores: list[float] = []
     errors = 0
 
-    for case in cases:
+    for idx, case in enumerate(cases):
+        if idx > 0 and delay_seconds > 0:
+            time.sleep(delay_seconds)
         payload = {"query": case["query"], "topK": top_k}
         status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
         latencies.append(latency_ms)
-        if status != 200:
+        biz_status = body.get("status") if isinstance(body, dict) else None
+        if status != 200 or (isinstance(biz_status, int) and biz_status != 200):
             errors += 1
             continue
         data = body.get("data") if isinstance(body.get("data"), dict) else body
@@ -57,6 +63,8 @@ def evaluate_rag(
         if items and isinstance(items[0].get("score"), (int, float)):
             top_score = float(items[0]["score"])
         if case.get("negative", False):
+            if items:
+                neg_fp += 1
             if top_score is not None:
                 neg_scores.append(top_score)
             continue
@@ -97,6 +105,8 @@ def evaluate_rag(
         "hit_at_3": round(hits_3 / denom, 4),
         "recall_at_5": round(recall_5_sum / denom, 4),
         "mrr": round(mrr_sum / denom, 4),
+        "negative_false_positives": neg_fp,
+        "negative_fp_rate": round(neg_fp / max(1, len(neg_cases)), 4),
         "avg_latency_ms": round(sum(latencies) / max(1, len(latencies)), 2),
         "p95_latency_ms": lat_q["p95"],
         "positive_score_quantiles": quantiles(pos_scores),

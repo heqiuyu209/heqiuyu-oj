@@ -478,13 +478,13 @@ public class KnowledgeManager {
         }
     }
 
-    private void syncStatusBestEffort(String docId, boolean updateMetadata) {
-        if (!index.configured()) return;
+    private boolean syncStatusBestEffort(String docId, boolean updateMetadata) {
+        if (!index.configured()) return false;
         try {
             List<Map<String,Object>> rows = jdbc.queryForList(
                     "SELECT visibility,state,published_version,difficulty_tier,topic_tags,canonical_topic_id FROM knowledge_document WHERE id=?",
                     docId);
-            if (rows.isEmpty()) return;
+            if (rows.isEmpty()) return false;
             Map<String,Object> row = rows.get(0);
             KnowledgeIndexDTO.DocumentStatus status = new KnowledgeIndexDTO.DocumentStatus();
             status.setVisibility((String) row.get("visibility"));
@@ -498,9 +498,67 @@ public class KnowledgeManager {
                 status.setCanonicalTopicId((String) row.get("canonical_topic_id"));
             }
             index.syncDocumentStatus(docId, status);
+            return true;
         } catch (Exception e) {
             log.warn("Deferred RAG status sync for document {} ({})", docId, e.getClass().getSimpleName());
+            return false;
         }
+    }
+
+    public Map<String,Object> syncAllDocumentStatuses() {
+        admin();
+        return syncAllDocumentStatusesInternal();
+    }
+
+    Map<String,Object> syncAllDocumentStatusesInternal() {
+        Map<String,Object> result = new LinkedHashMap<>();
+        if (index == null || !index.configured()) {
+            result.put("total", 0);
+            result.put("synced", 0);
+            result.put("failed", 0);
+            return result;
+        }
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT id FROM knowledge_document WHERE state='ACTIVE' AND published_version IS NOT NULL ORDER BY id");
+        int synced = 0;
+        int failed = 0;
+        for (Map<String,Object> row : rows) {
+            String docId = (String) row.get("id");
+            if (syncStatusBestEffort(docId, true)) {
+                synced++;
+            } else {
+                failed++;
+            }
+        }
+        result.put("total", rows.size());
+        result.put("synced", synced);
+        result.put("failed", failed);
+        return result;
+    }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void scheduleInitialStatusBackfill() {
+        Thread worker = new Thread(() -> {
+            for (int attempt = 1; attempt <= 4; attempt++) {
+                try {
+                    Map<String,Object> summary = syncAllDocumentStatusesInternal();
+                    log.info("Knowledge document_status backfill attempt {}: {}", attempt, summary);
+                    int total = ((Number) summary.get("total")).intValue();
+                    int synced = ((Number) summary.get("synced")).intValue();
+                    if (total == 0 || synced > 0) return;
+                } catch (Exception e) {
+                    log.warn("Knowledge document_status backfill attempt {} failed ({})", attempt, e.getClass().getSimpleName());
+                }
+                try {
+                    Thread.sleep(15_000L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "knowledge-status-backfill");
+        worker.setDaemon(true);
+        worker.start();
     }
     public Map<String,Object> retry(String id, int version, KnowledgeDTO.Change dto) {
         admin(); return tx(() -> { Map<String,Object> doc = document(id, true); active(doc); revision(doc, dto == null ? null : dto.getExpectedRevision());
@@ -946,13 +1004,89 @@ public class KnowledgeManager {
         return retrieveEvidence(uid, dto, refs, null);
     }
 
+    private static final java.util.regex.Pattern QUERY_TOKEN_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9+#_-]{2,}|[\\u4e00-\\u9fa5]{2,}");
+
+    static double titleMatchBoost(String query, String title) {
+        if (query == null || title == null) return 0.0;
+        String qLower = query.toLowerCase(Locale.ROOT);
+        String tLower = title.toLowerCase(Locale.ROOT);
+        int matched = 0;
+        java.util.regex.Matcher m = QUERY_TOKEN_PATTERN.matcher(tLower);
+        Set<String> seen = new HashSet<>();
+        while (m.find()) {
+            String token = m.group();
+            if (token.matches("[0-9]+") || "教学讲义".equals(token) || "算法".equals(token)
+                    || "全文".equals(token) || "基础".equals(token) || "模板".equals(token)
+                    || "与".equals(token) || "问题".equals(token)) {
+                continue;
+            }
+            if (token.length() <= 6 && qLower.contains(token)) {
+                if (seen.add(token)) {
+                    matched += token.length() >= 3 ? 2 : 1;
+                }
+            } else if (token.length() > 6) {
+                for (int i = 0; i + 3 <= token.length(); i++) {
+                    String sub = token.substring(i, i + 3);
+                    if (sub.contains("与") || sub.contains("算法") || sub.contains("教学") || sub.contains("讲义")) {
+                        continue;
+                    }
+                    if (qLower.contains(sub) && seen.add(sub)) {
+                        matched += 1;
+                    }
+                }
+            }
+        }
+        return Math.min(0.10, matched * 0.025);
+    }
+
+    static List<KnowledgeIndexDTO.Hit> diversifyHits(List<KnowledgeIndexDTO.Hit> raw, int limit, int maxPerDocument) {
+        return diversifyHits(null, raw, limit, maxPerDocument);
+    }
+
+    static List<KnowledgeIndexDTO.Hit> diversifyHits(String query, List<KnowledgeIndexDTO.Hit> raw, int limit, int maxPerDocument) {
+        if (raw == null || raw.isEmpty() || limit <= 0) return Collections.emptyList();
+        List<KnowledgeIndexDTO.Hit> ordered = new ArrayList<>(raw);
+        if (query != null && !query.trim().isEmpty()) {
+            ordered.sort((a, b) -> {
+                double sa = a == null ? -1.0 : a.getScore() + titleMatchBoost(query, a.getTitle());
+                double sb = b == null ? -1.0 : b.getScore() + titleMatchBoost(query, b.getTitle());
+                return Double.compare(sb, sa);
+            });
+        }
+        if (maxPerDocument <= 0) return new ArrayList<>(ordered.subList(0, Math.min(limit, ordered.size())));
+        List<KnowledgeIndexDTO.Hit> selected = new ArrayList<>();
+        List<KnowledgeIndexDTO.Hit> overflow = new ArrayList<>();
+        Map<String, Integer> counts = new HashMap<>();
+        for (KnowledgeIndexDTO.Hit hit : ordered) {
+            if (hit == null) continue;
+            if (selected.size() >= limit) break;
+            String docId = hit.getDocumentId();
+            int seen = counts.getOrDefault(docId, 0);
+            if (seen < maxPerDocument) {
+                selected.add(hit);
+                counts.put(docId, seen + 1);
+            } else {
+                overflow.add(hit);
+            }
+        }
+        for (KnowledgeIndexDTO.Hit hit : overflow) {
+            if (selected.size() >= limit) break;
+            selected.add(hit);
+        }
+        return selected;
+    }
+
     private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs,
                                                          KnowledgeIndexDTO.RetrieveFilter filter) {
         int limit = dto.getTopK();
+        boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
+        int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
         boolean useFilter = filter != null && filter.hasMetadataFilter();
-        List<KnowledgeIndexDTO.Hit> primary = useFilter
-                ? index.retrieve(dto.getQuery(), refs, limit, filter)
-                : index.retrieve(dto.getQuery(), refs, limit);
+        List<KnowledgeIndexDTO.Hit> fetched = useFilter
+                ? index.retrieve(dto.getQuery(), refs, candidateLimit, filter)
+                : index.retrieve(dto.getQuery(), refs, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(dto.getQuery(), fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 
@@ -984,7 +1118,10 @@ public class KnowledgeManager {
     private List<KnowledgeIndexDTO.Hit> retrieveEvidenceByScope(String uid, KnowledgeDTO.Search dto,
                                                                 KnowledgeIndexDTO.RetrieveFilter filter) {
         int limit = dto.getTopK();
-        List<KnowledgeIndexDTO.Hit> primary = index.retrieveByScope(dto.getQuery(), filter, limit);
+        boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
+        int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
+        List<KnowledgeIndexDTO.Hit> fetched = index.retrieveByScope(dto.getQuery(), filter, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(dto.getQuery(), fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 

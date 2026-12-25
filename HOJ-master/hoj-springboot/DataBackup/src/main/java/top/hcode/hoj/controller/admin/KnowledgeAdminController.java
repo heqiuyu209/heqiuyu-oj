@@ -130,5 +130,7 @@ public class KnowledgeAdminController {
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @PostMapping("/documents/{id}/delete") public CommonResult<Map<String,Object>> delete(@PathVariable String id,@RequestBody KnowledgeDTO.Change dto){return call(()->manager.remove(id,dto));}
     @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
+    @PostMapping("/sync-status") public CommonResult<Map<String,Object>> syncStatus(){return call(manager::syncAllDocumentStatuses);}
+    @RequiresAuthentication @RequiresRoles(value={"root","admin"},logical=Logical.OR)
     @PostMapping("/documents/{id}/versions/{version}/retry") public CommonResult<Map<String,Object>> retry(@PathVariable String id,@PathVariable int version,@RequestBody KnowledgeDTO.Change dto){return call(()->manager.retry(id,version,dto));}
 }

@@ -22,7 +22,7 @@ services:
       HOJ_RAG_RETRIEVAL_MODE: dense
       HOJ_RAG_EMBED_ENGINE: ${HOJ_RAG_EMBED_ENGINE:-onnx}
       HOJ_RAG_EMBED_GRAPH_PATH: ${HOJ_RAG_EMBED_GRAPH_PATH:-/models/bge-m3-onnx/model.onnx}
-      HOJ_RAG_MIN_SCORE: "${HOJ_RAG_MIN_SCORE:-0.35}"
+      HOJ_RAG_MIN_SCORE: "${HOJ_RAG_MIN_SCORE:-0.50}"
     volumes:
       - hoj-local-rag-data:/data
       - hoj-local-rag-identity:/identity:ro

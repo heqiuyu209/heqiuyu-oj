@@ -135,7 +135,7 @@ public class RagServiceClient {
             body.put("topicTags", status.getTopicTags() == null ? Collections.emptyList() : status.getTopicTags());
             body.put("canonicalTopicId", status.getCanonicalTopicId());
         }
-        JsonNode result = post("documents/" + documentId + "/status", body, 15000);
+        JsonNode result = post("documents/" + documentId + "/status", body, 90000);
         if (!documentId.equals(result.path("documentId").asText()) || !result.path("updated").asBoolean(false)) {
             throw invalidResult();
         }

@@ -173,14 +173,14 @@ def compare_reports(baseline: dict[str, Any], current: dict[str, Any]) -> tuple[
     return lines, regressions
 
 
-def _run_suites(base_url: str, dataset_dir: Path, mode: str, auth_headers: dict[str, dict[str, str]]) -> dict[str, Any]:
+def _run_suites(base_url: str, dataset_dir: Path, mode: str, auth_headers: dict[str, dict[str, str]], rag_delay: float = 0.0) -> dict[str, Any]:
     repo_root = SCRIPT_DIR.parent.parent
     return {
         "schema_version": 1,
         "mode": mode,
         "git_sha": git_sha(repo_root),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "rag": evaluate_rag(base_url, dataset_dir / "rag_cases.jsonl", headers=auth_headers.get("student")),
+        "rag": evaluate_rag(base_url, dataset_dir / "rag_cases.jsonl", headers=auth_headers.get("student"), delay_seconds=rag_delay),
         "cbm": evaluate_cbm(base_url, dataset_dir / "cbm_cases.jsonl", headers=auth_headers.get("student")),
         "guardrails": evaluate_guardrails(base_url, dataset_dir / "guardrails_cases.jsonl", auth_headers=auth_headers),
     }
@@ -208,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--datasets", type=Path, default=SCRIPT_DIR / "datasets")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--compare", type=Path, default=None)
+    parser.add_argument("--delay", type=float, default=None)
     parser.add_argument("--offline-fixture", action="store_true")
     args = parser.parse_args(argv)
 
@@ -219,10 +220,12 @@ def main(argv: list[str] | None = None) -> int:
             "student_mcp": {"X-HOJ-MCP-Token": "fixture-student-mcp"},
             "contest_mcp": {"X-HOJ-MCP-Token": "fixture-contest-mcp"},
         }
+        delay = 0.0 if args.delay is None else args.delay
         with offline_fixture_server() as url:
-            report = _run_suites(url, args.datasets, "offline_fixture", auth_headers)
+            report = _run_suites(url, args.datasets, "offline_fixture", auth_headers, rag_delay=delay)
     else:
-        report = _run_suites(args.base_url, args.datasets, "live", _env_auth_headers())
+        delay = 2.2 if args.delay is None else args.delay
+        report = _run_suites(args.base_url, args.datasets, "live", _env_auth_headers(), rag_delay=delay)
 
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
