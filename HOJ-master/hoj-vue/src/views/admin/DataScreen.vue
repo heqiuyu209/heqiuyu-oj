@@ -153,6 +153,26 @@
       </div>
     </div>
 
+    <el-card shadow="never" class="panel ops-panel">
+      <div class="panel-title-row">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          {{ $t('m.DS_Ops_Title', { d: days }) }}
+        </h3>
+        <el-button size="mini" plain icon="el-icon-refresh" :loading="opsLoading" @click="fetchOpsMetrics(true)">
+          {{ $t('m.DS_Ops_Refresh') }}
+        </el-button>
+      </div>
+      <p v-if="opsError && !opsMetrics" class="insight-empty">{{ $t('m.DS_Ops_Error') }}</p>
+      <div v-else class="ops-grid">
+        <div class="ops-card" v-for="card in opsCards" :key="card.key">
+          <span class="ops-label">{{ card.label }}</span>
+          <strong class="ops-value" :class="'tone-' + card.tone">{{ card.value }}</strong>
+          <span class="ops-sub">{{ card.sub }}</span>
+        </div>
+      </div>
+    </el-card>
+
     <div class="screen-grid">
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
@@ -416,7 +436,10 @@ export default {
       compareLoading: false,
       compareError: '',
       compareResult: null,
-      followedSet: {}
+      followedSet: {},
+      opsMetrics: null,
+      opsLoading: false,
+      opsError: false
     }
   },
   computed: {
@@ -439,6 +462,77 @@ export default {
         { label: this.$t('m.DS_Card_Today_Submit'), value: this.fmt(o.todaySubmit), tone: 'primary' },
         { label: this.$t('m.DS_Card_Today_Ac'), value: this.fmt(o.todayAc), tone: 'success' },
         { label: this.$t('m.DS_Card_Active_Users'), value: this.fmt(o.activeUser), tone: 'primary' }
+      ]
+    },
+    opsCards() {
+      const m = this.opsMetrics || {}
+      const rag = m.rag || {}
+      const cbm = m.cbm || {}
+      const ai = m.aiLatency || {}
+      const judge = m.judge || {}
+      const pool = m.dbPool || {}
+      const tagged = Number(rag.taggedSearches || 0)
+      const zeroRate = Number(rag.zeroHitRate || 0)
+      const failPct = (Number(ai.failureRate || 0) * 100).toFixed(1)
+      const poolActive = Number(pool.activeCount || 0)
+      const poolMax = Number(pool.maxActive || 0)
+      const poolWarn = Number(pool.waitThreadCount || 0) > 0 || (poolMax > 0 && poolActive / poolMax >= 0.7)
+      return [
+        {
+          key: 'rag',
+          label: this.$t('m.DS_Ops_Rag_Zero'),
+          value: this.pct(zeroRate),
+          sub: this.$t('m.DS_Ops_Rag_Sub', {
+            zero: this.fmt(rag.zeroHitSearches || 0),
+            tagged: this.fmt(tagged),
+            ms: this.fmt(rag.avgRagMs || 0)
+          }),
+          tone: tagged > 0 && zeroRate >= 0.3 ? 'warn' : 'primary'
+        },
+        {
+          key: 'cbm',
+          label: this.$t('m.DS_Ops_Cbm_Rate'),
+          value: this.pct(cbm.clickRate) + ' / ' + this.pct(cbm.dismissRate),
+          sub: this.$t('m.DS_Ops_Cbm_Sub', {
+            shown: this.fmt(cbm.shown || 0),
+            mute: this.fmt(cbm.muteToday || 0)
+          }),
+          tone: 'primary'
+        },
+        {
+          key: 'ai',
+          label: this.$t('m.DS_Ops_Ai_Latency'),
+          value: this.fmtMs(ai.p50Ms) + ' / ' + this.fmtMs(ai.p95Ms),
+          sub: this.$t('m.DS_Ops_Ai_Sub', {
+            calls: this.fmt(ai.totalCalls || 0),
+            fail: failPct
+          }),
+          tone: Number(ai.failureRate || 0) >= 0.1 ? 'warn' : 'primary'
+        },
+        {
+          key: 'judge',
+          label: this.$t('m.DS_Ops_Judge_Latency'),
+          value: this.fmtMs(judge.p50WallMs) + ' / ' + this.fmtMs(judge.p95WallMs),
+          sub: this.$t('m.DS_Ops_Judge_Sub', {
+            done: this.fmt(judge.finishedSubmissions || 0),
+            total: this.fmt(judge.totalSubmissions || 0),
+            run: this.fmt(judge.avgRunMs || 0)
+          }),
+          tone: 'success'
+        },
+        {
+          key: 'pool',
+          label: this.$t('m.DS_Ops_Db_Pool'),
+          value: pool.available ? (this.fmt(poolActive) + ' / ' + this.fmt(poolMax)) : '-',
+          sub: pool.available
+            ? this.$t('m.DS_Ops_Db_Sub', {
+              peak: this.fmt(pool.activePeak || 0),
+              idle: this.fmt(pool.poolingCount || 0),
+              wait: this.fmt(pool.waitThreadCount || 0)
+            })
+            : this.$t('m.DS_Ops_Db_Unavailable'),
+          tone: pool.available ? (poolWarn ? 'warn' : 'success') : 'primary'
+        }
       ]
     },
     hourlyEmpty() {
@@ -737,6 +831,28 @@ export default {
     fmt(num) {
       return num == null ? '-' : Number(num).toLocaleString()
     },
+    pct(rate) {
+      return rate == null ? '0.0%' : (Number(rate) * 100).toFixed(1) + '%'
+    },
+    fmtMs(ms) {
+      if (ms == null) return '-'
+      const num = Number(ms)
+      return num >= 1000 ? (num / 1000).toFixed(2) + 's' : Math.round(num) + 'ms'
+    },
+    fetchOpsMetrics(fresh = false) {
+      this.opsLoading = true
+      this.opsError = false
+      api.admin_getDataScreenOpsMetrics({ days: this.days, fresh }).then(res => {
+        if (this._isDestroyed) return
+        this.opsMetrics = (res && res.data && res.data.data) || null
+      }).catch(() => {
+        if (this._isDestroyed) return
+        this.opsError = true
+      }).finally(() => {
+        if (this._isDestroyed) return
+        this.opsLoading = false
+      })
+    },
     statusName(status) {
       return (JUDGE_STATUS[status] || {}).name || 'Unknown'
     },
@@ -837,6 +953,7 @@ export default {
       this.refreshing = true
       const params = { days: this.days }
       if (this.selectedGrade != null && this.selectedGrade !== '') params.grade = this.selectedGrade
+      this.fetchOpsMetrics(false)
       api.admin_getDataScreenInfo(params).then(res => {
         if (this._isDestroyed) return
         const data = res.data.data || {}
@@ -1092,6 +1209,73 @@ html[data-theme='dark'] .compare-metric strong.tone-success {
 }
 html[data-theme='dark'] .stat-value.tone-success {
   color: #4db884;
+}
+.ops-panel {
+  padding-bottom: 4px;
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.ops-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
+  border: 1px solid var(--line, #d8e5eb);
+  min-width: 0;
+}
+.ops-label {
+  font-size: 12px;
+  color: var(--muted, #657c88);
+}
+.ops-value {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--text, #233e4c);
+}
+.ops-value.tone-primary {
+  color: var(--accent, #217c9e);
+}
+.ops-value.tone-success {
+  color: #2b8a5b;
+}
+.ops-value.tone-warn {
+  color: #d97706;
+}
+html[data-theme='dark'] .ops-value.tone-success {
+  color: #4db884;
+}
+html[data-theme='dark'] .ops-value.tone-warn {
+  color: #e5a336;
+}
+.ops-sub {
+  font-size: 11.5px;
+  color: var(--muted, #657c88);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1200px) {
+  .ops-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .ops-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .ops-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .screen-grid {
   display: grid;
