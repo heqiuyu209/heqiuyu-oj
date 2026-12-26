@@ -860,7 +860,9 @@ public class KnowledgeManager {
             Map<String, Object> result = view(retrieve(uid, dto));
             if (opened && traceService != null) {
                 int elapsed = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, System.currentTimeMillis() - start));
-                traceService.recordNonLlmOk(uid, "KNOWLEDGE", elapsed, AiTraceContext.consumeRagMs());
+                Object items = result.get("items");
+                String ruleCode = (items instanceof List && !((List<?>) items).isEmpty()) ? "RAG_HIT" : "RAG_ZERO_HIT";
+                traceService.recordNonLlmOk(uid, "KNOWLEDGE", elapsed, AiTraceContext.consumeRagMs(), ruleCode);
             }
             return result;
         }

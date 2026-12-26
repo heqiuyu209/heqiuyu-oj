@@ -91,6 +91,7 @@ class DataScreenControllerAuthorizationTest {
     @Test
     void rejectsUnauthenticatedRequests() {
         assertThrows(UnauthenticatedException.class, () -> controller.getDataScreenInfo(7, null));
+        assertThrows(UnauthenticatedException.class, () -> controller.getOpsMetrics(7, false));
         assertThrows(UnauthenticatedException.class, () -> controller.compareGrades("2024,2025", null, null, true, 30));
         assertThrows(UnauthenticatedException.class, () -> controller.aiAnalyzeStream(new AiDTO.DataScreenAnalysis(), mock(HttpServletResponse.class)));
         verifyNoInteractions(service, aiAssistantManager);
@@ -100,6 +101,7 @@ class DataScreenControllerAuthorizationTest {
     void rejectsNonAdminUsers() {
         bind("student");
         assertThrows(UnauthorizedException.class, () -> controller.getDataScreenInfo(7, 2024));
+        assertThrows(UnauthorizedException.class, () -> controller.getOpsMetrics(7, false));
         assertThrows(UnauthorizedException.class, () -> controller.compareGrades("2024,2025", null, null, true, 30));
         assertThrows(UnauthorizedException.class, () -> controller.aiAnalyzeStream(new AiDTO.DataScreenAnalysis(), mock(HttpServletResponse.class)));
         verifyNoInteractions(service, aiAssistantManager);
@@ -109,6 +111,7 @@ class DataScreenControllerAuthorizationTest {
     void allowsRootAndAdminUsers() throws Exception {
         CommonResult<Map<String, Object>> expected = CommonResult.successResponse(Collections.singletonMap("ok", true));
         when(service.getDataScreenInfo(7, 2024)).thenReturn(expected);
+        when(service.getOpsMetrics(7, true)).thenReturn(expected);
         when(service.compareGrades("2024,2025", null, null, true, 30)).thenReturn(expected);
         AiDTO.DataScreenAnalysis dto = new AiDTO.DataScreenAnalysis();
         when(aiAssistantManager.analyzeDataScreen(eq(dto), any(AiStreamSink.class)))
@@ -120,12 +123,15 @@ class DataScreenControllerAuthorizationTest {
 
         bind("admin");
         assertEquals(expected, controller.getDataScreenInfo(7, 2024));
+        assertEquals(expected, controller.getOpsMetrics(7, true));
         controller.aiAnalyzeStream(dto, response);
         assertTrue(sw.toString().contains("analysis-ok"));
 
         bind("root");
         assertEquals(expected, controller.compareGrades("2024,2025", null, null, true, 30));
+        assertEquals(expected, controller.getOpsMetrics(7, true));
         verify(service).getDataScreenInfo(7, 2024);
+        verify(service, org.mockito.Mockito.times(2)).getOpsMetrics(7, true);
         verify(service).compareGrades("2024,2025", null, null, true, 30);
         verify(aiAssistantManager).analyzeDataScreen(eq(dto), any(AiStreamSink.class));
     }

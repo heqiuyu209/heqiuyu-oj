@@ -332,4 +332,21 @@ class KnowledgeManagerTest {
         assertEquals(true, cleaned.get("changed"));
         assertEquals("测试 正文\n\n结尾", cleaned.get("content"));
     }
+
+    @Test void searchRecordsRagHitAndZeroHitRuleCodes() {
+        AiTraceService trace = mock(AiTraceService.class);
+        ReflectionTestUtils.setField(manager, "traceService", trace);
+
+        String id = create();
+        publish(id);
+        administrator = false;
+
+        when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Collections.emptyList());
+        manager.search(search());
+        verify(trace).recordNonLlmOk(eq("alice"), eq("KNOWLEDGE"), anyInt(), anyInt(), eq("RAG_ZERO_HIT"));
+
+        when(index.retrieve(anyString(), anyList(), anyInt())).thenReturn(Collections.singletonList(hit(id, 1)));
+        manager.search(search());
+        verify(trace).recordNonLlmOk(eq("alice"), eq("KNOWLEDGE"), anyInt(), anyInt(), eq("RAG_HIT"));
+    }
 }

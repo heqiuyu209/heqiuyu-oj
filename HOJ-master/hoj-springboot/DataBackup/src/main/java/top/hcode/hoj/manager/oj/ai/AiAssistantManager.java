@@ -920,7 +920,7 @@ public class AiAssistantManager {
                 List<Map<String,Object>> citations=(List<Map<String,Object>>)result.get("items");
                 KnowledgeQuestionPlan questionPlan=KnowledgeQuestionPlan.from(context.query);
                 if(citations.isEmpty()){
-                    if (traceService != null) traceService.recordNonLlmOk(uid, "KNOWLEDGE", 0, AiTraceContext.consumeRagMs());
+                    if (traceService != null) traceService.recordNonLlmOk(uid, "KNOWLEDGE", 0, AiTraceContext.consumeRagMs(), "RAG_ZERO_HIT");
                     result.put("content",KnowledgeAnswer.INSUFFICIENT);result.put("answerable",false);result.put("answerCoverage","insufficient");result.put("unansweredQuestions",questionPlan.unanswered());result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;
                 }
                 List<Map<String,String>> messages=new ArrayList<>();messages.add(message("system",INSTRUCTION));

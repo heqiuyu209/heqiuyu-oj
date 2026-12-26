@@ -48,6 +48,15 @@ public class DataScreenController {
         return dataScreenService.getDataScreenInfo(days, grade);
     }
 
+    @GetMapping("/ops-metrics")
+    @RequiresAuthentication
+    @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)
+    public CommonResult<Map<String, Object>> getOpsMetrics(
+            @RequestParam(value = "days", required = false) Integer days,
+            @RequestParam(value = "fresh", required = false, defaultValue = "false") boolean fresh) {
+        return dataScreenService.getOpsMetrics(days, fresh);
+    }
+
     @GetMapping("/compare-grades")
     @RequiresAuthentication
     @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)

@@ -175,6 +175,10 @@ public class AiTraceService {
     }
 
     public void recordNonLlmOk(String uid, String scene, int latencyMs, int ragMs) {
+        recordNonLlmOk(uid, scene, latencyMs, ragMs, null);
+    }
+
+    public void recordNonLlmOk(String uid, String scene, int latencyMs, int ragMs, String ruleCode) {
         try {
             record(new TraceRecord(
                     AiTraceContext.currentTraceId(),
@@ -190,7 +194,7 @@ public class AiTraceService {
                     null,
                     ragMs,
                     "ALLOW",
-                    null,
+                    ruleCode,
                     "OK",
                     null
             ));
@@ -382,6 +386,7 @@ public class AiTraceService {
             guardDistribution.add(item);
         }
 
+        Map<String, Object> overallPct = overallLatencyPercentiles(since);
         Map<String, Object> totals = new LinkedHashMap<>();
         totals.put("calls", totalCalls);
         totals.put("okCalls", totalOk);
@@ -391,6 +396,9 @@ public class AiTraceService {
         totals.put("promptTokens", totalPromptTokens);
         totals.put("completionTokens", totalCompletionTokens);
         totals.put("cachedInputTokens", totalCachedTokens);
+        totals.put("avgLatencyMs", overallPct.get("avgLatencyMs"));
+        totals.put("p50Ms", overallPct.get("p50Ms"));
+        totals.put("p95Ms", overallPct.get("p95Ms"));
         totals.put("avgRagMs", ragWeight > 0 ? Math.round(weightedRagSum / ragWeight) : 0L);
         totals.put("droppedTraces", droppedCount.get());
 
@@ -401,30 +409,98 @@ public class AiTraceService {
         result.put("dailyTrend", dailyTrend);
         result.put("guardDistribution", guardDistribution);
         result.put("cbmCloud", loadCbmCloudStats(since));
+        result.put("rag", ragZeroHitStats(since));
+        return result;
+    }
+
+    public Map<String, Object> ragZeroHitStats(Timestamp since) {
+        long totalSearches = 0L;
+        long taggedSearches = 0L;
+        long zeroHitSearches = 0L;
+        long avgRagMs = 0L;
+        try {
+            Map<String, Object> row = jdbc.queryForMap(
+                    "SELECT COUNT(*) AS total_searches, "
+                            + "SUM(CASE WHEN rule_code IN ('RAG_HIT', 'RAG_ZERO_HIT') THEN 1 ELSE 0 END) AS tagged_searches, "
+                            + "SUM(CASE WHEN rule_code = 'RAG_ZERO_HIT' THEN 1 ELSE 0 END) AS zero_hit_searches, "
+                            + "COALESCE(AVG(CASE WHEN rag_ms > 0 THEN rag_ms ELSE NULL END), 0) AS avg_rag_ms "
+                            + "FROM ai_trace_log "
+                            + "WHERE gmt_create >= ? AND scene = 'KNOWLEDGE' AND status = 'OK'",
+                    since);
+            totalSearches = asLong(row.get("total_searches"));
+            taggedSearches = asLong(row.get("tagged_searches"));
+            zeroHitSearches = asLong(row.get("zero_hit_searches"));
+            avgRagMs = Math.round(asDouble(row.get("avg_rag_ms")));
+        } catch (DataAccessException ignored) {
+        }
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalSearches", totalSearches);
+        stats.put("taggedSearches", taggedSearches);
+        stats.put("zeroHitSearches", zeroHitSearches);
+        stats.put("zeroHitRate", taggedSearches > 0 ? round4((double) zeroHitSearches / taggedSearches) : 0.0);
+        stats.put("avgRagMs", avgRagMs);
+        return stats;
+    }
+
+    public Map<String, Object> overallLatencyPercentiles(Timestamp since) {
+        List<Integer> samples = new ArrayList<>();
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT latency_ms FROM ai_trace_log "
+                            + "WHERE gmt_create >= ? AND status = 'OK' ORDER BY id DESC LIMIT 10000",
+                    since);
+            for (Map<String, Object> row : rows) {
+                Object val = row.get("latency_ms");
+                if (val instanceof Number) {
+                    samples.add(Math.max(0, ((Number) val).intValue()));
+                }
+            }
+        } catch (DataAccessException ignored) {
+        }
+        Collections.sort(samples);
+        long sum = 0L;
+        for (int v : samples) {
+            sum += v;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("avgLatencyMs", samples.isEmpty() ? 0L : Math.round((double) sum / samples.size()));
+        result.put("p50Ms", pickPercentileInt(samples, 0.50));
+        result.put("p95Ms", pickPercentileInt(samples, 0.95));
         return result;
     }
 
     private Map<String, Map<String, Integer>> loadLatencyPercentiles(Timestamp since) {
-        Map<String, Map<String, Integer>> result = new LinkedHashMap<>();
+        Map<String, List<Integer>> byScene = new LinkedHashMap<>();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT scene, "
-                        + "MAX(CASE WHEN rn = CAST(CEILING(cnt * 0.50) AS INTEGER) THEN latency_ms END) AS p50_ms, "
-                        + "MAX(CASE WHEN rn = CAST(CEILING(cnt * 0.95) AS INTEGER) THEN latency_ms END) AS p95_ms "
-                        + "FROM ("
-                        + "  SELECT scene, latency_ms, "
-                        + "         ROW_NUMBER() OVER (PARTITION BY scene ORDER BY latency_ms) AS rn, "
-                        + "         COUNT(*) OVER (PARTITION BY scene) AS cnt "
-                        + "  FROM ai_trace_log "
-                        + "  WHERE gmt_create >= ? AND status = 'OK'"
-                        + ") ranked GROUP BY scene",
+                "SELECT scene, latency_ms FROM ai_trace_log "
+                        + "WHERE gmt_create >= ? AND status = 'OK' ORDER BY id DESC LIMIT 10000",
                 since);
         for (Map<String, Object> row : rows) {
-            Map<String, Integer> entry = new LinkedHashMap<>();
-            entry.put("p50", (int) asLong(row.get("p50_ms")));
-            entry.put("p95", (int) asLong(row.get("p95_ms")));
-            result.put(String.valueOf(row.get("scene")), entry);
+            String scene = String.valueOf(row.get("scene"));
+            Object val = row.get("latency_ms");
+            if (val instanceof Number) {
+                byScene.computeIfAbsent(scene, k -> new ArrayList<>()).add(Math.max(0, ((Number) val).intValue()));
+            }
+        }
+        Map<String, Map<String, Integer>> result = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Integer>> entry : byScene.entrySet()) {
+            List<Integer> list = entry.getValue();
+            Collections.sort(list);
+            Map<String, Integer> pct = new LinkedHashMap<>();
+            pct.put("p50", pickPercentileInt(list, 0.50));
+            pct.put("p95", pickPercentileInt(list, 0.95));
+            result.put(entry.getKey(), pct);
         }
         return result;
+    }
+
+    private static int pickPercentileInt(List<Integer> sorted, double p) {
+        if (sorted == null || sorted.isEmpty()) {
+            return 0;
+        }
+        int rank = (int) Math.ceil(sorted.size() * p);
+        int idx = Math.max(0, Math.min(sorted.size() - 1, rank - 1));
+        return sorted.get(idx);
     }
 
     private Map<String, Object> loadCbmCloudStats(Timestamp since) {
