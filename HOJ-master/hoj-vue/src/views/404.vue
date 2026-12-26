@@ -49,10 +49,15 @@ export default {
       firstDigit: null,
       secondDigit: null,
       thirdDigit: null,
+      timers: [],
     };
   },
   mounted() {
     this.init();
+  },
+  beforeDestroy() {
+    this.timers.forEach((timer) => clearInterval(timer));
+    this.timers = [];
   },
   methods: {
     backPage() {
@@ -97,6 +102,7 @@ export default {
           i++;
         }
       }, time);
+      this.timers = [loop1, loop2, loop3];
     },
   },
 };

@@ -26,7 +26,7 @@ REPEATABLE = [
     'memory-semantic.sql', 'judge-manual-receipt.sql',
     'codeforces-browser-submit-scope.sql', 'ai-shared-quota.sql', 'user-algorithm-title.sql', 'user-grade-follow.sql', 'learning-code-habit.sql',
     'knowledge-video-lecture-url.sql',
-    'contest-proctor.sql', 'wave1-remote-policy.sql', 'wave2-qa-discussion.sql', 'wave3-learning-path.sql', 'perf-indexes.sql', 'knowledge-async-review.sql', 'ai-cbm-cloud.sql', 'skill-tree-config.sql', 'learning-review-note.sql', 'algorithm-trd.sql', 'mcp-api-token.sql', 'cf-vp-browser-submit.sql',
+    'contest-proctor.sql', 'wave1-remote-policy.sql', 'wave2-qa-discussion.sql', 'wave3-learning-path.sql', 'perf-indexes.sql', 'knowledge-async-review.sql', 'ai-cbm-cloud.sql', 'skill-tree-config.sql', 'learning-review-note.sql', 'algorithm-trd.sql', 'mcp-api-token.sql', 'knowledge-async-job.sql', 'ai-observability.sql', 'knowledge-phase3.sql', 'ai-policy.sql', 'cf-vp-browser-submit.sql',
 ]
 ONE_OFF = ['objective-standalone.sql', 'paper-judge.sql', 'mixed-contest.sql', 'site-rating.sql']
 

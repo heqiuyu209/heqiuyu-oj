@@ -802,14 +802,21 @@ public class KnowledgeManager {
         }
     }
     public Context retrieve(String uid, KnowledgeDTO.Search dto) {
+        return retrieveInternal(uid, dto, maintainer(), true);
+    }
+
+    public Context retrieveForTrustedPrincipal(String uid, boolean isMaintainer, KnowledgeDTO.Search dto) {
+        return retrieveInternal(uid, dto, isMaintainer, false);
+    }
+
+    private Context retrieveInternal(String uid, KnowledgeDTO.Search dto, boolean isMaintainer, boolean requireShiroSession) {
         access.requireChat(uid);
-        if (!Objects.equals(uid, uid())) throw new ObjectiveException(403, "不能检索其他账号的资料范围");
+        if (requireShiroSession && !Objects.equals(uid, uid())) throw new ObjectiveException(403, "不能检索其他账号的资料范围");
         if (dto == null || dto.getQuery() == null || dto.getQuery().trim().isEmpty() || length(dto.getQuery()) > 2000 || dto.getQuery().indexOf('\0') >= 0
                 || dto.getTopK() == null || dto.getTopK() < 1 || dto.getTopK() > 10 || dto.getDocumentIds() != null && dto.getDocumentIds().size() > 100)
             throw new ObjectiveException(400, "请填写 2000 字以内的问题，最多返回 10 条引用");
         Set<String> filters = new LinkedHashSet<>(); if (dto.getDocumentIds()!=null) for(String id:dto.getDocumentIds()){id(id);filters.add(id);}
         KnowledgeIndexDTO.RetrieveFilter metadataFilter = buildRetrieveFilter(dto, filters);
-        boolean isMaintainer = maintainer();
         boolean acquired;
         try {
             acquired = capacity.tryAcquire(3, TimeUnit.SECONDS);
@@ -821,7 +828,7 @@ public class KnowledgeManager {
         try {
             if (dto.getDocumentIds() != null && filters.isEmpty()) {
                 Context empty = new Context(uid, dto.getQuery(), Collections.emptyList(), Collections.emptyMap());
-                verify(empty);
+                verifyInternal(empty, isMaintainer, requireShiroSession);
                 return empty;
             }
             String cacheKey = buildRagCacheKey(isMaintainer, dto, filters, metadataFilter);
@@ -830,7 +837,7 @@ public class KnowledgeManager {
                 Map<String,Map<String,Object>> cachedVersions = loadAuthoritativeVersions(cachedHits, isMaintainer);
                 List<KnowledgeIndexDTO.Hit> authorized = filterAuthorizedHits(cachedHits, cachedVersions);
                 Context cachedContext = new Context(uid, dto.getQuery(), authorized, cachedVersions);
-                verify(cachedContext);
+                verifyInternal(cachedContext, isMaintainer, requireShiroSession);
                 return cachedContext;
             }
 
@@ -873,7 +880,7 @@ public class KnowledgeManager {
                 AiTraceContext.addRagMs(System.currentTimeMillis() - ragStart);
             }
             Context result=new Context(uid,dto.getQuery(),hits,versions);
-            verify(result);
+            verifyInternal(result, isMaintainer, requireShiroSession);
             writeRagCache(cacheKey, hits);
             return result;
         } finally {capacity.release();}
@@ -1156,11 +1163,14 @@ public class KnowledgeManager {
     }
 
     public void verify(Context context) {
+        verifyInternal(context, maintainer(), true);
+    }
+
+    private void verifyInternal(Context context, boolean admin, boolean requireShiroSession) {
         access.requireChat(context.uid);
-        if (!Objects.equals(context.uid, uid())) {
+        if (requireShiroSession && !Objects.equals(context.uid, uid())) {
             throw new ObjectiveException(403, "当前账号已变化，请重新检索");
         }
-        boolean admin = maintainer();
         Map<String, List<KnowledgeIndexDTO.Hit>> citationsByDocument = new LinkedHashMap<>();
         for (KnowledgeIndexDTO.Hit hit : context.hits) {
             Map<String, Object> expected = context.versions.get(hit.getDocumentId());

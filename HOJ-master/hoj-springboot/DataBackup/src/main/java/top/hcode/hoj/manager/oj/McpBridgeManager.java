@@ -87,7 +87,7 @@ public class McpBridgeManager {
                 KnowledgeDTO.Search dto = new KnowledgeDTO.Search();
                 dto.setQuery(q);
                 dto.setTopK(k);
-                return knowledgeManager.view(knowledgeManager.retrieve(principal.uid, dto));
+                return knowledgeManager.view(knowledgeManager.retrieveForTrustedPrincipal(principal.uid, principal.admin, dto));
             } catch (ObjectiveException e) {
                 if (e.getStatus() == 403 || e.getStatus() == 401) throw e;
             } catch (Exception ignored) {
@@ -97,8 +97,8 @@ public class McpBridgeManager {
         List<Map<String, Object>> docs = jdbc.queryForList(
                 "SELECT id AS documentId, title, published_version AS version, format "
                         + "FROM knowledge_document "
-                        + "WHERE visibility='PUBLIC' AND published_version IS NOT NULL AND deleted_at IS NULL "
-                        + "AND title LIKE ? ORDER BY gmt_modified DESC LIMIT ?",
+                        + "WHERE visibility='PUBLIC' AND published_version IS NOT NULL AND state='ACTIVE' "
+                        + "AND title LIKE ? ORDER BY updated_at DESC LIMIT ?",
                 like, k);
         Map<String, Object> fallback = new LinkedHashMap<>();
         fallback.put("mode", "TITLE_FALLBACK");

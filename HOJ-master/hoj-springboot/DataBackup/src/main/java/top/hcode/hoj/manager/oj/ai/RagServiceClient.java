@@ -9,6 +9,7 @@ import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.entity.ContentType;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -33,10 +34,34 @@ public class RagServiceClient {
     @Autowired private ObjectMapper json;
     @Value("${hoj.rag.url:}") private String baseUrl = "";
     @Value("${hoj.rag.shared-key-file:}") private String keyFile = "";
+    private final PoolingHttpClientConnectionManager poolManager = createPoolManager();
+    private final CloseableHttpClient httpClient = HttpClients.custom()
+            .setConnectionManager(poolManager)
+            .disableRedirectHandling()
+            .disableAutomaticRetries()
+            .disableCookieManagement()
+            .disableAuthCaching()
+            .disableContentCompression()
+            .build();
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "rag-request-deadline"); thread.setDaemon(true); return thread;
     });
-    @PreDestroy public void close() { deadlines.shutdownNow(); }
+
+    private static PoolingHttpClientConnectionManager createPoolManager() {
+        PoolingHttpClientConnectionManager manager = new PoolingHttpClientConnectionManager();
+        manager.setMaxTotal(64);
+        manager.setDefaultMaxPerRoute(32);
+        return manager;
+    }
+
+    CloseableHttpClient httpClient() { return httpClient; }
+    PoolingHttpClientConnectionManager poolManager() { return poolManager; }
+
+    @PreDestroy public void close() {
+        deadlines.shutdownNow();
+        try { httpClient.close(); } catch (IOException ignored) {}
+        poolManager.close();
+    }
 
     public boolean configured() { return baseUrl != null && !baseUrl.trim().isEmpty() && keyFile != null && !keyFile.trim().isEmpty(); }
 
@@ -378,11 +403,13 @@ public class RagServiceClient {
         request.setHeader("X-HOJ-Request-Id", id); request.setHeader("X-HOJ-Deadline", end);
         request.setHeader("X-HOJ-Signature", signature(key, uri.getPath(), id, end, data)); request.setHeader("Accept", "application/json");
         Arrays.fill(key, (byte) 0);
+        request.setConfig(RequestConfig.custom()
+                .setConnectTimeout(3000)
+                .setConnectionRequestTimeout(1000)
+                .setSocketTimeout(timeoutMs)
+                .build());
         ScheduledFuture<?> deadline = deadlines.schedule(request::abort, timeoutMs, TimeUnit.MILLISECONDS);
-        try (CloseableHttpClient client = HttpClients.custom().disableRedirectHandling().disableAutomaticRetries()
-                .disableCookieManagement().disableAuthCaching().disableContentCompression()
-                .setDefaultRequestConfig(RequestConfig.custom().setConnectTimeout(3000).setConnectionRequestTimeout(1000).setSocketTimeout(timeoutMs).build()).build();
-             CloseableHttpResponse response = client.execute(request)) {
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
             int status = response.getStatusLine().getStatusCode();
             boolean video="probe-video".equals(operation)||"transcribe-video".equals(operation);
             if(video&&(status==400||status==404||status==409||status==503))throw videoFailure(readResult(response,4096),status);
