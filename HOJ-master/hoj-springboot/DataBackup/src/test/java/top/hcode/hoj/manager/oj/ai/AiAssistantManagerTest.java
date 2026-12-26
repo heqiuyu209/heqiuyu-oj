@@ -100,11 +100,11 @@ class AiAssistantManagerTest {
 
     }
     @Test void knowledgeConsentUsesOnlyRetrievedExcerptsAndServerCitations() throws Exception {
-        configured();KnowledgeManager.Context context=knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(knowledgeReply("先建立前缀数组。"));
+        configured();KnowledgeManager.Context context=knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(knowledgeReply("先建立前缀数组。"));
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));assertEquals(true,result.get("modelUsed"));assertEquals(true,result.get("excerptsSent"));assertEquals(1,((List<?>)result.get("citations")).size());
         assertEquals(true,result.get("answerable"));assertEquals(1,((List<?>)result.get("claims")).size());
         verify(knowledge,times(2)).verify(context);verifyNoInteractions(profiles,evidence,recommendations);assertEquals(1,released);
-        verify(provider).chat(anyString(),anyString(),anyString(),argThat(messages->messages.size()==3&&messages.get(2).get("content").contains("授权片段")&&!messages.get(2).get("content").contains("apiKey")),eq(2048));
+        verify(provider).chat(anyString(),anyString(),anyString(),argThat(messages->messages.size()==3&&messages.get(2).get("content").contains("授权片段")&&!messages.get(2).get("content").contains("apiKey")),eq(4096));
     }
     @Test void knowledgeEmptyRetrievalNeverCallsModelEvenWithConsent() throws Exception {
         configured();KnowledgeManager.Context context=knowledgeContext();when(knowledge.view(context)).thenAnswer(call->{Map<String,Object> result=new LinkedHashMap<>();result.put("items",Collections.emptyList());result.put("modelUsed",false);return result;});
@@ -115,17 +115,17 @@ class AiAssistantManagerTest {
         configured();KnowledgeManager.Context context=knowledgeContext();
         com.fasterxml.jackson.databind.node.ObjectNode reply=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(knowledgeReply("静态区间先作差。"));
         List<String> missing=Arrays.asList("数组修改后如何维护？","修改后的查询复杂度是多少？");reply.set("unansweredQuestions",json.valueToTree(missing));
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(json.writeValueAsString(reply));
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(json.writeValueAsString(reply));
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
         assertEquals(true,result.get("modelUsed"));assertEquals("partial",result.get("answerCoverage"));assertEquals(missing,result.get("unansweredQuestions"));
         assertEquals(1,((List<?>)result.get("claims")).size());assertEquals(1,((List<?>)result.get("citations")).size());
         verify(knowledge,times(2)).verify(context);assertEquals(1,released);
-        verify(provider).chat(anyString(),anyString(),anyString(),argThat(messages->messages.get(1).get("content").contains("unansweredQuestions")&&messages.get(1).get("content").contains("不因一个子问缺依据而丢弃")),eq(2048));
+        verify(provider).chat(anyString(),anyString(),anyString(),argThat(messages->messages.get(1).get("content").contains("unansweredQuestions")&&messages.get(1).get("content").contains("不因一个子问缺依据而丢弃")),eq(4096));
     }
     @Test void invalidPartialReplyKeepsRetrievalWithoutPublishingUnverifiedMissingQuestions() throws Exception {
         configured();knowledgeContext();
         String reply=knowledgeReply("说明").replace("\"unansweredQuestions\":[]","\"unansweredQuestions\":[\"未核实的子问\"]").replace("区间和是两个前缀和之差","未检索到的文字");
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(reply);
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(reply);
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
         assertEquals(true,result.get("generationFailed"));assertFalse(result.containsKey("answerCoverage"));assertFalse(result.containsKey("answerable"));
         assertEquals(Collections.emptyList(),result.get("unansweredQuestions"));assertEquals(1,((List<?>)result.get("items")).size());
@@ -133,28 +133,28 @@ class AiAssistantManagerTest {
     }
     @Test void knowledgeRejectsUnknownDuplicateOrMalformedCitations() throws Exception {
         configured();knowledgeContext();String valid=knowledgeReply("x");for(String reply:Arrays.asList(valid.replace("\"K1\"","\"invented\""),valid.replace("\"quote\":", "\"url\":\"https://invented.invalid\",\"quote\":"),valid.replace("区间和是两个前缀和之差","其他未检索的段落"),"not-json")){
-            when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(reply);Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
+            when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(reply);Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
             assertEquals(true,result.get("generationFailed"));assertEquals(false,result.get("modelUsed"));assertNull(result.get("content"));
             assertEquals(1,((List<?>)result.get("items")).size());assertTrue(((List<?>)result.get("claims")).isEmpty());
         }assertEquals(4,released);
     }
     @Test void knowledgeWithoutSupportingCitationCannotReturnAnUncitedClaim() throws Exception {
-        configured();knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn("{\"answerable\":false,\"claims\":[],\"unansweredQuestions\":[\"所问内容缺少资料\"]}");
+        configured();knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn("{\"answerable\":false,\"claims\":[],\"unansweredQuestions\":[\"所问内容缺少资料\"]}");
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));assertTrue(((String)result.get("content")).contains("没有足够依据"));assertFalse(((String)result.get("content")).contains("invented"));
     }
     @Test void knowledgeRevocationDuringModelCallSuppressesReplyAndReleasesLock() throws Exception {
-        configured();KnowledgeManager.Context context=knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{doThrow(new ObjectiveException(409,"withdrawn")).when(knowledge).verify(context);return knowledgeReply("should not appear");});
+        configured();KnowledgeManager.Context context=knowledgeContext();when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{doThrow(new ObjectiveException(409,"withdrawn")).when(knowledge).verify(context);return knowledgeReply("should not appear");});
         fail(()->manager.answerKnowledge(knowledgeQuestion(true)),409);assertEquals(1,released);
     }
     @Test void contestStartingDuringKnowledgeModelCallSuppressesReply() throws Exception {
         configured();knowledgeContext();jdbc.update("INSERT INTO contest(id,start_time,end_time) VALUES(1,?,?)",new Timestamp(time+1),new Timestamp(time+1000));jdbc.update("INSERT INTO contest_register VALUES(1,'alice',0)");
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{time++;return knowledgeReply("should not appear");});
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{time++;return knowledgeReply("should not appear");});
         fail(()->manager.answerKnowledge(knowledgeQuestion(true)),403);assertEquals(1,released);
     }
     @Test void knowledgeRequiresCompleteStructuredGenerationEvenWhenJsonAndQuotesAreValid() throws Exception {
         configured();knowledgeContext();
         when(provider.chat(anyString(),anyString(),anyString(),anyList())).thenReturn(knowledgeReply("truncated but valid JSON"));
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenThrow(new ObjectiveException(502,"模型未完整生成内容"));
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenThrow(new ObjectiveException(502,"模型未完整生成内容"));
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
         assertEquals(false,result.get("modelUsed"));assertEquals(true,result.get("generationFailed"));
         assertEquals(true,result.get("excerptsSent"));assertNull(result.get("content"));assertFalse(result.containsKey("answerable"));
@@ -163,7 +163,7 @@ class AiAssistantManagerTest {
     }
     @Test void knowledgeGenerationFailureKeepsVerifiedRetrievalAndReportsThatExcerptsWereSent() throws Exception {
         configured();KnowledgeManager.Context context=knowledgeContext();
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenThrow(new ObjectiveException(502,"controlled provider timeout"));
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenThrow(new ObjectiveException(502,"controlled provider timeout"));
         Map<String,Object> result=manager.answerKnowledge(knowledgeQuestion(true));
         assertEquals(false,result.get("modelUsed"));assertEquals(true,result.get("generationFailed"));assertEquals(true,result.get("excerptsSent"));
         assertEquals("controlled provider timeout",result.get("generationError"));assertFalse(result.containsKey("answerable"));
@@ -172,7 +172,7 @@ class AiAssistantManagerTest {
     }
     @Test void generationFailureCannotReturnSourcesRevokedWhileTheProviderWasRunning() throws Exception {
         configured();KnowledgeManager.Context context=knowledgeContext();
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{
             doThrow(new ObjectiveException(409,"withdrawn")).when(knowledge).verify(context);
             throw new ObjectiveException(502,"provider failed");
         });
@@ -180,12 +180,12 @@ class AiAssistantManagerTest {
     }
     @Test void generationFailureCannotReturnSourcesWhenAContestStartsDuringTheCall() throws Exception {
         configured();knowledgeContext();jdbc.update("INSERT INTO contest(id,start_time,end_time) VALUES(1,?,?)",new Timestamp(time+1),new Timestamp(time+1000));jdbc.update("INSERT INTO contest_register VALUES(1,'alice',0)");
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{time++;throw new ObjectiveException(502,"provider failed");});
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{time++;throw new ObjectiveException(502,"provider failed");});
         fail(()->manager.answerKnowledge(knowledgeQuestion(true)),403);assertEquals(1,released);
     }
     @Test void generationFailureCannotReturnSourcesAfterTheConfirmedModelChanges() throws Exception {
         configured();knowledgeContext();
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{jdbc.update("UPDATE ai_user_setting SET model='changed-model' WHERE uid='alice'");throw new ObjectiveException(502,"provider failed");});
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{jdbc.update("UPDATE ai_user_setting SET model='changed-model' WHERE uid='alice'");throw new ObjectiveException(502,"provider failed");});
         fail(()->manager.answerKnowledge(knowledgeQuestion(true)),409);assertEquals(1,released);
     }
     ObjectiveException fail(Runnable action,int status) { ObjectiveException error=assertThrows(ObjectiveException.class,action::run);assertEquals(status,error.getStatus());return error; }
@@ -355,7 +355,7 @@ class AiAssistantManagerTest {
         fail(()->manager.chat(prompt("user","修改密钥期间")),409); assertEquals(1,acquired); assertEquals(1,released);
     }
     @Test void knowledgeAndRecommendationRepliesAreAlsoBoundToModelSettings() throws Exception {
-        configured(); knowledgeContext(); when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenAnswer(call->{manager.remove();return knowledgeReply("不应发布");});
+        configured(); knowledgeContext(); when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenAnswer(call->{manager.remove();return knowledgeReply("不应发布");});
         fail(()->manager.answerKnowledge(knowledgeQuestion(true)),409);
         configured(); when(recommendations.verify(eq("alice"),any())).thenReturn(recommendationPlan());
         doAnswer(call->{manager.remove();return validExplanation();}).when(provider).chat(anyString(),anyString(),anyString(),anyList());
@@ -441,7 +441,7 @@ class AiAssistantManagerTest {
     }
     @Test void numberedKnowledgeQuestionsRejectReplyWithoutDeclaredCoverage() throws Exception {
         configured();KnowledgeDTO.Question dto=numberedKnowledgeQuestion();knowledgeContext(dto.getSearch().getQuery());
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(knowledgeReply("区间和可用两个前缀值相减。"));
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(knowledgeReply("区间和可用两个前缀值相减。"));
         Map<String,Object> result=manager.answerKnowledge(dto);
         assertEquals(true,result.get("generationFailed"));assertEquals(false,result.get("modelUsed"));
         assertFalse(result.containsKey("answerCoverage"));assertEquals(1,((List<?>)result.get("items")).size());assertEquals(1,released);
@@ -450,7 +450,7 @@ class AiAssistantManagerTest {
         configured();KnowledgeDTO.Question dto=numberedKnowledgeQuestion();knowledgeContext(dto.getSearch().getQuery());
         com.fasterxml.jackson.databind.node.ObjectNode reply=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(knowledgeReply("先处理区间和。"));
         reply.putArray("unansweredQuestions").add("并发垃圾回收器应该采用什么写屏障？");
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(reply.toString());
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(reply.toString());
         Map<String,Object> result=manager.answerKnowledge(dto);
         assertEquals(true,result.get("generationFailed"));assertEquals(Collections.emptyList(),result.get("unansweredQuestions"));
         assertNull(result.get("content"));assertEquals(1,((List<?>)result.get("items")).size());assertEquals(1,released);
@@ -460,13 +460,13 @@ class AiAssistantManagerTest {
         com.fasterxml.jackson.databind.node.ObjectNode reply=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(knowledgeReply("区间和可用两个前缀值相减。"));
         ((com.fasterxml.jackson.databind.node.ObjectNode)reply.path("claims").get(0)).putArray("questionIds").add("Q1");
         reply.putArray("unansweredQuestions").add("Q2");
-        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(2048))).thenReturn(reply.toString());
+        when(provider.chat(anyString(),anyString(),anyString(),anyList(),eq(4096))).thenReturn(reply.toString());
         Map<String,Object> result=manager.answerKnowledge(dto);
         assertEquals(true,result.get("modelUsed"));assertEquals("partial",result.get("answerCoverage"));
         assertEquals(Collections.singletonList("2. 数组修改后怎样维护？"),result.get("unansweredQuestions"));
         assertFalse(((Map<?,?>)((List<?>)result.get("claims")).get(0)).containsKey("questionIds"));
         org.mockito.ArgumentCaptor<List> request=org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(provider).chat(anyString(),anyString(),anyString(),request.capture(),eq(2048));
+        verify(provider).chat(anyString(),anyString(),anyString(),request.capture(),eq(4096));
         List<Map<String,String>> messages=request.getValue();assertTrue(messages.get(1).get("content").contains("questionIds"));
         com.fasterxml.jackson.databind.JsonNode material=json.readTree(messages.get(2).get("content"));
         assertEquals(dto.getSearch().getQuery(),material.path("question").asText());
@@ -486,7 +486,7 @@ class AiAssistantManagerTest {
                 (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(knowledgeReply("区间和可用两个前缀值相减。"));
         ((com.fasterxml.jackson.databind.node.ObjectNode) reply.path("claims").get(0)).putArray("questionIds").add("Q1");
         reply.putArray("unansweredQuestions").add("Q2");
-        when(provider.chat(anyString(), anyString(), anyString(), anyList(), eq(2048))).thenAnswer(call -> {
+        when(provider.chat(anyString(), anyString(), anyString(), anyList(), eq(4096))).thenAnswer(call -> {
             List<Map<String,String>> messages = call.getArgument(3);
             com.fasterxml.jackson.databind.JsonNode material = json.readTree(messages.get(2).get("content"));
             assertEquals(question, material.path("question").asText());
@@ -526,7 +526,7 @@ class AiAssistantManagerTest {
         com.fasterxml.jackson.databind.node.ObjectNode reply =
                 (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(knowledgeReply("区间和可用两个前缀值相减。"));
         reply.putArray("unansweredQuestions").add("并发垃圾回收器应该采用什么写屏障？");
-        when(provider.chat(anyString(), anyString(), anyString(), anyList(), eq(2048))).thenReturn(reply.toString());
+        when(provider.chat(anyString(), anyString(), anyString(), anyList(), eq(4096))).thenReturn(reply.toString());
 
         Map<String,Object> result = manager.answerKnowledge(dto);
         assertEquals(true, result.get("generationFailed"));

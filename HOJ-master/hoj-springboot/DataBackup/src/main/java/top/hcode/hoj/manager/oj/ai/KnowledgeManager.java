@@ -1072,7 +1072,6 @@ public class KnowledgeManager {
                 canonicalTopicId);
     }
 
-    // Keep the first three full-query hits. Use the remaining budget to cover distinct subquestions.
     private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs) {
         return retrieveEvidence(uid, dto, refs, null);
     }

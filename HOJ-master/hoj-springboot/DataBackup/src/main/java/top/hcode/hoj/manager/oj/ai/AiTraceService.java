@@ -301,7 +301,8 @@ public class AiTraceService {
                         + "FROM ai_trace_log WHERE gmt_create >= ? GROUP BY scene ORDER BY total_calls DESC",
                 since);
 
-        Map<String, Map<String, Integer>> percentiles = loadLatencyPercentiles(since);
+        LatencyStats latencyStats = loadLatencyStats(since);
+        Map<String, Map<String, Integer>> percentiles = latencyStats.byScene;
 
         long totalCalls = 0L;
         long totalOk = 0L;
@@ -386,7 +387,7 @@ public class AiTraceService {
             guardDistribution.add(item);
         }
 
-        Map<String, Object> overallPct = overallLatencyPercentiles(since);
+        Map<String, Object> overallPct = latencyStats.overall;
         Map<String, Object> totals = new LinkedHashMap<>();
         totals.put("calls", totalCalls);
         totals.put("okCalls", totalOk);
@@ -442,56 +443,59 @@ public class AiTraceService {
         return stats;
     }
 
+    private static final class LatencyStats {
+        final Map<String, Object> overall;
+        final Map<String, Map<String, Integer>> byScene;
+
+        LatencyStats(Map<String, Object> overall, Map<String, Map<String, Integer>> byScene) {
+            this.overall = overall;
+            this.byScene = byScene;
+        }
+    }
+
     public Map<String, Object> overallLatencyPercentiles(Timestamp since) {
-        List<Integer> samples = new ArrayList<>();
+        return loadLatencyStats(since).overall;
+    }
+
+    private LatencyStats loadLatencyStats(Timestamp since) {
+        List<Integer> allSamples = new ArrayList<>();
+        Map<String, List<Integer>> bySceneSamples = new LinkedHashMap<>();
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT latency_ms FROM ai_trace_log "
+                    "SELECT scene, latency_ms FROM ai_trace_log "
                             + "WHERE gmt_create >= ? AND status = 'OK' ORDER BY id DESC LIMIT 10000",
                     since);
             for (Map<String, Object> row : rows) {
                 Object val = row.get("latency_ms");
                 if (val instanceof Number) {
-                    samples.add(Math.max(0, ((Number) val).intValue()));
+                    int ms = Math.max(0, ((Number) val).intValue());
+                    allSamples.add(ms);
+                    String scene = String.valueOf(row.get("scene"));
+                    bySceneSamples.computeIfAbsent(scene, k -> new ArrayList<>()).add(ms);
                 }
             }
         } catch (DataAccessException ignored) {
         }
-        Collections.sort(samples);
+        Collections.sort(allSamples);
         long sum = 0L;
-        for (int v : samples) {
+        for (int v : allSamples) {
             sum += v;
         }
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("avgLatencyMs", samples.isEmpty() ? 0L : Math.round((double) sum / samples.size()));
-        result.put("p50Ms", pickPercentileInt(samples, 0.50));
-        result.put("p95Ms", pickPercentileInt(samples, 0.95));
-        return result;
-    }
+        Map<String, Object> overall = new LinkedHashMap<>();
+        overall.put("avgLatencyMs", allSamples.isEmpty() ? 0L : Math.round((double) sum / allSamples.size()));
+        overall.put("p50Ms", pickPercentileInt(allSamples, 0.50));
+        overall.put("p95Ms", pickPercentileInt(allSamples, 0.95));
 
-    private Map<String, Map<String, Integer>> loadLatencyPercentiles(Timestamp since) {
-        Map<String, List<Integer>> byScene = new LinkedHashMap<>();
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT scene, latency_ms FROM ai_trace_log "
-                        + "WHERE gmt_create >= ? AND status = 'OK' ORDER BY id DESC LIMIT 10000",
-                since);
-        for (Map<String, Object> row : rows) {
-            String scene = String.valueOf(row.get("scene"));
-            Object val = row.get("latency_ms");
-            if (val instanceof Number) {
-                byScene.computeIfAbsent(scene, k -> new ArrayList<>()).add(Math.max(0, ((Number) val).intValue()));
-            }
-        }
-        Map<String, Map<String, Integer>> result = new LinkedHashMap<>();
-        for (Map.Entry<String, List<Integer>> entry : byScene.entrySet()) {
+        Map<String, Map<String, Integer>> byScene = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Integer>> entry : bySceneSamples.entrySet()) {
             List<Integer> list = entry.getValue();
             Collections.sort(list);
             Map<String, Integer> pct = new LinkedHashMap<>();
             pct.put("p50", pickPercentileInt(list, 0.50));
             pct.put("p95", pickPercentileInt(list, 0.95));
-            result.put(entry.getKey(), pct);
+            byScene.put(entry.getKey(), pct);
         }
-        return result;
+        return new LatencyStats(overall, byScene);
     }
 
     private static int pickPercentileInt(List<Integer> sorted, double p) {

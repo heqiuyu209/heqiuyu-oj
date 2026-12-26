@@ -243,7 +243,11 @@ final class KnowledgeAnswer {
         try {
             if (reply == null || reply.length() > 24000 || citations.size() > 10) throw new IllegalArgumentException();
             String text = reply.trim();
-            if (text.startsWith("```json") && text.endsWith("```")) text = text.substring(7, text.length() - 3).trim();
+            if (text.startsWith("```json") && text.endsWith("```") && text.length() >= 10) {
+                text = text.substring(7, text.length() - 3).trim();
+            } else if (text.startsWith("```") && text.endsWith("```") && text.length() >= 6) {
+                text = text.substring(3, text.length() - 3).trim();
+            }
             // The wire schema needs at most five levels; bound nesting before
             // constructing a tree, including for malformed provider replies.
             try (JsonParser parser = json.getFactory().createParser(text)) {

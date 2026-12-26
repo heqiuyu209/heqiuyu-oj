@@ -228,4 +228,30 @@ class AiProviderClientTest {
             sseServer.stop(0);
         }
     }
+
+    @Test void lengthTruncationRecordsDistinctErrorCodeAndUsage() throws Exception {
+        AiTraceService trace = org.mockito.Mockito.mock(AiTraceService.class);
+        ReflectionTestUtils.setField(client, "traceService", trace);
+        com.fasterxml.jackson.databind.node.ObjectNode root = json.createObjectNode();
+        root.putArray("choices").addObject().put("finish_reason", "length").putObject("message").put("content", "partial");
+        com.fasterxml.jackson.databind.node.ObjectNode usage = root.putObject("usage");
+        usage.put("prompt_tokens", 123);
+        usage.put("completion_tokens", 1536);
+        errorBody.set(json.writeValueAsString(root));
+
+        Map<String, String> message = new LinkedHashMap<>();
+        message.put("role", "user");
+        message.put("content", "如何检查循环边界？");
+        assertThrows(AiProviderClient.TruncatedReplyException.class, () ->
+                client.chat("unused", "controlled-model", "test-only-key", Collections.singletonList(message), 2048));
+
+        org.mockito.ArgumentCaptor<AiTraceService.TraceRecord> captor =
+                org.mockito.ArgumentCaptor.forClass(AiTraceService.TraceRecord.class);
+        org.mockito.Mockito.verify(trace).record(captor.capture());
+        AiTraceService.TraceRecord rec = captor.getValue();
+        assertEquals("ERROR", rec.status);
+        assertEquals("LENGTH_TRUNCATED", rec.errorCode);
+        assertEquals(123, rec.promptTokens);
+        assertEquals(1536, rec.completionTokens);
+    }
 }

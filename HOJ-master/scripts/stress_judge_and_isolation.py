@@ -31,6 +31,8 @@ AC_CODE_P1001 = (
     "int main(){int T;if(!(std::cin>>T))return 0;"
     "while(T--){long long a,b;std::cin>>a>>b;std::cout<<(a+b)<<'\\n';}return 0;}\n"
 )
+PENDING_JUDGE_STATUSES = (None, 5, 6, 7, 9)
+SUBMIT_RATE_LIMIT_COOLDOWN_S = 5.5
 
 
 def summarize_latencies(values: list[float]) -> dict[str, float]:
@@ -245,7 +247,7 @@ def _submit_and_poll(base_url: str, token: str, pid: str, code_text: str, barrie
             continue
         sub = ((det.get("data") or {}).get("submission") or {}) if isinstance(det, dict) else {}
         verdict = sub.get("status")
-        if verdict not in (None, 5, 6, 7, 9):
+        if verdict not in PENDING_JUDGE_STATUSES:
             e2e_ms = (time.perf_counter() - t_submit) * 1000.0
             return {"ok": verdict == 0, "status": verdict, "submitId": submit_id, "submit_ack_ms": ack_ms, "e2e_judge_ms": e2e_ms}
     return {"ok": False, "error": "judge_timeout", "status": None, "submitId": submit_id, "submit_ack_ms": ack_ms, "e2e_judge_ms": (time.perf_counter() - t_submit) * 1000.0}
@@ -297,7 +299,6 @@ def run_stress(
             for fut in futs:
                 tokens.append(fut.result())
 
-        # Phase A: N-concurrency judge burst
         print(f"[INFO] Phase A: {concurrency} concurrent judge submissions on {problem_id} ...", flush=True)
         sampler = PoolSampler(admin, interval_s=0.4)
         sampler.start()
@@ -327,9 +328,8 @@ def run_stress(
         }
         print(f"[PHASE A] accepted={accepted_a}/{len(results_a)} wall={wall_a:.2f}s ack_p95={report['judge_50c']['submit_ack_ms']['p95']}ms e2e_p95={report['judge_50c']['e2e_judge_ms']['p95']}ms pool_peak={pool_a.get('peak_active')}/{pool_a.get('max_active_limit')}", flush=True)
 
-        # Phase B: RAG fault isolation (pause hoj-rag during concurrent judge + RAG load)
         if not skip_rag_fault:
-            time.sleep(5.5)  # clear 5s per-user submit interval before reusing first 20 stress users
+            time.sleep(SUBMIT_RATE_LIMIT_COOLDOWN_S)
             judge_n = min(20, concurrency)
             rag_n = min(8, max(0, concurrency - judge_n))
             rag_queries = [

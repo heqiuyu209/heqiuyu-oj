@@ -59,6 +59,8 @@ public class DataScreenManager {
 
     private static final int OPS_JUDGE_SAMPLE_LIMIT = 10_000;
     private static final long DAY_MS = 86_400_000L;
+    private static final Set<Integer> PENDING_JUDGE_STATUSES =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList(5, 6, 7, 9)));
 
     private static class Snapshot {
         private final Map<String, Object> data;
@@ -232,7 +234,7 @@ public class DataScreenManager {
         for (Map<String, Object> row : rows) {
             Object statusObj = row.get("status");
             Integer status = statusObj instanceof Number ? ((Number) statusObj).intValue() : null;
-            boolean isFinished = status != null && status != 5 && status != 6 && status != 7 && status != 9;
+            boolean isFinished = status != null && !PENDING_JUDGE_STATUSES.contains(status);
             if (!isFinished) {
                 pendingOrError++;
                 continue;

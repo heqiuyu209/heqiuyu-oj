@@ -31,6 +31,9 @@ public class AiCbmCloudManager {
     public static final long COOLDOWN_CLEAN_SECONDS = 120L;
     public static final double L2_CONFIDENCE_THRESHOLD = 0.85d;
     public static final int MAX_QUESTION_CHARS = 45;
+    private static final int L2_EXTRACT_MAX_TOKENS = 4096;
+    private static final int L2_VERIFY_MAX_TOKENS = 4096;
+    private static final long L2_TIMEOUT_MS = 25_000L;
     private static final String EXTRACTOR_VERSION = "v2";
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final DefaultRedisScript<Long> RESERVE_DAILY_L2 = new DefaultRedisScript<>(
@@ -531,7 +534,7 @@ public class AiCbmCloudManager {
             if (!incrementDailyL2Count(counterKey)) return null;
             l2Counted = true;
             quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
-            AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 700, System.currentTimeMillis() + 15_000L);
+            AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, L2_EXTRACT_MAX_TOKENS, System.currentTimeMillis() + L2_TIMEOUT_MS);
             upstreamDone = true;
             if (access.contestBlocked(uid)) return null;
             List<ConstraintItem> parsed = parseConstraintItems(comp.content, context.material, base.size());
@@ -577,7 +580,7 @@ public class AiCbmCloudManager {
             }
             l2Counted = true;
             quotaConsumed = assistantManager.consumeSharedQuota(uid, row);
-            AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, 450, System.currentTimeMillis() + 18_000L);
+            AiProviderClient.Completion comp = provider.tutor(baseUrl, model, key, messages, L2_VERIFY_MAX_TOKENS, System.currentTimeMillis() + L2_TIMEOUT_MS);
             upstreamDone = true;
             if (access.contestBlocked(uid)) {
                 return null;

@@ -153,4 +153,10 @@ class KnowledgeAnswerTest {
         assertEquals("K1-S2",((Map<?,?>)sentences.get(1)).get("id"));
         assertEquals("区间查询使用两个前缀值相减。",((Map<?,?>)sentences.get(1)).get("text"));
     }
+    @Test void plainMarkdownFenceIsStrippedWhileKeepingSchemaValidation()throws Exception{
+        String text=reply(true,claim("说明",quote("K1","建立前缀和。")));
+        Map<String,Object> result=parse("```\n"+text+"\n```");
+        assertEquals(true,result.get("answerable"));
+        assertEquals("说明",result.get("content"));
+    }
 }

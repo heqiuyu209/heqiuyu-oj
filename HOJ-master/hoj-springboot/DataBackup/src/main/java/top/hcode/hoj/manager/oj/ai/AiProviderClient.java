@@ -379,6 +379,9 @@ public class AiProviderClient {
         } catch (PlanningReplyException e) {
             recordProviderTrace(uri, body, e.usage, startedAt, ttftMs, stream, "ERROR", "PLANNING_UNPARSEABLE");
             throw e;
+        } catch (TruncatedReplyException e) {
+            recordProviderTrace(uri, body, e.usage, startedAt, ttftMs, stream, "ERROR", "LENGTH_TRUNCATED");
+            throw e;
         } catch (ObjectiveException e) {
             recordProviderTrace(uri, body, Collections.emptyMap(), startedAt, ttftMs, stream, "ERROR", "HTTP_" + e.getStatus());
             throw e;
@@ -492,7 +495,7 @@ public class AiProviderClient {
         }
         if (finish != null && !finish.isMissingNode() && !finish.isNull()
                 && !"stop".equals(finish.asText()) && !"tool_calls".equals(finish.asText())) {
-            throw new ObjectiveException(502, "模型未完整生成内容，请重试或缩小本次请求范围");
+            throw new TruncatedReplyException(usage);
         }
         JsonNode content = message == null ? null : message.path("content");
         if (content == null || !content.isTextual() || content.asText().trim().isEmpty()) {
@@ -524,10 +527,18 @@ public class AiProviderClient {
             content = calls.get(0).path("function").path("arguments");
             if (!content.isTextual() || content.asText().trim().isEmpty()) throw new PlanningReplyException(usage);
         }
-        if(toolName==null && requireComplete && finish!=null && !finish.isMissingNode() && !finish.isNull() && !"stop".equals(finish.asText()))throw new ObjectiveException(502,"模型未完整生成内容，请重试或缩小本次请求范围");
+        if(toolName==null && requireComplete && finish!=null && !finish.isMissingNode() && !finish.isNull() && !"stop".equals(finish.asText()))throw new TruncatedReplyException(usage);
         if (content == null || !content.isTextual() || content.asText().trim().isEmpty()) throw new ObjectiveException(502, "AI 服务没有返回文字回复，请更换兼容的对话模型");
         if (content.asText().length() > 24000) throw new ObjectiveException(502, "AI 回复超过长度限制，请缩小提问范围");
         return new Completion(content.asText(), usage);
+    }
+
+    static final class TruncatedReplyException extends ObjectiveException {
+        final Map<String,Long> usage;
+        TruncatedReplyException(Map<String,Long> usage) {
+            super(502, "模型未完整生成内容，请重试或缩小本次请求范围");
+            this.usage = usage == null ? Collections.emptyMap() : usage;
+        }
     }
 
     static final class PlanningReplyException extends ObjectiveException {
@@ -636,7 +647,7 @@ public class AiProviderClient {
             }
         }
         if (requireComplete && finishReason != null && !"stop".equals(finishReason)) {
-            throw new ObjectiveException(502, "模型未完整生成内容，请重试或缩小本次请求范围");
+            throw new TruncatedReplyException(usage);
         }
         String text = content.toString();
         if (text.trim().isEmpty()) throw new ObjectiveException(502, "AI 服务没有返回文字回复，请更换兼容的对话模型");
