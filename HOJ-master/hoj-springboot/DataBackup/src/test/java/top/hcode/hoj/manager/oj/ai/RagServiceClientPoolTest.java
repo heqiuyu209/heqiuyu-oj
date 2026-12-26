@@ -67,6 +67,7 @@ class RagServiceClientPoolTest {
             assertSame(firstRef, client.httpClient());
             assertEquals(64, client.poolManager().getMaxTotal());
             assertEquals(32, client.poolManager().getDefaultMaxPerRoute());
+            assertEquals(1000, client.poolManager().getValidateAfterInactivity());
 
             ObjectiveException timeout = assertThrows(ObjectiveException.class, () ->
                     client.exchange("slow", "{}".getBytes(StandardCharsets.UTF_8),

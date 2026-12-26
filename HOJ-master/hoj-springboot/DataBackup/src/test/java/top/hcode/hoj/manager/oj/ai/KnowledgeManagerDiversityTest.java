@@ -20,10 +20,13 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.controller.admin.KnowledgeAdminController;
 
+import java.lang.reflect.Constructor;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -141,5 +144,58 @@ class KnowledgeManagerDiversityTest {
         ThreadContext.bind(admin);
         assertEquals(200, proxy.syncStatus().getStatus());
         verify(manager).syncAllDocumentStatuses();
+    }
+
+    @Test
+    void viewForTrustedPrincipalWorksWithoutShiroSession() throws Exception {
+        ThreadContext.unbindSubject();
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AiAccessGuard access = mock(AiAccessGuard.class);
+        KnowledgeManager manager = new KnowledgeManager();
+        ReflectionTestUtils.setField(manager, "jdbc", jdbc);
+        ReflectionTestUtils.setField(manager, "access", access);
+
+        KnowledgeIndexDTO.Hit h = hit("doc-1", "chunk-1", 0.88);
+        h.setTitle("Dijkstra");
+        h.setHeadingPath("Section 1");
+        h.setExcerpt("shortest path");
+        h.setContentHash("hash-1");
+
+        Map<String, Object> expected = new HashMap<>();
+        expected.put("version", 1);
+        expected.put("revision", 2);
+        expected.put("content_hash", "hash-1");
+        Map<String, Map<String, Object>> versions = Collections.singletonMap("doc-1", expected);
+
+        Map<String, Object> dbRow = new HashMap<>();
+        dbRow.put("state", "ACTIVE");
+        dbRow.put("visibility", "PUBLIC");
+        dbRow.put("revision", 2);
+        dbRow.put("published_version", 1);
+        dbRow.put("version_state", "INDEXED");
+        dbRow.put("content_hash", "hash-1");
+        dbRow.put("title", "Dijkstra");
+        dbRow.put("content", "intro shortest path outro");
+        dbRow.put("format", "markdown");
+
+        when(jdbc.queryForList(contains("FROM knowledge_document d"), eq(1L), eq("doc-1")))
+                .thenReturn(Collections.singletonList(dbRow));
+        when(jdbc.queryForObject(contains("SELECT COUNT(*) FROM knowledge_document d"), eq(Integer.class),
+                eq("doc-1"), eq(2), eq(1), eq("hash-1")))
+                .thenReturn(1);
+
+        Constructor<KnowledgeManager.Context> ctor = KnowledgeManager.Context.class
+                .getDeclaredConstructor(String.class, String.class, List.class, Map.class);
+        ctor.setAccessible(true);
+        KnowledgeManager.Context ctx = ctor.newInstance(
+                "user-1", "dijkstra", Collections.singletonList(h), versions);
+
+        Map<String, Object> out = manager.viewForTrustedPrincipal(ctx, false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) out.get("items");
+        assertEquals(1, items.size());
+        assertEquals("K1", items.get(0).get("citationId"));
+        assertEquals("doc-1", items.get(0).get("documentId"));
+        verify(access, times(2)).requireChat("user-1");
     }
 }

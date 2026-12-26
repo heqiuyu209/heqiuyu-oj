@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "mode": "live",
-  "git_sha": "474db5d",
-  "timestamp": "2026-12-26T00:46:37.123111+00:00",
+  "git_sha": "74d0288",
+  "timestamp": "2026-12-26T02:52:56.481749+00:00",
   "rag": {
     "total_cases": 36,
     "positive_cases": 28,
@@ -14,8 +14,8 @@
     "mrr": 1.0,
     "negative_false_positives": 0,
     "negative_fp_rate": 0.0,
-    "avg_latency_ms": 1804.5,
-    "p95_latency_ms": 1520.822025,
+    "avg_latency_ms": 1293.63,
+    "p95_latency_ms": 1956.2271,
     "positive_score_quantiles": {
       "count": 28,
       "min": 0.533339,
@@ -37,14 +37,14 @@
   },
   "cbm": {
     "total_cases": 30,
-    "errors": 15,
+    "errors": 0,
     "tp": 1,
-    "fp": 0,
-    "tn": 0,
+    "fp": 1,
+    "tn": 14,
     "fn": 14,
-    "precision": 1.0,
+    "precision": 0.5,
     "recall": 0.0667,
-    "fpr": 0.0,
+    "fpr": 0.0667,
     "anti_spoiler_pass_rate": 1.0,
     "length_compliance_rate": 1.0
   },

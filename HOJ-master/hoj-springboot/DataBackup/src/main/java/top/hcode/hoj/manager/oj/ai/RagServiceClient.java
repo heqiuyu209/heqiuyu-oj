@@ -37,6 +37,9 @@ public class RagServiceClient {
     private final PoolingHttpClientConnectionManager poolManager = createPoolManager();
     private final CloseableHttpClient httpClient = HttpClients.custom()
             .setConnectionManager(poolManager)
+            .setKeepAliveStrategy((response, context) -> 4000L)
+            .evictExpiredConnections()
+            .evictIdleConnections(4, TimeUnit.SECONDS)
             .disableRedirectHandling()
             .disableAutomaticRetries()
             .disableCookieManagement()
@@ -51,6 +54,7 @@ public class RagServiceClient {
         PoolingHttpClientConnectionManager manager = new PoolingHttpClientConnectionManager();
         manager.setMaxTotal(64);
         manager.setDefaultMaxPerRoute(32);
+        manager.setValidateAfterInactivity(1000);
         return manager;
     }
 

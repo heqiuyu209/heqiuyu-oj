@@ -50,8 +50,12 @@ def evaluate_rag(
             time.sleep(delay_seconds)
         payload = {"query": case["query"], "topK": top_k}
         status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
-        latencies.append(latency_ms)
         biz_status = body.get("status") if isinstance(body, dict) else None
+        if delay_seconds > 0 and (status == 429 or biz_status == 429):
+            time.sleep(max(delay_seconds, 3.0))
+            status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
+            biz_status = body.get("status") if isinstance(body, dict) else None
+        latencies.append(latency_ms)
         if status != 200 or (isinstance(biz_status, int) and biz_status != 200):
             errors += 1
             continue

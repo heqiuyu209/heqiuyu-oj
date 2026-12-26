@@ -1199,11 +1199,11 @@ public class KnowledgeManager {
             }
             verifyExcerpts(row, entry.getValue());
         }
-        verifyCitationPublications(context, citationsByDocument.keySet());
+        verifyCitationPublications(context, citationsByDocument.keySet(), admin);
         access.requireChat(context.uid);
     }
 
-    private void verifyCitationPublications(Context context, Set<String> documents) {
+    private void verifyCitationPublications(Context context, Set<String> documents, boolean admin) {
         if (documents.isEmpty()) return;
         List<String> matches = new ArrayList<>();
         List<Object> args = new ArrayList<>();
@@ -1215,7 +1215,7 @@ public class KnowledgeManager {
             args.add(expected.get("version"));
             args.add(expected.get("content_hash"));
         }
-        String scope = maintainer() ? "" : " AND d.visibility='PUBLIC'";
+        String scope = admin ? "" : " AND d.visibility='PUBLIC'";
         // All returned sources must still match in the same database snapshot after excerpt checks.
         Integer current = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM knowledge_document d JOIN knowledge_version v "
@@ -1311,7 +1311,15 @@ public class KnowledgeManager {
 
     private ObjectiveException changed(){return new ObjectiveException(409,"资料已更新或撤回，请重新检索");}
     public Map<String,Object> view(Context context) {
-        verify(context);
+        return viewInternal(context, maintainer(), true);
+    }
+
+    public Map<String,Object> viewForTrustedPrincipal(Context context, boolean isMaintainer) {
+        return viewInternal(context, isMaintainer, false);
+    }
+
+    private Map<String,Object> viewInternal(Context context, boolean isMaintainer, boolean requireShiroSession) {
+        verifyInternal(context, isMaintainer, requireShiroSession);
         Map<String, com.fasterxml.jackson.databind.JsonNode> pdfLayouts = loadPdfLayouts(context.hits);
         List<Map<String,Object>> items=new ArrayList<>();int i=0;
         for(KnowledgeIndexDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());String headingPath=hit.getHeadingPath();if(hit.getPage()!=null){com.fasterxml.jackson.databind.JsonNode layout=pdfLayouts.get(hit.getDocumentId()+":"+hit.getVersion());String section=PdfLayout.sectionTitleForPage(layout,hit.getPage());if(section!=null&&!section.isEmpty())headingPath=section+" · "+headingPath;}item.put("headingPath",headingPath);item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}
