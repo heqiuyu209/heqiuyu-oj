@@ -26,7 +26,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
+import top.hcode.hoj.utils.RedisUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,6 +38,7 @@ class KnowledgeManagerDiversityTest {
     @AfterEach
     void tearDown() {
         ThreadContext.unbindSubject();
+        new RedisUtils().setRedisTemplate(null);
     }
 
     private static KnowledgeIndexDTO.Hit hit(String docId, String chunkId, double score) {
@@ -197,5 +201,95 @@ class KnowledgeManagerDiversityTest {
         assertEquals("K1", items.get(0).get("citationId"));
         assertEquals("doc-1", items.get(0).get("documentId"));
         verify(access, times(2)).requireChat("user-1");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static RedisUtils fakeRedis(ValueOperations<String, Object> valueOps) {
+        RedisTemplate<String, Object> template = mock(RedisTemplate.class);
+        when(template.opsForValue()).thenReturn(valueOps);
+        RedisUtils redis = new RedisUtils();
+        redis.setRedisTemplate(template);
+        return redis;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void startupBackfillSkipsUnchangedDocumentsViaRedisDigest() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        RagServiceClient index = mock(RagServiceClient.class);
+        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
+        RedisUtils redis = fakeRedis(valueOps);
+        when(index.configured()).thenReturn(true);
+
+        Map<String, Object> docRow = new HashMap<>();
+        docRow.put("state", "ACTIVE");
+        docRow.put("visibility", "PUBLIC");
+        docRow.put("published_version", 1);
+        docRow.put("difficulty_tier", "BASIC");
+        docRow.put("topic_tags", "[\"dp\"]");
+        docRow.put("canonical_topic_id", "dp-intro");
+        String digest = KnowledgeManager.statusDigest(docRow);
+
+        when(jdbc.queryForList(contains("WHERE state='ACTIVE' AND published_version IS NOT NULL")))
+                .thenReturn(Collections.singletonList(Collections.singletonMap("id", "doc-a")));
+        when(jdbc.queryForList(contains("FROM knowledge_document WHERE id=?"), eq("doc-a")))
+                .thenReturn(Collections.singletonList(docRow));
+        when(valueOps.get("ai:knowledge-status-digest:doc-a")).thenReturn(digest);
+
+        KnowledgeManager manager = new KnowledgeManager();
+        ReflectionTestUtils.setField(manager, "jdbc", jdbc);
+        ReflectionTestUtils.setField(manager, "index", index);
+        ReflectionTestUtils.setField(manager, "redisUtils", redis);
+
+        Map<String, Object> summary = manager.syncAllDocumentStatusesInternal(false);
+        assertEquals(1, summary.get("total"));
+        assertEquals(0, summary.get("synced"));
+        assertEquals(1, summary.get("skipped"));
+        assertEquals(0, summary.get("failed"));
+        verify(index, never()).syncDocumentStatus(anyString(), any(KnowledgeIndexDTO.DocumentStatus.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void startupBackfillSyncsChangedDigestAndManualResyncForcesAll() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        RagServiceClient index = mock(RagServiceClient.class);
+        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
+        RedisUtils redis = fakeRedis(valueOps);
+        when(index.configured()).thenReturn(true);
+
+        Map<String, Object> docRow = new HashMap<>();
+        docRow.put("state", "ACTIVE");
+        docRow.put("visibility", "PUBLIC");
+        docRow.put("published_version", 2);
+        docRow.put("difficulty_tier", "INTERMEDIATE");
+        docRow.put("topic_tags", "[\"graph\"]");
+        docRow.put("canonical_topic_id", "dijkstra");
+        String digest = KnowledgeManager.statusDigest(docRow);
+
+        when(jdbc.queryForList(contains("WHERE state='ACTIVE' AND published_version IS NOT NULL")))
+                .thenReturn(Collections.singletonList(Collections.singletonMap("id", "doc-b")));
+        when(jdbc.queryForList(contains("FROM knowledge_document WHERE id=?"), eq("doc-b")))
+                .thenReturn(Collections.singletonList(docRow));
+        when(valueOps.get("ai:knowledge-status-digest:doc-b")).thenReturn("stale-digest");
+
+        KnowledgeManager manager = new KnowledgeManager();
+        ReflectionTestUtils.setField(manager, "jdbc", jdbc);
+        ReflectionTestUtils.setField(manager, "index", index);
+        ReflectionTestUtils.setField(manager, "redisUtils", redis);
+
+        Map<String, Object> startup = manager.syncAllDocumentStatusesInternal(false);
+        assertEquals(1, startup.get("synced"));
+        assertEquals(0, startup.get("skipped"));
+        assertEquals(0, startup.get("failed"));
+        verify(index, times(1)).syncDocumentStatus(eq("doc-b"), any(KnowledgeIndexDTO.DocumentStatus.class));
+        verify(valueOps, times(1)).set("ai:knowledge-status-digest:doc-b", digest);
+
+        when(valueOps.get("ai:knowledge-status-digest:doc-b")).thenReturn(digest);
+        Map<String, Object> forced = manager.syncAllDocumentStatusesInternal(true);
+        assertEquals(1, forced.get("synced"));
+        assertEquals(0, forced.get("skipped"));
+        assertEquals(0, forced.get("failed"));
+        verify(index, times(2)).syncDocumentStatus(eq("doc-b"), any(KnowledgeIndexDTO.DocumentStatus.class));
     }
 }

@@ -34,6 +34,7 @@ public class KnowledgeManager {
             new HashSet<>(Arrays.asList("concept", "pitfall", "code_template", "timeline", "general")));
     private static final String RAG_CACHE_EPOCH_KEY = "hoj:kb:ret:epoch";
     private static final String RAG_CACHE_PREFIX = "hoj:kb:ret:";
+    private static final String RAG_STATUS_DIGEST_PREFIX = "ai:knowledge-status-digest:";
     private static final long RAG_CACHE_TTL_SECONDS = 45L;
 
     @Autowired private JdbcTemplate jdbc;
@@ -478,14 +479,45 @@ public class KnowledgeManager {
         }
     }
 
+    private enum SyncOutcome { SYNCED, SKIPPED, FAILED }
+
+    private static String statusValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    static String statusDigest(Map<String, Object> row) {
+        String material = String.join("|",
+                statusValue(row.get("state")),
+                statusValue(row.get("visibility")),
+                statusValue(row.get("published_version")),
+                statusValue(row.get("difficulty_tier")),
+                statusValue(row.get("topic_tags")),
+                statusValue(row.get("canonical_topic_id")));
+        return RagServiceClient.hash(material);
+    }
+
     private boolean syncStatusBestEffort(String docId, boolean updateMetadata) {
-        if (!index.configured()) return false;
+        return syncStatusWithDigest(docId, updateMetadata, true) == SyncOutcome.SYNCED;
+    }
+
+    private SyncOutcome syncStatusWithDigest(String docId, boolean updateMetadata, boolean force) {
+        if (index == null || !index.configured()) return SyncOutcome.FAILED;
         try {
             List<Map<String,Object>> rows = jdbc.queryForList(
                     "SELECT visibility,state,published_version,difficulty_tier,topic_tags,canonical_topic_id FROM knowledge_document WHERE id=?",
                     docId);
-            if (rows.isEmpty()) return false;
+            if (rows.isEmpty()) return SyncOutcome.FAILED;
             Map<String,Object> row = rows.get(0);
+            String digest = statusDigest(row);
+            String cacheKey = RAG_STATUS_DIGEST_PREFIX + docId;
+            if (!force && redisUtils != null) {
+                try {
+                    Object cached = redisUtils.get(cacheKey);
+                    if (digest.equals(cached)) return SyncOutcome.SKIPPED;
+                } catch (Exception e) {
+                    log.warn("Failed to read RAG status digest for document {} ({})", docId, e.getClass().getSimpleName());
+                }
+            }
             KnowledgeIndexDTO.DocumentStatus status = new KnowledgeIndexDTO.DocumentStatus();
             status.setVisibility((String) row.get("visibility"));
             status.setDocState((String) row.get("state"));
@@ -498,40 +530,57 @@ public class KnowledgeManager {
                 status.setCanonicalTopicId((String) row.get("canonical_topic_id"));
             }
             index.syncDocumentStatus(docId, status);
-            return true;
+            if (redisUtils != null) {
+                try {
+                    redisUtils.set(cacheKey, digest);
+                } catch (Exception e) {
+                    log.warn("Failed to store RAG status digest for document {} ({})", docId, e.getClass().getSimpleName());
+                }
+            }
+            return SyncOutcome.SYNCED;
         } catch (Exception e) {
             log.warn("Deferred RAG status sync for document {} ({})", docId, e.getClass().getSimpleName());
-            return false;
+            return SyncOutcome.FAILED;
         }
     }
 
     public Map<String,Object> syncAllDocumentStatuses() {
         admin();
-        return syncAllDocumentStatusesInternal();
+        return syncAllDocumentStatusesInternal(true);
     }
 
     Map<String,Object> syncAllDocumentStatusesInternal() {
+        return syncAllDocumentStatusesInternal(true);
+    }
+
+    Map<String,Object> syncAllDocumentStatusesInternal(boolean force) {
         Map<String,Object> result = new LinkedHashMap<>();
         if (index == null || !index.configured()) {
             result.put("total", 0);
             result.put("synced", 0);
+            result.put("skipped", 0);
             result.put("failed", 0);
             return result;
         }
         List<Map<String,Object>> rows = jdbc.queryForList(
                 "SELECT id FROM knowledge_document WHERE state='ACTIVE' AND published_version IS NOT NULL ORDER BY id");
         int synced = 0;
+        int skipped = 0;
         int failed = 0;
         for (Map<String,Object> row : rows) {
             String docId = (String) row.get("id");
-            if (syncStatusBestEffort(docId, true)) {
+            SyncOutcome outcome = syncStatusWithDigest(docId, true, force);
+            if (outcome == SyncOutcome.SYNCED) {
                 synced++;
+            } else if (outcome == SyncOutcome.SKIPPED) {
+                skipped++;
             } else {
                 failed++;
             }
         }
         result.put("total", rows.size());
         result.put("synced", synced);
+        result.put("skipped", skipped);
         result.put("failed", failed);
         return result;
     }
@@ -541,11 +590,13 @@ public class KnowledgeManager {
         Thread worker = new Thread(() -> {
             for (int attempt = 1; attempt <= 4; attempt++) {
                 try {
-                    Map<String,Object> summary = syncAllDocumentStatusesInternal();
+                    Map<String,Object> summary = syncAllDocumentStatusesInternal(false);
                     log.info("Knowledge document_status backfill attempt {}: {}", attempt, summary);
                     int total = ((Number) summary.get("total")).intValue();
                     int synced = ((Number) summary.get("synced")).intValue();
-                    if (total == 0 || synced > 0) return;
+                    int skipped = ((Number) summary.get("skipped")).intValue();
+                    int failed = ((Number) summary.get("failed")).intValue();
+                    if (total == 0 || (failed == 0 && (synced + skipped) > 0)) return;
                 } catch (Exception e) {
                     log.warn("Knowledge document_status backfill attempt {} failed ({})", attempt, e.getClass().getSimpleName());
                 }
