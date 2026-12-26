@@ -108,7 +108,7 @@ class KnowledgeManagerTest {
         String publicId=create();publish(publicId);KnowledgeDTO.Upload hidden=upload("hidden");hidden.setVisibility("ADMIN");String adminId=(String)manager.create(hidden).get("id");publish(adminId);create();
         when(index.retrieve(anyString(),anyList(),anyInt())).thenReturn(Collections.singletonList(hit(publicId,1)));administrator=false;
         Map<String,Object> result=manager.search(search());assertEquals(false,result.get("modelUsed"));assertNull(result.get("content"));
-        @SuppressWarnings("unchecked") ArgumentCaptor<List<KnowledgeIndexDTO.VersionRef>> refs=ArgumentCaptor.forClass(List.class);verify(index).retrieve(anyString(),refs.capture(),eq(5));
+        @SuppressWarnings("unchecked") ArgumentCaptor<List<KnowledgeIndexDTO.VersionRef>> refs=ArgumentCaptor.forClass(List.class);verify(index).retrieve(anyString(),refs.capture(),eq(10));
         assertEquals(1,refs.getValue().size());assertEquals(publicId,refs.getValue().get(0).getDocumentId());
         Map<?,?> item=(Map<?,?>)((List<?>)result.get("items")).get(0);assertEquals("K1",item.get("citationId"));assertTrue(((String)item.get("url")).startsWith("/knowledge/"+publicId));assertFalse(item.containsKey("contentHash"));
     }

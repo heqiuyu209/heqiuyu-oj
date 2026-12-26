@@ -47,9 +47,12 @@ class ProblemManagerStatusTest {
         judges = mock(JudgeEntityService.class);
         contests = mock(ContestEntityService.class);
         validator = mock(ContestValidator.class);
+        ContestUpsolveManager upsolve = mock(ContestUpsolveManager.class);
+        when(upsolve.personalProgress(any(), any())).thenReturn(Collections.emptyMap());
         ReflectionTestUtils.setField(manager, "judgeEntityService", judges);
         ReflectionTestUtils.setField(manager, "contestEntityService", contests);
         ReflectionTestUtils.setField(manager, "contestValidator", validator);
+        ReflectionTestUtils.setField(manager, "contestUpsolveManager", upsolve);
     }
 
     @AfterEach

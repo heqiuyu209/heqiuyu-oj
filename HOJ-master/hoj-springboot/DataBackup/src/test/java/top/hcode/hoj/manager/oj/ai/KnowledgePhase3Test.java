@@ -154,7 +154,7 @@ class KnowledgePhase3Test {
 
         KnowledgeIndexDTO.Hit pubHit = makeHit(String.format("%032x", 10), publicContent);
         KnowledgeIndexDTO.Hit adminHit = makeHit(adminId, adminContent);
-        when(index.retrieveByScope(eq("什么是前缀和"), any(), eq(5)))
+        when(index.retrieveByScope(eq("什么是前缀和"), any(), eq(10)))
                 .thenReturn(Arrays.asList(pubHit, adminHit));
 
         administrator = false;
@@ -164,7 +164,7 @@ class KnowledgePhase3Test {
         KnowledgeManager.Context ctx = manager.retrieve("alice", search);
         assertEquals(1, ctx.hits.size());
         assertEquals(String.format("%032x", 10), ctx.hits.get(0).getDocumentId());
-        verify(index).retrieveByScope(eq("什么是前缀和"), argThat(f -> "PUBLIC".equals(f.getVisibilityScope())), eq(5));
+        verify(index).retrieveByScope(eq("什么是前缀和"), argThat(f -> "PUBLIC".equals(f.getVisibilityScope())), eq(10));
         verify(index, never()).retrieve(anyString(), anyList(), anyInt());
 
         KnowledgeManager.Context cached = manager.retrieve("alice", search);

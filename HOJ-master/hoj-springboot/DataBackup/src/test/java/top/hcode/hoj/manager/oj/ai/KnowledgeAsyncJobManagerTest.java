@@ -61,7 +61,9 @@ class KnowledgeAsyncJobManagerTest {
                 "sa", "");
         JdbcTemplate jdbc = new JdbcTemplate(ds);
         Path sql = resolveMigrationSql();
-        String ddl = new String(Files.readAllBytes(sql), StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_bin", "");
+        String ddl = new String(Files.readAllBytes(sql), StandardCharsets.UTF_8)
+                .replaceFirst("(?i)^\\s*USE\\s+`?hoj`?;\\s*", "")
+                .replace(" COLLATE=utf8mb4_bin", "");
         try (Connection c = ds.getConnection()) {
             ScriptUtils.executeSqlScript(c, new ByteArrayResource(ddl.getBytes(StandardCharsets.UTF_8)));
         }
