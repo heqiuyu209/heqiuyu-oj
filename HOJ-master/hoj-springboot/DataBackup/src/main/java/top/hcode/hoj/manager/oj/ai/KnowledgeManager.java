@@ -36,6 +36,14 @@ public class KnowledgeManager {
     private static final String RAG_CACHE_PREFIX = "hoj:kb:ret:";
     private static final String RAG_STATUS_DIGEST_PREFIX = "ai:knowledge-status-digest:";
     private static final long RAG_CACHE_TTL_SECONDS = 45L;
+    private static final Set<String> TITLE_STOPWORDS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("教学讲义", "算法", "全文", "基础", "模板", "与", "问题")));
+    private static final List<String> TITLE_SUB_STOPWORDS = Collections.unmodifiableList(
+            Arrays.asList("与", "算法", "教学", "讲义"));
+    private static final double TITLE_BOOST_PER_MATCH = 0.025;
+    private static final double TITLE_BOOST_MAX = 0.10;
+    private static final int BACKFILL_MAX_ATTEMPTS = 4;
+    private static final long BACKFILL_RETRY_DELAY_MS = 15_000L;
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
@@ -43,6 +51,9 @@ public class KnowledgeManager {
     @Autowired private AiAccessGuard access;
     @Autowired(required = false) private AiTraceService traceService;
     @Autowired(required = false) private RedisUtils redisUtils;
+    @Autowired(required = false)
+    @org.springframework.beans.factory.annotation.Qualifier("hojTaskScheduler")
+    private org.springframework.scheduling.TaskScheduler taskScheduler;
     @Value("${hoj.knowledge.media-dir:}") private String mediaDirectory="";
     private final Semaphore capacity = new Semaphore(4);
     private static final ObjectMapper CLEAN_JSON = new ObjectMapper();
@@ -587,29 +598,31 @@ public class KnowledgeManager {
 
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void scheduleInitialStatusBackfill() {
-        Thread worker = new Thread(() -> {
-            for (int attempt = 1; attempt <= 4; attempt++) {
-                try {
-                    Map<String,Object> summary = syncAllDocumentStatusesInternal(false);
-                    log.info("Knowledge document_status backfill attempt {}: {}", attempt, summary);
-                    int total = ((Number) summary.get("total")).intValue();
-                    int synced = ((Number) summary.get("synced")).intValue();
-                    int skipped = ((Number) summary.get("skipped")).intValue();
-                    int failed = ((Number) summary.get("failed")).intValue();
-                    if (total == 0 || (failed == 0 && (synced + skipped) > 0)) return;
-                } catch (Exception e) {
-                    log.warn("Knowledge document_status backfill attempt {} failed ({})", attempt, e.getClass().getSimpleName());
-                }
-                try {
-                    Thread.sleep(15_000L);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+        scheduleBackfillAttempt(1, 0L);
+    }
+
+    private void scheduleBackfillAttempt(int attempt, long delayMs) {
+        Runnable task = () -> {
+            try {
+                Map<String,Object> summary = syncAllDocumentStatusesInternal(false);
+                log.info("Knowledge document_status backfill attempt {}: {}", attempt, summary);
+                int total = ((Number) summary.get("total")).intValue();
+                int synced = ((Number) summary.get("synced")).intValue();
+                int skipped = ((Number) summary.get("skipped")).intValue();
+                int failed = ((Number) summary.get("failed")).intValue();
+                if (total == 0 || (failed == 0 && (synced + skipped) > 0)) return;
+            } catch (Exception e) {
+                log.warn("Knowledge document_status backfill attempt {} failed ({})", attempt, e.getClass().getSimpleName());
             }
-        }, "knowledge-status-backfill");
-        worker.setDaemon(true);
-        worker.start();
+            if (attempt < BACKFILL_MAX_ATTEMPTS) {
+                scheduleBackfillAttempt(attempt + 1, BACKFILL_RETRY_DELAY_MS);
+            }
+        };
+        if (taskScheduler != null) {
+            taskScheduler.schedule(task, new Date(System.currentTimeMillis() + delayMs));
+        } else if (delayMs == 0L) {
+            task.run();
+        }
     }
     public Map<String,Object> retry(String id, int version, KnowledgeDTO.Change dto) {
         admin(); return tx(() -> { Map<String,Object> doc = document(id, true); active(doc); revision(doc, dto == null ? null : dto.getExpectedRevision());
@@ -1074,9 +1087,7 @@ public class KnowledgeManager {
         Set<String> seen = new HashSet<>();
         while (m.find()) {
             String token = m.group();
-            if (token.matches("[0-9]+") || "教学讲义".equals(token) || "算法".equals(token)
-                    || "全文".equals(token) || "基础".equals(token) || "模板".equals(token)
-                    || "与".equals(token) || "问题".equals(token)) {
+            if (token.matches("[0-9]+") || TITLE_STOPWORDS.contains(token)) {
                 continue;
             }
             if (token.length() <= 6 && qLower.contains(token)) {
@@ -1086,7 +1097,7 @@ public class KnowledgeManager {
             } else if (token.length() > 6) {
                 for (int i = 0; i + 3 <= token.length(); i++) {
                     String sub = token.substring(i, i + 3);
-                    if (sub.contains("与") || sub.contains("算法") || sub.contains("教学") || sub.contains("讲义")) {
+                    if (containsAny(sub, TITLE_SUB_STOPWORDS)) {
                         continue;
                     }
                     if (qLower.contains(sub) && seen.add(sub)) {
@@ -1095,7 +1106,14 @@ public class KnowledgeManager {
                 }
             }
         }
-        return Math.min(0.10, matched * 0.025);
+        return Math.min(TITLE_BOOST_MAX, matched * TITLE_BOOST_PER_MATCH);
+    }
+
+    private static boolean containsAny(String value, List<String> terms) {
+        for (String term : terms) {
+            if (value.contains(term)) return true;
+        }
+        return false;
     }
 
     static List<KnowledgeIndexDTO.Hit> diversifyHits(List<KnowledgeIndexDTO.Hit> raw, int limit, int maxPerDocument) {
@@ -1250,11 +1268,11 @@ public class KnowledgeManager {
             }
             verifyExcerpts(row, entry.getValue());
         }
-        verifyCitationPublications(context, citationsByDocument.keySet(), admin);
+        assertCitationSnapshotUnchanged(context, citationsByDocument.keySet(), admin);
         access.requireChat(context.uid);
     }
 
-    private void verifyCitationPublications(Context context, Set<String> documents, boolean admin) {
+    private void assertCitationSnapshotUnchanged(Context context, Set<String> documents, boolean admin) {
         if (documents.isEmpty()) return;
         List<String> matches = new ArrayList<>();
         List<Object> args = new ArrayList<>();
@@ -1267,7 +1285,6 @@ public class KnowledgeManager {
             args.add(expected.get("content_hash"));
         }
         String scope = admin ? "" : " AND d.visibility='PUBLIC'";
-        // All returned sources must still match in the same database snapshot after excerpt checks.
         Integer current = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM knowledge_document d JOIN knowledge_version v "
                         + "ON v.document_id=d.id AND v.version=d.published_version "

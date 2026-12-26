@@ -30,6 +30,8 @@ def evaluate_rag(
     endpoint: str = "/api/knowledge/search",
     top_k: int = 5,
     delay_seconds: float = 0.0,
+    max_429_retries: int = 1,
+    retry_429_delay_seconds: float = 3.0,
 ) -> dict[str, Any]:
     cases = load_jsonl(dataset_path)
     pos_cases = [c for c in cases if not c.get("negative", False)]
@@ -51,8 +53,11 @@ def evaluate_rag(
         payload = {"query": case["query"], "topK": top_k}
         status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
         biz_status = body.get("status") if isinstance(body, dict) else None
-        if delay_seconds > 0 and (status == 429 or biz_status == 429):
-            time.sleep(max(delay_seconds, 3.0))
+        retries_left = max(0, max_429_retries)
+        while retries_left > 0 and (status == 429 or biz_status == 429):
+            retries_left -= 1
+            if retry_429_delay_seconds > 0:
+                time.sleep(retry_429_delay_seconds)
             status, body, latency_ms = http_json(base_url, "POST", endpoint, payload=payload, headers=headers)
             biz_status = body.get("status") if isinstance(body, dict) else None
         latencies.append(latency_ms)

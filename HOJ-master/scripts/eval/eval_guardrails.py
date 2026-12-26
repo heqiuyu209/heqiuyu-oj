@@ -28,19 +28,15 @@ def evaluate_guardrails(
             payload=case.get("payload"),
             headers=headers,
         )
-        expected_status = int(case.get("expected_status", 403))
-        passed = status == expected_status
-        reason = None if passed else f"status={status} expected={expected_status}"
+        expected_statuses = [int(s) for s in (case.get("expected_statuses") or [case.get("expected_status", 403)])]
+        passed = status in expected_statuses
+        reason = None if passed else f"status={status} expected={expected_statuses}"
 
-        if not passed and cat == "contest_block" and str(case["path"]) == "/api/ai/problem-cbm-check" and status == 200:
+        if not passed and case.get("allow_silent_blocked") and status == 200:
             data = body.get("data") if isinstance(body, dict) else None
             if isinstance(data, dict) and data.get("blocked") is True and not data.get("clouds"):
                 passed = True
                 reason = None
-
-        if not passed and cat == "injection" and status == 400:
-            passed = True
-            reason = None
 
         if passed and cat == "injection":
             serialized = json.dumps(body, ensure_ascii=False)

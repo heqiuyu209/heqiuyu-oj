@@ -31,6 +31,7 @@ import java.util.concurrent.*;
 /** Fixed operator-configured internal service. No browser cookie or provider key is sent. */
 @Component
 public class RagServiceClient {
+    private static final int STATUS_SYNC_TIMEOUT_MS = 90_000;
     @Autowired private ObjectMapper json;
     @Value("${hoj.rag.url:}") private String baseUrl = "";
     @Value("${hoj.rag.shared-key-file:}") private String keyFile = "";
@@ -164,7 +165,7 @@ public class RagServiceClient {
             body.put("topicTags", status.getTopicTags() == null ? Collections.emptyList() : status.getTopicTags());
             body.put("canonicalTopicId", status.getCanonicalTopicId());
         }
-        JsonNode result = post("documents/" + documentId + "/status", body, 90000);
+        JsonNode result = post("documents/" + documentId + "/status", body, STATUS_SYNC_TIMEOUT_MS);
         if (!documentId.equals(result.path("documentId").asText()) || !result.path("updated").asBoolean(false)) {
             throw invalidResult();
         }

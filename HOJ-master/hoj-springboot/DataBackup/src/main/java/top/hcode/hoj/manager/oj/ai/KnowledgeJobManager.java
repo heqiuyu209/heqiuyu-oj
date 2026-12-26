@@ -149,8 +149,6 @@ public class KnowledgeJobManager {
                 if(!stopping)extracted(job,cleaned.content,parsed.getPages(),cleaned.emptyPagesValue(),layoutJson);
             }
             else{
-                // Revocation can happen after this read; the service tombstone and
-                // the fenced completion still prevent a deleted version publishing.
                 if("DELETED".equals(version.get("state"))){markDone(job);return true;}
                 dto.setTitle((String)version.get("title"));dto.setFormat((String)version.get("format"));dto.setContent((String)version.get("content"));
                 dto.setVisibility((String)version.get("visibility"));

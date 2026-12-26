@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+from pathlib import Path
+import re
 import sys
 import time
 import urllib.error
@@ -99,6 +101,34 @@ def submit_and_wait(client: Client, pid: str, code: str, language: str = "C++ 17
     raise RuntimeError(f"Judge timeout for submitId={submit_id}")
 
 
+def check_nacos_port_fence(project_root: Path) -> tuple[bool, str]:
+    pattern = re.compile(r'^\s*-\s*["\']?(?:([^"\']*):)?8848:8848["\']?\s*$')
+    checked: list[str] = []
+    violations: list[str] = []
+    for fname in ("compose.yaml", "compose.cloud.yaml"):
+        fpath = project_root / fname
+        if not fpath.is_file():
+            violations.append(f"missing:{fname}")
+            continue
+        for lineno, line in enumerate(fpath.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.split("#", 1)[0]
+            if "8848:8848" not in stripped:
+                continue
+            m = pattern.match(stripped)
+            if not m:
+                continue
+            host = (m.group(1) or "").strip()
+            entry = f"{fname}:{lineno}:{host or '0.0.0.0'}:8848"
+            checked.append(entry)
+            if host not in ("127.0.0.1", "${HOJ_NACOS_BIND_IP:-127.0.0.1}"):
+                violations.append(entry)
+    if violations:
+        return False, "non-loopback=" + ",".join(violations)
+    if not checked:
+        return False, "no_8848_binding_found"
+    return True, f"bindings={len(checked)} loopback_safe"
+
+
 def run_checks(base_url: str, username: str, password: str, judge_pid: str, skip_judge: bool) -> list[dict[str, Any]]:
     client = Client(base_url)
     results: list[dict[str, Any]] = []
@@ -111,6 +141,9 @@ def run_checks(base_url: str, username: str, password: str, judge_pid: str, skip
     http_cfg, body_cfg, _ = client.call("GET", "/api/get-website-config")
     record("health_http", http_home == 200 and biz_status(http_cfg, body_cfg) == 200,
            f"/={http_home} config={biz_status(http_cfg, body_cfg)}")
+
+    fence_ok, fence_detail = check_nacos_port_fence(Path(__file__).resolve().parents[1])
+    record("nacos_port_fence", fence_ok, fence_detail)
 
     token = client.login(username, password)
     record("login", bool(token), f"user={username}")

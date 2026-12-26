@@ -39,6 +39,7 @@ public class CodeforcesBrowserSubmitManager {
     private static final Pattern CF_KEY = Pattern.compile("cf:contest:([1-9][0-9]{0,18}):([A-Z][A-Z0-9]{0,15})");
     private static final Pattern CPP = Pattern.compile("(?i)^(?:GNU\\s+)?(?:C|G)\\+\\+\\s*(17|20|23)(?:\\b|$)");
     private static final Pattern CPP_PLAIN = Pattern.compile("(?i)^(?:GNU\\s+)?(?:C|G)\\+\\+(?:\\s+With\\s+O2)?$");
+    private static final String DEFAULT_CPP_STANDARD = "17";
     private static final String VERIFIED = "a.platform='CODEFORCES' AND a.verified_identity=a.handle_key AND u.status=0";
     private static final String PUBLIC_PRACTICE = "auth=1 AND (is_group=0 OR is_group IS NULL)"
             + " AND gid IS NULL AND is_remote=1 AND problem_id LIKE 'CF-%'";
@@ -791,7 +792,7 @@ public class CodeforcesBrowserSubmitManager {
         String trimmed = label.trim();
         Matcher match = CPP.matcher(trimmed);
         if (match.find()) return match.group(1);
-        return CPP_PLAIN.matcher(trimmed).matches() ? "17" : null;
+        return CPP_PLAIN.matcher(trimmed).matches() ? DEFAULT_CPP_STANDARD : null;
     }
     private static ObjectiveException conflict(String message) { return new ObjectiveException(409, message); }
 }

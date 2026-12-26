@@ -1,5 +1,6 @@
 package top.hcode.hoj.manager.oj;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,7 @@ import top.hcode.hoj.pojo.dto.KnowledgeDTO;
 import java.util.*;
 
 @Component
+@Slf4j(topic = "hoj")
 public class McpBridgeManager {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SkillTreeManager skillTreeManager;
@@ -92,7 +94,8 @@ public class McpBridgeManager {
                         principal.admin);
             } catch (ObjectiveException e) {
                 if (e.getStatus() == 403 || e.getStatus() == 401) throw e;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                log.warn("MCP knowledge search fell back to title lookup ({})", e.getClass().getSimpleName());
             }
         }
         String like = "%" + q + "%";

@@ -31,7 +31,6 @@ class StartupRunnerTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void purgesStaleRowsByIpPortOrNameAndRegistersFreshAddress() throws Exception {
         JudgeServerEntityService service = mock(JudgeServerEntityService.class);
         when(service.remove(any(UpdateWrapper.class))).thenReturn(true);
@@ -40,6 +39,7 @@ class StartupRunnerTest {
 
         runner("local-judger-1", "-1", 8088, "172.18.0.25", service).run();
 
+        @SuppressWarnings("unchecked")
         ArgumentCaptor<UpdateWrapper<JudgeServer>> wrapperCaptor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(service).remove(wrapperCaptor.capture());
         String sqlSegment = wrapperCaptor.getValue().getSqlSegment();

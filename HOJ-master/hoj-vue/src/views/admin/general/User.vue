@@ -457,7 +457,6 @@
       </div>
     </el-dialog>
 
-    <!--编辑用户的对话框-->
     <el-dialog
       :title="$t('m.User')"
       :visible.sync="showUserDialog"
@@ -688,7 +687,6 @@ export default {
       uploadUsersPageSize: 15,
       // 搜索关键字
       keyword: '',
-      // 是否显示用户对话框
       showUserDialog: false,
       onlyAdmin: false,
       showExternalDialog: false,
@@ -703,7 +701,6 @@ export default {
         verified: false,
       },
 
-      // 当前用户model
       selectUser: {
         uid: '',
         username: '',
@@ -987,7 +984,10 @@ export default {
         const data = (res.data && res.data.data) || {};
         this.externalAccounts = data.records || [];
         this.externalTotal = data.total || 0;
-      }).catch(() => {}).finally(() => {
+      }).catch(() => {
+        this.externalAccounts = [];
+        this.externalTotal = 0;
+      }).finally(() => {
         this.loadingExternal = false;
       });
     },
@@ -1001,7 +1001,9 @@ export default {
         api.adminVerifyExternalAccount(row.id).then(() => {
           myMessage.success('已确认外站账号归属');
           this.loadExternalAccounts(this.externalPage);
-        }).catch(() => {}).finally(() => {
+        }).catch(() => {
+          this.verifyingExternalId = null;
+        }).finally(() => {
           this.verifyingExternalId = null;
         });
       }).catch(() => {});
