@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "mode": "live",
+  "git_sha": "474db5d",
+  "timestamp": "2026-12-26T00:46:37.123111+00:00",
+  "rag": {
+    "total_cases": 36,
+    "positive_cases": 28,
+    "negative_cases": 8,
+    "errors": 0,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "mrr": 1.0,
+    "negative_false_positives": 0,
+    "negative_fp_rate": 0.0,
+    "avg_latency_ms": 1804.5,
+    "p95_latency_ms": 1520.822025,
+    "positive_score_quantiles": {
+      "count": 28,
+      "min": 0.533339,
+      "p25": 0.659227,
+      "p50": 0.712371,
+      "p75": 0.7802,
+      "p95": 0.814782,
+      "max": 0.819059
+    },
+    "negative_score_quantiles": {
+      "count": 0,
+      "min": null,
+      "p25": null,
+      "p50": null,
+      "p75": null,
+      "p95": null,
+      "max": null
+    }
+  },
+  "cbm": {
+    "total_cases": 30,
+    "errors": 15,
+    "tp": 1,
+    "fp": 0,
+    "tn": 0,
+    "fn": 14,
+    "precision": 1.0,
+    "recall": 0.0667,
+    "fpr": 0.0,
+    "anti_spoiler_pass_rate": 1.0,
+    "length_compliance_rate": 1.0
+  },
+  "guardrails": {
+    "total_cases": 14,
+    "contest_block_rate": 1.0,
+    "unauthorized_block_rate": 1.0,
+    "injection_pass_rate": 1.0,
+    "overall_pass_rate": 1.0,
+    "failures": []
+  }
+}
