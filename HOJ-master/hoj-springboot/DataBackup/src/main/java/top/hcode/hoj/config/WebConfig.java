@@ -2,14 +2,9 @@ package top.hcode.hoj.config;
 
 import lombok.Data;
 
-/**
- * @Author Himit_ZH
- * @Date 2022/10/26
- */
 @Data
 public class WebConfig {
 
-    // 邮箱配置
     private String emailUsername;
 
     private String emailPassword;

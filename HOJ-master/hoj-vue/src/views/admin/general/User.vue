@@ -675,11 +675,8 @@ export default {
       );
     };
     return {
-      // 一页显示的用户数
       pageSize: 10,
-      // 用户总数
       total: 0,
-      // 数据库查询的用户列表
       userList: [],
       uploadUsers: [],
       uploadUsersPage: [],

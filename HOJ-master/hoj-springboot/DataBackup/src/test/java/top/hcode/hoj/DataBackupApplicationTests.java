@@ -33,11 +33,6 @@ import java.net.*;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/**
- * @Author: Himit_ZH
- * @Date: 2020/10/24 17:24
- * @Description:
- */
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "HOJ_LIVE_NACOS_TEST", matches = "true")
 public class DataBackupApplicationTests {
