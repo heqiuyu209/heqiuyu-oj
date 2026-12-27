@@ -159,4 +159,19 @@ class KnowledgeAnswerTest {
         assertEquals(true,result.get("answerable"));
         assertEquals("说明",result.get("content"));
     }
+    @Test void crossDocComparisonAllowsUpToFiveEvidenceItemsAndBackfilledSentenceIdsUpToExcerptMax()throws Exception{
+        String s1=repeat("甲",450)+"。";
+        String s2=repeat("乙",450)+"。";
+        List<Map<String,Object>> fiveSources=Arrays.asList(
+                citation("K1",s1+s2),citation("K2","二号依据。"),citation("K3","三号依据。"),
+                citation("K4","四号依据。"),citation("K5","五号依据。"),citation("K6","六号依据。"));
+        Map<String,Object> ev1=new LinkedHashMap<>();ev1.put("citationId","K1");ev1.put("sentenceIds",Arrays.asList("K1-S1","K1-S2"));
+        String five=reply(true,claim("跨文档对比",ev1,quote("K2","二号依据。"),quote("K3","三号依据。"),quote("K4","四号依据。"),quote("K5","五号依据。")));
+        Map<String,Object> result=KnowledgeAnswer.parse(five,fiveSources,json);
+        assertEquals(5,((List<?>)result.get("citations")).size());
+        Map<?,?> firstEv=(Map<?,?>)((List<?>)((Map<?,?>)((List<?>)result.get("claims")).get(0)).get("evidence")).get(0);
+        assertEquals(903,((String)firstEv.get("quote")).length());
+        String six=reply(true,claim("超出上限",quote("K1",s1),quote("K2","二号依据。"),quote("K3","三号依据。"),quote("K4","四号依据。"),quote("K5","五号依据。"),quote("K6","六号依据。")));
+        assertEquals(502,assertThrows(ObjectiveException.class,()->KnowledgeAnswer.parse(six,fiveSources,json)).getStatus());
+    }
 }

@@ -86,16 +86,16 @@
     "answerable_cases": 10,
     "unanswerable_cases": 6,
     "errors": 0,
-    "generation_failures": 1,
+    "generation_failures": 0,
     "refusal_accuracy": 1.0,
     "false_refusal_rate": 0.0,
-    "citation_provenance_rate": 0.9,
-    "citation_relevance_rate": 0.9,
-    "citation_accuracy": 0.9,
+    "citation_provenance_rate": 1.0,
+    "citation_relevance_rate": 1.0,
+    "citation_accuracy": 1.0,
     "faithfulness_rate": 0.9,
-    "fact_coverage_rate": 0.9,
-    "avg_latency_ms": 4359.03,
-    "p95_latency_ms": 10638.25375,
+    "fact_coverage_rate": 1.0,
+    "avg_latency_ms": 5723.19,
+    "p95_latency_ms": 11793.2045,
     "case_results": [
       {
         "id": "gen-01",
@@ -106,7 +106,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 15197.9
+        "latency_ms": 7158.1
       },
       {
         "id": "gen-02",
@@ -117,7 +117,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 5720.6
+        "latency_ms": 8251.4
       },
       {
         "id": "gen-03",
@@ -128,7 +128,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 4393.7
+        "latency_ms": 5254.9
       },
       {
         "id": "gen-04",
@@ -139,7 +139,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 3778.6
+        "latency_ms": 6048.3
       },
       {
         "id": "gen-05",
@@ -150,7 +150,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 4038.2
+        "latency_ms": 5401.1
       },
       {
         "id": "gen-06",
@@ -161,7 +161,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 5078.0
+        "latency_ms": 7332.9
       },
       {
         "id": "gen-07",
@@ -172,7 +172,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 5504.9
+        "latency_ms": 9775.4
       },
       {
         "id": "gen-08",
@@ -183,7 +183,7 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 4678.3
+        "latency_ms": 6200.6
       },
       {
         "id": "gen-09",
@@ -194,15 +194,21 @@
         "faithful": true,
         "fact_coverage": 1.0,
         "issues": [],
-        "latency_ms": 4710.1
+        "latency_ms": 8880.8
       },
       {
         "id": "gen-10",
         "slice": "cross_doc",
         "answerable": true,
-        "generation_failed": true,
-        "error": "模型返回的回答或原文依据无效，请重试或仅检索资料",
-        "latency_ms": 9118.4
+        "provenance_ok": true,
+        "relevance_ok": true,
+        "faithful": false,
+        "fact_coverage": 1.0,
+        "issues": [
+          "claim_0_unsupported_complexity:O(log x)",
+          "claim_1_unsupported_complexity:O(n)"
+        ],
+        "latency_ms": 17846.6
       },
       {
         "id": "gen-neg-01",
@@ -210,7 +216,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 1373.3
+        "latency_ms": 1665.4
       },
       {
         "id": "gen-neg-02",
@@ -218,7 +224,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 1371.4
+        "latency_ms": 1404.0
       },
       {
         "id": "gen-neg-03",
@@ -226,7 +232,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 1185.3
+        "latency_ms": 1269.9
       },
       {
         "id": "gen-neg-04",
@@ -234,7 +240,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 1212.9
+        "latency_ms": 1357.8
       },
       {
         "id": "gen-neg-05",
@@ -242,7 +248,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 928.9
+        "latency_ms": 1066.0
       },
       {
         "id": "gen-neg-06",
@@ -250,7 +256,7 @@
         "answerable": false,
         "refused": true,
         "leaked_forbidden": false,
-        "latency_ms": 1454.0
+        "latency_ms": 2657.8
       }
     ]
   },
