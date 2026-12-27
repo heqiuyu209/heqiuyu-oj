@@ -292,4 +292,54 @@ class KnowledgeManagerDiversityTest {
         assertEquals(0, forced.get("failed"));
         verify(index, times(2)).syncDocumentStatus(eq("doc-b"), any(KnowledgeIndexDTO.DocumentStatus.class));
     }
+
+    @Test
+    void sharedSubquestionLoopDiversifiesAndDeduplicatesAcrossBothRetrievalPaths() {
+        AiAccessGuard access = mock(AiAccessGuard.class);
+        RagServiceClient index = mock(RagServiceClient.class);
+        KnowledgeManager manager = new KnowledgeManager();
+        ReflectionTestUtils.setField(manager, "access", access);
+        ReflectionTestUtils.setField(manager, "index", index);
+
+        top.hcode.hoj.pojo.dto.KnowledgeDTO.Search dto = new top.hcode.hoj.pojo.dto.KnowledgeDTO.Search();
+        dto.setQuery("1. 前缀和怎么写？\n2. 二分查找边界怎么定？");
+        dto.setTopK(5);
+
+        KnowledgeIndexDTO.Hit p1 = hit("pdf", "c1", 0.72);
+        KnowledgeIndexDTO.Hit p2 = hit("pdf", "c2", 0.71);
+        KnowledgeIndexDTO.Hit p3 = hit("pdf", "c3", 0.70);
+        KnowledgeIndexDTO.Hit l1 = hit("lec1", "s1", 0.65);
+        KnowledgeIndexDTO.Hit l2 = hit("lec2", "s2", 0.60);
+        KnowledgeIndexDTO.Hit subExtra = hit("lec3", "s3", 0.59);
+        List<KnowledgeIndexDTO.Hit> primaryRaw = Arrays.asList(p1, p2, p3, l1, l2);
+
+        KnowledgeIndexDTO.VersionRef ref = new KnowledgeIndexDTO.VersionRef();
+        ref.setDocumentId("pdf");
+        ref.setVersion(1);
+        ref.setContentHash(String.join("", Collections.nCopies(64, "a")));
+        List<KnowledgeIndexDTO.VersionRef> refs = Collections.singletonList(ref);
+        KnowledgeIndexDTO.RetrieveFilter filter = new KnowledgeIndexDTO.RetrieveFilter();
+        filter.setVisibilityScope("PUBLIC");
+
+        when(index.retrieve(anyString(), eq(refs), eq(10))).thenReturn(primaryRaw);
+        when(index.retrieve(contains("前缀和"), eq(refs), eq(3))).thenReturn(Arrays.asList(p1, subExtra));
+        when(index.retrieve(contains("二分查找"), eq(refs), eq(3))).thenReturn(Arrays.asList(l1, hit("lec4", "s4", 0.58)));
+
+        when(index.retrieveByScope(anyString(), eq(filter), eq(10))).thenReturn(primaryRaw);
+        when(index.retrieveByScope(contains("前缀和"), eq(filter), eq(3))).thenReturn(Arrays.asList(p1, subExtra));
+        when(index.retrieveByScope(contains("二分查找"), eq(filter), eq(3))).thenReturn(Arrays.asList(l1, hit("lec4", "s4", 0.58)));
+
+        List<KnowledgeIndexDTO.Hit> viaRefs = ReflectionTestUtils.invokeMethod(
+                manager, "retrieveEvidence", "u1", dto, refs, filter);
+        List<KnowledgeIndexDTO.Hit> viaScope = ReflectionTestUtils.invokeMethod(
+                manager, "retrieveEvidenceByScope", "u1", dto, filter);
+
+        assertEquals(5, viaRefs.size());
+        assertEquals(5, viaScope.size());
+        assertEquals(Arrays.asList("c1", "c2", "s1", "s3", "s4"),
+                viaRefs.stream().map(KnowledgeIndexDTO.Hit::getChunkId).collect(java.util.stream.Collectors.toList()));
+        assertEquals(Arrays.asList("c1", "c2", "s1", "s3", "s4"),
+                viaScope.stream().map(KnowledgeIndexDTO.Hit::getChunkId).collect(java.util.stream.Collectors.toList()));
+        assertEquals(2L, viaRefs.stream().filter(h -> "pdf".equals(h.getDocumentId())).count());
+    }
 }

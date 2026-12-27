@@ -22,6 +22,7 @@ import java.sql.Timestamp;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /** Authoritative documents/publication. Every retrieval is authorized again after indexing. */
@@ -1156,51 +1157,24 @@ public class KnowledgeManager {
 
     private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs,
                                                          KnowledgeIndexDTO.RetrieveFilter filter) {
-        int limit = dto.getTopK();
-        boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
-        int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
         boolean useFilter = filter != null && filter.hasMetadataFilter();
-        String retrievalQuery = KnowledgeQueryNormalizer.expandForRetrieval(dto.getQuery());
-        List<KnowledgeIndexDTO.Hit> fetched = useFilter
-                ? index.retrieve(retrievalQuery, refs, candidateLimit, filter)
-                : index.retrieve(retrievalQuery, refs, candidateLimit);
-        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(retrievalQuery, fetched, limit, 2);
-        KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
-        if (!plan.structured() || limit <= 3) return primary;
-
-        List<KnowledgeIndexDTO.Hit> selected = new ArrayList<>(primary.subList(0, Math.min(3, primary.size())));
-        int lookups = 0;
-        for (String id : plan.ids()) {
-            if (lookups >= 2 || selected.size() >= limit || capacity.availablePermits() == 0) break;
-            access.requireChat(uid);
-            lookups++;
-            try {
-                String subQuery = KnowledgeQueryNormalizer.expandForRetrieval(plan.text(id));
-                List<KnowledgeIndexDTO.Hit> extra = useFilter
-                        ? index.retrieve(subQuery, refs, 3, filter)
-                        : index.retrieve(subQuery, refs, 3);
-                for (KnowledgeIndexDTO.Hit hit : extra) {
-                    if (addDistinct(selected, hit)) break;
-                }
-            } catch (ObjectiveException e) {
-                if (e.getStatus() != 429 && e.getStatus() != 503 && e.getStatus() != 504) throw e;
-                break;
-            }
-        }
-        for (KnowledgeIndexDTO.Hit hit : primary) {
-            if (selected.size() >= limit) break;
-            addDistinct(selected, hit);
-        }
-        return selected;
+        return retrieveAcrossSubquestions(uid, dto, (query, k) -> useFilter
+                ? index.retrieve(query, refs, k, filter)
+                : index.retrieve(query, refs, k));
     }
 
     private List<KnowledgeIndexDTO.Hit> retrieveEvidenceByScope(String uid, KnowledgeDTO.Search dto,
                                                                 KnowledgeIndexDTO.RetrieveFilter filter) {
+        return retrieveAcrossSubquestions(uid, dto, (query, k) -> index.retrieveByScope(query, filter, k));
+    }
+
+    List<KnowledgeIndexDTO.Hit> retrieveAcrossSubquestions(String uid, KnowledgeDTO.Search dto,
+                                                           BiFunction<String, Integer, List<KnowledgeIndexDTO.Hit>> fetcher) {
         int limit = dto.getTopK();
         boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
         int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
         String retrievalQuery = KnowledgeQueryNormalizer.expandForRetrieval(dto.getQuery());
-        List<KnowledgeIndexDTO.Hit> fetched = index.retrieveByScope(retrievalQuery, filter, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> fetched = fetcher.apply(retrievalQuery, candidateLimit);
         List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(retrievalQuery, fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
@@ -1213,7 +1187,7 @@ public class KnowledgeManager {
             lookups++;
             try {
                 String subQuery = KnowledgeQueryNormalizer.expandForRetrieval(plan.text(id));
-                for (KnowledgeIndexDTO.Hit hit : index.retrieveByScope(subQuery, filter, 3)) {
+                for (KnowledgeIndexDTO.Hit hit : fetcher.apply(subQuery, 3)) {
                     if (addDistinct(selected, hit)) break;
                 }
             } catch (ObjectiveException e) {
