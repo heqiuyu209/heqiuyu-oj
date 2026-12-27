@@ -14,8 +14,8 @@
         :problem="sourceProblem"
         :submit-url="codeforcesPracticeUrl"
         :scope="codeforcesSyncScope"
-        :allow-sync="policy.allowSync"
-        :browser-submit="policy.allowPlugin && ($route.path.startsWith('/problem/') || Boolean(scope.tid) || Boolean(scope.cid))"
+        :allow-sync="policy.allowSync && !scope.virtualRunId"
+        :browser-submit="policy.allowPlugin && ($route.path.startsWith('/problem/') || Boolean(scope.tid) || Boolean(scope.cid) || Boolean(scope.virtualRunId))"
         :code="code"
         :language="language"
         :disabled="disabled"
@@ -99,15 +99,17 @@ export default {
   data: () => ({ mode: 'personal', policy: { allowSync: true, allowPlugin: true, allowCookie: true, allowPublic: false }, showSiteSubmit: false, submissionSupported: null, accounts: [], accountId: null, languages: {}, languageId: '', offerId: '', error: '', busy: false, loadingAccounts: false, loadingLanguages: false, pending: null, submitId: null, sourceNoticeId: null, task: null, verdict: null, resultHidden: false, epoch: 0, languageEpoch: 0, accountEpoch: 0, statusEpoch: 0, timer: null, disposed: false }),
   computed: {
     actor() { return this.$store.getters.isAuthenticated ? this.$store.getters.userInfo.uid || '' : ''; },
-    context() { return JSON.stringify([this.actor, this.scope.pid, this.scope.cid || 0, this.scope.tid || 0, this.scope.gid || 0]); },
+    context() { return JSON.stringify([this.actor, this.scope.pid, this.scope.cid || 0, this.scope.tid || 0, this.scope.gid || 0, this.scope.virtualRunId || 0]); },
     storageKey() { return 'personal-remote:' + this.context; },
     isNowCoder() { return this.sourceProblem.startsWith('NC-'); },
     codeforcesPracticeUrl() {
       return codeforcesProblemUrl(this.sourceProblem);
     },
     codeforcesSyncScope() {
-      const { pid, cid, tid, gid } = this.scope;
-      return cid || tid || gid ? { displayId: pid, contestId: cid || null, trainingId: tid || null, groupId: gid || null } : null;
+      const { pid, cid, tid, gid, virtualRunId } = this.scope;
+      return cid || tid || gid || virtualRunId
+        ? { displayId: pid, contestId: cid || null, trainingId: tid || null, groupId: gid || null, virtualRunId: virtualRunId || null }
+        : null;
     },
     sourceSubmitUrl() {
       if (this.scope.cid || this.scope.tid || this.scope.gid) return '';

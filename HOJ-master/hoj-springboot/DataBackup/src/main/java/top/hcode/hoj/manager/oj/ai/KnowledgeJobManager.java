@@ -55,13 +55,23 @@ public class KnowledgeJobManager {
         if(!"RUNNING".equals(row.get("state"))||!Objects.equals(row.get("lease_token"),job.get("lease_token"))||row.get("lease_until")==null||((Timestamp)row.get("lease_until")).getTime()<=now())return null;
         return row;
     }
+    private void markDone(Map<String,Object> job){
+        tx(()->{
+            Map<String,Object> current=leased(job);if(current==null)return null;
+            jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
+            return null;
+        });
+    }
     public void succeeded(Map<String,Object> job,int chunks){
         tx(()->{
             Map<String,Object> current=leased(job);if(current==null)return null;
             if("INGEST".equals(current.get("operation"))){
                 if(chunks<1||chunks>KnowledgeLimits.PDF_CHUNKS)throw new ObjectiveException(502,"入库回执无效");
                 List<Map<String,Object>> docs=jdbc.queryForList("SELECT state FROM knowledge_document WHERE id=?",current.get("document_id"));
-                if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state")))return null;
+                if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state"))){
+                    jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
+                    return null;
+                }
                 jdbc.update("UPDATE knowledge_version SET state='INDEXED',chunks=?,indexed_at=? WHERE document_id=? AND version=? AND state<>'DELETED'",chunks,time(),current.get("document_id"),current.get("version"));
             }
             jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
@@ -73,11 +83,17 @@ public class KnowledgeJobManager {
             Map<String,Object> current=leased(job);if(current==null)return null;
             if(!"EXTRACT".equals(current.get("operation")))return null;
             List<Map<String,Object>> docs=jdbc.queryForList("SELECT state FROM knowledge_document WHERE id=?",current.get("document_id"));
-            if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state")))return null;
+            if(docs.isEmpty()||!"ACTIVE".equals(docs.get(0).get("state"))){
+                jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
+                return null;
+            }
             String docId=(String)current.get("document_id");
             int version=((Number)current.get("version")).intValue();
             List<Map<String,Object>> versions=jdbc.queryForList("SELECT state FROM knowledge_version WHERE document_id=? AND version=?",docId,version);
-            if(versions.isEmpty()||"DELETED".equals(versions.get(0).get("state")))return null;
+            if(versions.isEmpty()||"DELETED".equals(versions.get(0).get("state"))){
+                jdbc.update("UPDATE knowledge_job SET state='DONE',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=? WHERE id=?",time(),current.get("id"));
+                return null;
+            }
             jdbc.update("UPDATE knowledge_version SET content=?,content_hash=?,state='PENDING_REVIEW' WHERE document_id=? AND version=? AND state<>'DELETED'",
                     content,RagServiceClient.hash(content),docId,version);
             jdbc.update("UPDATE knowledge_source SET pages=?,empty_pages=? WHERE document_id=? AND version=?",pages,emptyPages,docId,version);
@@ -117,7 +133,7 @@ public class KnowledgeJobManager {
             KnowledgeIndexDTO.Ingest dto=new KnowledgeIndexDTO.Ingest();dto.setDocumentId((String)job.get("document_id"));dto.setVersion(((Number)job.get("version")).intValue());dto.setContentHash((String)version.get("content_hash"));
             if("DELETE".equals(job.get("operation"))){index.delete(dto);if(!stopping)succeeded(job,0);}
             else if("EXTRACT".equals(job.get("operation"))){
-                if("DELETED".equals(version.get("state")))return true;
+                if("DELETED".equals(version.get("state"))){markDone(job);return true;}
                 Map<String,Object> source=jdbc.queryForMap("SELECT storage_path,source_data,source_hash,byte_length,extraction_mode FROM knowledge_source WHERE document_id=? AND version=?",job.get("document_id"),job.get("version"));
                 byte[] bytes=KnowledgePdfManager.readStoredBytes(mediaDirectory,source);
                 String mode=(String)source.get("extraction_mode");
@@ -133,9 +149,7 @@ public class KnowledgeJobManager {
                 if(!stopping)extracted(job,cleaned.content,parsed.getPages(),cleaned.emptyPagesValue(),layoutJson);
             }
             else{
-                // Revocation can happen after this read; the service tombstone and
-                // the fenced completion still prevent a deleted version publishing.
-                if("DELETED".equals(version.get("state")))return true;
+                if("DELETED".equals(version.get("state"))){markDone(job);return true;}
                 dto.setTitle((String)version.get("title"));dto.setFormat((String)version.get("format"));dto.setContent((String)version.get("content"));
                 dto.setVisibility((String)version.get("visibility"));
                 dto.setDocState((String)version.get("doc_state"));

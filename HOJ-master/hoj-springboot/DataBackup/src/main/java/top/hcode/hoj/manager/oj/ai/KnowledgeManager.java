@@ -22,6 +22,7 @@ import java.sql.Timestamp;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /** Authoritative documents/publication. Every retrieval is authorized again after indexing. */
@@ -34,7 +35,16 @@ public class KnowledgeManager {
             new HashSet<>(Arrays.asList("concept", "pitfall", "code_template", "timeline", "general")));
     private static final String RAG_CACHE_EPOCH_KEY = "hoj:kb:ret:epoch";
     private static final String RAG_CACHE_PREFIX = "hoj:kb:ret:";
+    private static final String RAG_STATUS_DIGEST_PREFIX = "ai:knowledge-status-digest:";
     private static final long RAG_CACHE_TTL_SECONDS = 45L;
+    private static final Set<String> TITLE_STOPWORDS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("教学讲义", "算法", "全文", "基础", "模板", "与", "问题")));
+    private static final List<String> TITLE_SUB_STOPWORDS = Collections.unmodifiableList(
+            Arrays.asList("与", "算法", "教学", "讲义"));
+    private static final double TITLE_BOOST_PER_MATCH = 0.025;
+    private static final double TITLE_BOOST_MAX = 0.10;
+    private static final int BACKFILL_MAX_ATTEMPTS = 4;
+    private static final long BACKFILL_RETRY_DELAY_MS = 15_000L;
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
@@ -42,6 +52,9 @@ public class KnowledgeManager {
     @Autowired private AiAccessGuard access;
     @Autowired(required = false) private AiTraceService traceService;
     @Autowired(required = false) private RedisUtils redisUtils;
+    @Autowired(required = false)
+    @org.springframework.beans.factory.annotation.Qualifier("hojTaskScheduler")
+    private org.springframework.scheduling.TaskScheduler taskScheduler;
     @Value("${hoj.knowledge.media-dir:}") private String mediaDirectory="";
     private final Semaphore capacity = new Semaphore(4);
     private static final ObjectMapper CLEAN_JSON = new ObjectMapper();
@@ -478,14 +491,45 @@ public class KnowledgeManager {
         }
     }
 
-    private void syncStatusBestEffort(String docId, boolean updateMetadata) {
-        if (!index.configured()) return;
+    private enum SyncOutcome { SYNCED, SKIPPED, FAILED }
+
+    private static String statusValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    static String statusDigest(Map<String, Object> row) {
+        String material = String.join("|",
+                statusValue(row.get("state")),
+                statusValue(row.get("visibility")),
+                statusValue(row.get("published_version")),
+                statusValue(row.get("difficulty_tier")),
+                statusValue(row.get("topic_tags")),
+                statusValue(row.get("canonical_topic_id")));
+        return RagServiceClient.hash(material);
+    }
+
+    private boolean syncStatusBestEffort(String docId, boolean updateMetadata) {
+        return syncStatusWithDigest(docId, updateMetadata, true) == SyncOutcome.SYNCED;
+    }
+
+    private SyncOutcome syncStatusWithDigest(String docId, boolean updateMetadata, boolean force) {
+        if (index == null || !index.configured()) return SyncOutcome.FAILED;
         try {
             List<Map<String,Object>> rows = jdbc.queryForList(
                     "SELECT visibility,state,published_version,difficulty_tier,topic_tags,canonical_topic_id FROM knowledge_document WHERE id=?",
                     docId);
-            if (rows.isEmpty()) return;
+            if (rows.isEmpty()) return SyncOutcome.FAILED;
             Map<String,Object> row = rows.get(0);
+            String digest = statusDigest(row);
+            String cacheKey = RAG_STATUS_DIGEST_PREFIX + docId;
+            if (!force && redisUtils != null) {
+                try {
+                    Object cached = redisUtils.get(cacheKey);
+                    if (digest.equals(cached)) return SyncOutcome.SKIPPED;
+                } catch (Exception e) {
+                    log.warn("Failed to read RAG status digest for document {} ({})", docId, e.getClass().getSimpleName());
+                }
+            }
             KnowledgeIndexDTO.DocumentStatus status = new KnowledgeIndexDTO.DocumentStatus();
             status.setVisibility((String) row.get("visibility"));
             status.setDocState((String) row.get("state"));
@@ -498,8 +542,87 @@ public class KnowledgeManager {
                 status.setCanonicalTopicId((String) row.get("canonical_topic_id"));
             }
             index.syncDocumentStatus(docId, status);
+            if (redisUtils != null) {
+                try {
+                    redisUtils.set(cacheKey, digest);
+                } catch (Exception e) {
+                    log.warn("Failed to store RAG status digest for document {} ({})", docId, e.getClass().getSimpleName());
+                }
+            }
+            return SyncOutcome.SYNCED;
         } catch (Exception e) {
             log.warn("Deferred RAG status sync for document {} ({})", docId, e.getClass().getSimpleName());
+            return SyncOutcome.FAILED;
+        }
+    }
+
+    public Map<String,Object> syncAllDocumentStatuses() {
+        admin();
+        return syncAllDocumentStatusesInternal(true);
+    }
+
+    Map<String,Object> syncAllDocumentStatusesInternal() {
+        return syncAllDocumentStatusesInternal(true);
+    }
+
+    Map<String,Object> syncAllDocumentStatusesInternal(boolean force) {
+        Map<String,Object> result = new LinkedHashMap<>();
+        if (index == null || !index.configured()) {
+            result.put("total", 0);
+            result.put("synced", 0);
+            result.put("skipped", 0);
+            result.put("failed", 0);
+            return result;
+        }
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT id FROM knowledge_document WHERE state='ACTIVE' AND published_version IS NOT NULL ORDER BY id");
+        int synced = 0;
+        int skipped = 0;
+        int failed = 0;
+        for (Map<String,Object> row : rows) {
+            String docId = (String) row.get("id");
+            SyncOutcome outcome = syncStatusWithDigest(docId, true, force);
+            if (outcome == SyncOutcome.SYNCED) {
+                synced++;
+            } else if (outcome == SyncOutcome.SKIPPED) {
+                skipped++;
+            } else {
+                failed++;
+            }
+        }
+        result.put("total", rows.size());
+        result.put("synced", synced);
+        result.put("skipped", skipped);
+        result.put("failed", failed);
+        return result;
+    }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void scheduleInitialStatusBackfill() {
+        scheduleBackfillAttempt(1, 0L);
+    }
+
+    private void scheduleBackfillAttempt(int attempt, long delayMs) {
+        Runnable task = () -> {
+            try {
+                Map<String,Object> summary = syncAllDocumentStatusesInternal(false);
+                log.info("Knowledge document_status backfill attempt {}: {}", attempt, summary);
+                int total = ((Number) summary.get("total")).intValue();
+                int synced = ((Number) summary.get("synced")).intValue();
+                int skipped = ((Number) summary.get("skipped")).intValue();
+                int failed = ((Number) summary.get("failed")).intValue();
+                if (total == 0 || (failed == 0 && (synced + skipped) > 0)) return;
+            } catch (Exception e) {
+                log.warn("Knowledge document_status backfill attempt {} failed ({})", attempt, e.getClass().getSimpleName());
+            }
+            if (attempt < BACKFILL_MAX_ATTEMPTS) {
+                scheduleBackfillAttempt(attempt + 1, BACKFILL_RETRY_DELAY_MS);
+            }
+        };
+        if (taskScheduler != null) {
+            taskScheduler.schedule(task, new Date(System.currentTimeMillis() + delayMs));
+        } else if (delayMs == 0L) {
+            task.run();
         }
     }
     public Map<String,Object> retry(String id, int version, KnowledgeDTO.Change dto) {
@@ -738,20 +861,29 @@ public class KnowledgeManager {
             Map<String, Object> result = view(retrieve(uid, dto));
             if (opened && traceService != null) {
                 int elapsed = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, System.currentTimeMillis() - start));
-                traceService.recordNonLlmOk(uid, "KNOWLEDGE", elapsed, AiTraceContext.consumeRagMs());
+                Object items = result.get("items");
+                String ruleCode = (items instanceof List && !((List<?>) items).isEmpty()) ? "RAG_HIT" : "RAG_ZERO_HIT";
+                traceService.recordNonLlmOk(uid, "KNOWLEDGE", elapsed, AiTraceContext.consumeRagMs(), ruleCode);
             }
             return result;
         }
     }
     public Context retrieve(String uid, KnowledgeDTO.Search dto) {
+        return retrieveInternal(uid, dto, maintainer(), true);
+    }
+
+    public Context retrieveForTrustedPrincipal(String uid, boolean isMaintainer, KnowledgeDTO.Search dto) {
+        return retrieveInternal(uid, dto, isMaintainer, false);
+    }
+
+    private Context retrieveInternal(String uid, KnowledgeDTO.Search dto, boolean isMaintainer, boolean requireShiroSession) {
         access.requireChat(uid);
-        if (!Objects.equals(uid, uid())) throw new ObjectiveException(403, "不能检索其他账号的资料范围");
+        if (requireShiroSession && !Objects.equals(uid, uid())) throw new ObjectiveException(403, "不能检索其他账号的资料范围");
         if (dto == null || dto.getQuery() == null || dto.getQuery().trim().isEmpty() || length(dto.getQuery()) > 2000 || dto.getQuery().indexOf('\0') >= 0
                 || dto.getTopK() == null || dto.getTopK() < 1 || dto.getTopK() > 10 || dto.getDocumentIds() != null && dto.getDocumentIds().size() > 100)
             throw new ObjectiveException(400, "请填写 2000 字以内的问题，最多返回 10 条引用");
         Set<String> filters = new LinkedHashSet<>(); if (dto.getDocumentIds()!=null) for(String id:dto.getDocumentIds()){id(id);filters.add(id);}
         KnowledgeIndexDTO.RetrieveFilter metadataFilter = buildRetrieveFilter(dto, filters);
-        boolean isMaintainer = maintainer();
         boolean acquired;
         try {
             acquired = capacity.tryAcquire(3, TimeUnit.SECONDS);
@@ -763,7 +895,7 @@ public class KnowledgeManager {
         try {
             if (dto.getDocumentIds() != null && filters.isEmpty()) {
                 Context empty = new Context(uid, dto.getQuery(), Collections.emptyList(), Collections.emptyMap());
-                verify(empty);
+                verifyInternal(empty, isMaintainer, requireShiroSession);
                 return empty;
             }
             String cacheKey = buildRagCacheKey(isMaintainer, dto, filters, metadataFilter);
@@ -772,7 +904,7 @@ public class KnowledgeManager {
                 Map<String,Map<String,Object>> cachedVersions = loadAuthoritativeVersions(cachedHits, isMaintainer);
                 List<KnowledgeIndexDTO.Hit> authorized = filterAuthorizedHits(cachedHits, cachedVersions);
                 Context cachedContext = new Context(uid, dto.getQuery(), authorized, cachedVersions);
-                verify(cachedContext);
+                verifyInternal(cachedContext, isMaintainer, requireShiroSession);
                 return cachedContext;
             }
 
@@ -815,7 +947,7 @@ public class KnowledgeManager {
                 AiTraceContext.addRagMs(System.currentTimeMillis() - ragStart);
             }
             Context result=new Context(uid,dto.getQuery(),hits,versions);
-            verify(result);
+            verifyInternal(result, isMaintainer, requireShiroSession);
             writeRagCache(cacheKey, hits);
             return result;
         } finally {capacity.release();}
@@ -941,50 +1073,109 @@ public class KnowledgeManager {
                 canonicalTopicId);
     }
 
-    // Keep the first three full-query hits. Use the remaining budget to cover distinct subquestions.
     private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs) {
         return retrieveEvidence(uid, dto, refs, null);
     }
 
-    private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs,
-                                                         KnowledgeIndexDTO.RetrieveFilter filter) {
-        int limit = dto.getTopK();
-        boolean useFilter = filter != null && filter.hasMetadataFilter();
-        List<KnowledgeIndexDTO.Hit> primary = useFilter
-                ? index.retrieve(dto.getQuery(), refs, limit, filter)
-                : index.retrieve(dto.getQuery(), refs, limit);
-        KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
-        if (!plan.structured() || limit <= 3) return primary;
+    private static final java.util.regex.Pattern QUERY_TOKEN_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9+#_-]{2,}|[\\u4e00-\\u9fa5]{2,}");
 
-        List<KnowledgeIndexDTO.Hit> selected = new ArrayList<>(primary.subList(0, Math.min(3, primary.size())));
-        int lookups = 0;
-        for (String id : plan.ids()) {
-            if (lookups >= 2 || selected.size() >= limit || capacity.availablePermits() == 0) break;
-            access.requireChat(uid);
-            lookups++;
-            try {
-                List<KnowledgeIndexDTO.Hit> extra = useFilter
-                        ? index.retrieve(plan.text(id), refs, 3, filter)
-                        : index.retrieve(plan.text(id), refs, 3);
-                for (KnowledgeIndexDTO.Hit hit : extra) {
-                    if (addDistinct(selected, hit)) break;
+    static double titleMatchBoost(String query, String title) {
+        if (query == null || title == null) return 0.0;
+        String qLower = query.toLowerCase(Locale.ROOT);
+        String tLower = title.toLowerCase(Locale.ROOT);
+        int matched = 0;
+        java.util.regex.Matcher m = QUERY_TOKEN_PATTERN.matcher(tLower);
+        Set<String> seen = new HashSet<>();
+        while (m.find()) {
+            String token = m.group();
+            if (token.matches("[0-9]+") || TITLE_STOPWORDS.contains(token)) {
+                continue;
+            }
+            if (token.length() <= 6 && qLower.contains(token)) {
+                if (seen.add(token)) {
+                    matched += token.length() >= 3 ? 2 : 1;
                 }
-            } catch (ObjectiveException e) {
-                if (e.getStatus() != 429 && e.getStatus() != 503 && e.getStatus() != 504) throw e;
-                break;
+            } else if (token.length() > 6) {
+                for (int i = 0; i + 3 <= token.length(); i++) {
+                    String sub = token.substring(i, i + 3);
+                    if (containsAny(sub, TITLE_SUB_STOPWORDS)) {
+                        continue;
+                    }
+                    if (qLower.contains(sub) && seen.add(sub)) {
+                        matched += 1;
+                    }
+                }
             }
         }
-        for (KnowledgeIndexDTO.Hit hit : primary) {
+        return Math.min(TITLE_BOOST_MAX, matched * TITLE_BOOST_PER_MATCH);
+    }
+
+    private static boolean containsAny(String value, List<String> terms) {
+        for (String term : terms) {
+            if (value.contains(term)) return true;
+        }
+        return false;
+    }
+
+    static List<KnowledgeIndexDTO.Hit> diversifyHits(List<KnowledgeIndexDTO.Hit> raw, int limit, int maxPerDocument) {
+        return diversifyHits(null, raw, limit, maxPerDocument);
+    }
+
+    static List<KnowledgeIndexDTO.Hit> diversifyHits(String query, List<KnowledgeIndexDTO.Hit> raw, int limit, int maxPerDocument) {
+        if (raw == null || raw.isEmpty() || limit <= 0) return Collections.emptyList();
+        List<KnowledgeIndexDTO.Hit> ordered = new ArrayList<>(raw);
+        if (query != null && !query.trim().isEmpty()) {
+            ordered.sort((a, b) -> {
+                double sa = a == null ? -1.0 : a.getScore() + titleMatchBoost(query, a.getTitle());
+                double sb = b == null ? -1.0 : b.getScore() + titleMatchBoost(query, b.getTitle());
+                return Double.compare(sb, sa);
+            });
+        }
+        if (maxPerDocument <= 0) return new ArrayList<>(ordered.subList(0, Math.min(limit, ordered.size())));
+        List<KnowledgeIndexDTO.Hit> selected = new ArrayList<>();
+        List<KnowledgeIndexDTO.Hit> overflow = new ArrayList<>();
+        Map<String, Integer> counts = new HashMap<>();
+        for (KnowledgeIndexDTO.Hit hit : ordered) {
+            if (hit == null) continue;
             if (selected.size() >= limit) break;
-            addDistinct(selected, hit);
+            String docId = hit.getDocumentId();
+            int seen = counts.getOrDefault(docId, 0);
+            if (seen < maxPerDocument) {
+                selected.add(hit);
+                counts.put(docId, seen + 1);
+            } else {
+                overflow.add(hit);
+            }
+        }
+        for (KnowledgeIndexDTO.Hit hit : overflow) {
+            if (selected.size() >= limit) break;
+            selected.add(hit);
         }
         return selected;
     }
 
+    private List<KnowledgeIndexDTO.Hit> retrieveEvidence(String uid, KnowledgeDTO.Search dto, List<KnowledgeIndexDTO.VersionRef> refs,
+                                                         KnowledgeIndexDTO.RetrieveFilter filter) {
+        boolean useFilter = filter != null && filter.hasMetadataFilter();
+        return retrieveAcrossSubquestions(uid, dto, (query, k) -> useFilter
+                ? index.retrieve(query, refs, k, filter)
+                : index.retrieve(query, refs, k));
+    }
+
     private List<KnowledgeIndexDTO.Hit> retrieveEvidenceByScope(String uid, KnowledgeDTO.Search dto,
                                                                 KnowledgeIndexDTO.RetrieveFilter filter) {
+        return retrieveAcrossSubquestions(uid, dto, (query, k) -> index.retrieveByScope(query, filter, k));
+    }
+
+    List<KnowledgeIndexDTO.Hit> retrieveAcrossSubquestions(String uid, KnowledgeDTO.Search dto,
+                                                           BiFunction<String, Integer, List<KnowledgeIndexDTO.Hit>> fetcher) {
         int limit = dto.getTopK();
-        List<KnowledgeIndexDTO.Hit> primary = index.retrieveByScope(dto.getQuery(), filter, limit);
+        boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
+        int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
+        String retrievalQuery = KnowledgeQueryNormalizer.expandForRetrieval(dto.getQuery());
+        List<KnowledgeIndexDTO.Hit> fetched = fetcher.apply(retrievalQuery, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(retrievalQuery, fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 
@@ -995,7 +1186,8 @@ public class KnowledgeManager {
             access.requireChat(uid);
             lookups++;
             try {
-                for (KnowledgeIndexDTO.Hit hit : index.retrieveByScope(plan.text(id), filter, 3)) {
+                String subQuery = KnowledgeQueryNormalizer.expandForRetrieval(plan.text(id));
+                for (KnowledgeIndexDTO.Hit hit : fetcher.apply(subQuery, 3)) {
                     if (addDistinct(selected, hit)) break;
                 }
             } catch (ObjectiveException e) {
@@ -1019,11 +1211,14 @@ public class KnowledgeManager {
     }
 
     public void verify(Context context) {
+        verifyInternal(context, maintainer(), true);
+    }
+
+    private void verifyInternal(Context context, boolean admin, boolean requireShiroSession) {
         access.requireChat(context.uid);
-        if (!Objects.equals(context.uid, uid())) {
+        if (requireShiroSession && !Objects.equals(context.uid, uid())) {
             throw new ObjectiveException(403, "当前账号已变化，请重新检索");
         }
-        boolean admin = maintainer();
         Map<String, List<KnowledgeIndexDTO.Hit>> citationsByDocument = new LinkedHashMap<>();
         for (KnowledgeIndexDTO.Hit hit : context.hits) {
             Map<String, Object> expected = context.versions.get(hit.getDocumentId());
@@ -1052,11 +1247,11 @@ public class KnowledgeManager {
             }
             verifyExcerpts(row, entry.getValue());
         }
-        verifyCitationPublications(context, citationsByDocument.keySet());
+        assertCitationSnapshotUnchanged(context, citationsByDocument.keySet(), admin);
         access.requireChat(context.uid);
     }
 
-    private void verifyCitationPublications(Context context, Set<String> documents) {
+    private void assertCitationSnapshotUnchanged(Context context, Set<String> documents, boolean admin) {
         if (documents.isEmpty()) return;
         List<String> matches = new ArrayList<>();
         List<Object> args = new ArrayList<>();
@@ -1068,8 +1263,7 @@ public class KnowledgeManager {
             args.add(expected.get("version"));
             args.add(expected.get("content_hash"));
         }
-        String scope = maintainer() ? "" : " AND d.visibility='PUBLIC'";
-        // All returned sources must still match in the same database snapshot after excerpt checks.
+        String scope = admin ? "" : " AND d.visibility='PUBLIC'";
         Integer current = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM knowledge_document d JOIN knowledge_version v "
                         + "ON v.document_id=d.id AND v.version=d.published_version "
@@ -1164,7 +1358,15 @@ public class KnowledgeManager {
 
     private ObjectiveException changed(){return new ObjectiveException(409,"资料已更新或撤回，请重新检索");}
     public Map<String,Object> view(Context context) {
-        verify(context);
+        return viewInternal(context, maintainer(), true);
+    }
+
+    public Map<String,Object> viewForTrustedPrincipal(Context context, boolean isMaintainer) {
+        return viewInternal(context, isMaintainer, false);
+    }
+
+    private Map<String,Object> viewInternal(Context context, boolean isMaintainer, boolean requireShiroSession) {
+        verifyInternal(context, isMaintainer, requireShiroSession);
         Map<String, com.fasterxml.jackson.databind.JsonNode> pdfLayouts = loadPdfLayouts(context.hits);
         List<Map<String,Object>> items=new ArrayList<>();int i=0;
         for(KnowledgeIndexDTO.Hit hit:context.hits){Map<String,Object> item=new LinkedHashMap<>();item.put("citationId","K"+(++i));item.put("documentId",hit.getDocumentId());item.put("version",hit.getVersion());item.put("chunkId",hit.getChunkId());item.put("title",hit.getTitle());String headingPath=hit.getHeadingPath();if(hit.getPage()!=null){com.fasterxml.jackson.databind.JsonNode layout=pdfLayouts.get(hit.getDocumentId()+":"+hit.getVersion());String section=PdfLayout.sectionTitleForPage(layout,hit.getPage());if(section!=null&&!section.isEmpty())headingPath=section+" · "+headingPath;}item.put("headingPath",headingPath);item.put("excerpt",hit.getExcerpt());item.put("score",hit.getScore());String url="/knowledge/"+hit.getDocumentId()+"?version="+hit.getVersion()+"&chunk="+hit.getChunkId();if(hit.getPage()!=null){item.put("page",hit.getPage());url+="&page="+hit.getPage();}item.put("url",url);items.add(item);}

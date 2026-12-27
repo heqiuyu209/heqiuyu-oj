@@ -46,6 +46,7 @@ class HojMcpServerTest(unittest.TestCase):
         self.server.server_close()
 
     def test_initialize_and_list_tools(self):
+        self.assertEqual(mcp.HojClient("http://example.test", "tok").timeout, 30)
         init_resp = mcp.handle_rpc(self.client, {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         self.assertEqual(init_resp["result"]["protocolVersion"], "2024-11-05")
         list_resp = mcp.handle_rpc(self.client, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})

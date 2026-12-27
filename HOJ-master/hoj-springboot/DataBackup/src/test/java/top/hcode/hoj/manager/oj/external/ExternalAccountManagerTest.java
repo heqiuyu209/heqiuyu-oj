@@ -88,7 +88,7 @@ class ExternalAccountManagerTest {
         jdbc.update("UPDATE external_account SET proof_code=?,proof_expires_at=? WHERE id=?",old,new Timestamp(clock+60000L),id);
 
         String code=proof(id);
-        assertTrue(code.matches("HOJ-[0-9a-f]{24}"));
+        assertTrue(code.matches("HOJ-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}"));
         apply(profile(old));
         assertEquals(false,own().get("verified"));
 

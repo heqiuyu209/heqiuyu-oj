@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.*;
 import top.hcode.hoj.utils.ShiroUtils;
+import java.security.SecureRandom;
 import java.sql.*;
 import java.util.*;
 import java.util.function.Supplier;
@@ -77,15 +78,120 @@ public class ExternalAccountManager {
     public Map<String,Object> unlink(long id) {
         tx(() -> { owned(id,true);jdbc.update("DELETE FROM external_account WHERE id=?",id);return null; });return mine();
     }
+    private static final String PROOF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int PROOF_RANDOM_LENGTH = 8;
+    private static final SecureRandom PROOF_RANDOM = new SecureRandom();
+
+    static String generateProofCode() {
+        StringBuilder code = new StringBuilder("HOJ-");
+        for (int i = 0; i < PROOF_RANDOM_LENGTH; i++) {
+            code.append(PROOF_ALPHABET.charAt(PROOF_RANDOM.nextInt(PROOF_ALPHABET.length())));
+        }
+        return code.toString();
+    }
+
     public Map<String,Object> proof(long id) {
         tx(() -> {
             Map<String,Object> account=owned(id,true);
             if(account.get("verified_identity")!=null) throw new ObjectiveException(400,"该账号已经验证");
-            String random=UUID.randomUUID().toString().replace("-","");
-            // Codeforces caps the organization's English name at 30 characters.
-            String code="HOJ-"+("CODEFORCES".equals(account.get("platform")) ? random.substring(0,24) : random);
+            String code=generateProofCode();
             jdbc.update("UPDATE external_account SET proof_code=?,proof_expires_at=?,verification_note=NULL WHERE id=?",code,new Timestamp(now()+30*60*1000L),id);return null;
         });return mine();
+    }
+
+    public Map<String,Object> adminList(int page, int limit, String keyword, String platform, Boolean verified) {
+        int safePage = Math.max(1, page);
+        int safeLimit = Math.min(100, Math.max(1, limit));
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (platform != null && !platform.trim().isEmpty()) {
+            where.append(" AND a.platform=?");
+            args.add(platform.trim().toUpperCase(Locale.ROOT));
+        }
+        if (Boolean.TRUE.equals(verified)) {
+            where.append(" AND a.verified_identity IS NOT NULL");
+        } else if (Boolean.FALSE.equals(verified)) {
+            where.append(" AND a.verified_identity IS NULL");
+        }
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String like = "%" + keyword.trim() + "%";
+            where.append(" AND (a.handle LIKE ? OR u.username LIKE ? OR COALESCE(u.realname,'') LIKE ?)");
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM external_account a LEFT JOIN user_info u ON u.uuid=a.uid" + where,
+                Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(safeLimit);
+        pageArgs.add((safePage - 1) * safeLimit);
+        List<Map<String,Object>> rows = jdbc.queryForList(
+                "SELECT a.id,a.uid,u.username,u.realname,a.platform,a.handle,a.verified_identity,a.verified_at,"
+                        + "a.proof_code,a.proof_expires_at,a.verification_note,a.rating,a.created_at "
+                        + "FROM external_account a LEFT JOIN user_info u ON u.uuid=a.uid"
+                        + where + " ORDER BY (a.verified_identity IS NULL) DESC, a.id DESC LIMIT ? OFFSET ?",
+                pageArgs.toArray());
+        List<Map<String,Object>> records = new ArrayList<>();
+        for (Map<String,Object> row : rows) {
+            Map<String,Object> item = new LinkedHashMap<>();
+            item.put("id", number(row.get("id")));
+            item.put("uid", row.get("uid"));
+            item.put("username", row.get("username"));
+            item.put("realname", row.get("realname"));
+            item.put("platform", row.get("platform"));
+            item.put("handle", row.get("handle"));
+            item.put("verified", row.get("verified_identity") != null);
+            item.put("verifiedAt", row.get("verified_at"));
+            item.put("proofCode", row.get("proof_code"));
+            item.put("proofExpiresAt", row.get("proof_expires_at"));
+            item.put("verificationNote", row.get("verification_note"));
+            item.put("rating", row.get("rating"));
+            item.put("createdAt", row.get("created_at"));
+            records.add(item);
+        }
+        Map<String,Object> res = new LinkedHashMap<>();
+        res.put("records", records);
+        res.put("total", total == null ? 0L : total);
+        res.put("page", safePage);
+        res.put("limit", safeLimit);
+        return res;
+    }
+
+    public Map<String,Object> adminVerifyOwnership(long accountId) {
+        return tx(() -> {
+            List<Map<String,Object>> rows = jdbc.queryForList(
+                    "SELECT * FROM external_account WHERE id=? FOR UPDATE", accountId);
+            if (rows.isEmpty()) throw new ObjectiveException(404, "账号关联不存在");
+            Map<String,Object> account = rows.get(0);
+            active((String) account.get("uid"));
+            if (account.get("verified_identity") != null) {
+                Map<String,Object> existing = new LinkedHashMap<>();
+                existing.put("id", accountId);
+                existing.put("platform", account.get("platform"));
+                existing.put("handle", account.get("handle"));
+                existing.put("verified", true);
+                existing.put("verifiedAt", account.get("verified_at"));
+                return existing;
+            }
+            jdbc.update("UPDATE external_account SET verified_identity=NULL,verified_at=NULL "
+                    + "WHERE platform=? AND verified_identity=? AND NOT EXISTS (SELECT 1 FROM user_info u WHERE u.uuid=external_account.uid)",
+                    account.get("platform"), account.get("handle_key"));
+            Timestamp verifiedAt = time();
+            try {
+                jdbc.update("UPDATE external_account SET verified_identity=handle_key,verified_at=?,"
+                        + "proof_code=NULL,proof_expires_at=NULL,verification_note=NULL WHERE id=?", verifiedAt, accountId);
+            } catch (DuplicateKeyException e) {
+                throw new ObjectiveException(409, "该平台账号已由其他站内用户验证");
+            }
+            Map<String,Object> result = new LinkedHashMap<>();
+            result.put("id", accountId);
+            result.put("platform", account.get("platform"));
+            result.put("handle", account.get("handle"));
+            result.put("verified", true);
+            result.put("verifiedAt", verifiedAt);
+            return result;
+        });
     }
     public Map<String,Object> requestSync(long id,boolean verification) {
         boolean context=tx(() -> {

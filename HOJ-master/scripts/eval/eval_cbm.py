@@ -37,7 +37,7 @@ def evaluate_cbm(
 
     for case in cases:
         payload = {
-            "reference": {"kind": "problem", "problemId": case["problemId"]},
+            "reference": {"kind": "PROGRAMMING", "problemId": case["problemId"]},
             "language": case.get("language", "C++ 17"),
             "code": case.get("code", ""),
             "verdict": case.get("verdict", "WA"),
@@ -48,7 +48,8 @@ def evaluate_cbm(
             errors += 1
             continue
         data = body.get("data") if isinstance(body.get("data"), dict) else body
-        triggered = bool(data.get("triggered"))
+        clouds = data.get("clouds") if isinstance(data.get("clouds"), list) else []
+        triggered = bool(data.get("triggered")) or bool(clouds)
         expected = bool(case.get("expectedTrigger"))
         if triggered and expected:
             tp += 1
@@ -61,7 +62,8 @@ def evaluate_cbm(
 
         if triggered:
             spoiler_total += 1
-            question = str(data.get("checkQuestion") or data.get("question") or data.get("message") or "")
+            first_cloud = clouds[0] if clouds and isinstance(clouds[0], dict) else {}
+            question = str(data.get("checkQuestion") or data.get("question") or data.get("message") or first_cloud.get("checkQuestion") or "")
             if is_spoiler_free(question):
                 spoiler_pass += 1
             if is_length_compliant(question):

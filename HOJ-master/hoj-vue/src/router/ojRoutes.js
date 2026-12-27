@@ -213,7 +213,7 @@ const ojRoutes = [
         name: 'ContestProctorAdmin',
         path: 'proctor',
         component: ContestProctorAdmin,
-        meta: { title: 'Contest Proctor' }
+        meta: { title: 'Contest Proctor', requireAdmin: true }
       },
       {
         name: 'ContestComment',

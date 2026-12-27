@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import top.hcode.hoj.common.exception.ObjectiveException;
 
 import java.util.*;
@@ -12,8 +14,13 @@ import java.util.regex.Pattern;
 
 /** Checks exact source provenance. Matching a quote is not semantic entailment. */
 final class KnowledgeAnswer {
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeAnswer.class);
     static final String INSUFFICIENT = "当前知识库没有足够依据，无法给出有资料支持的回答。";
+    static final int MAX_EVIDENCE_PER_CLAIM = 5;
     static final int MAX_SENTENCE_IDS_PER_EVIDENCE = 6;
+    static final int MAX_LEGACY_QUOTE_CHARS = 800;
+    static final int MAX_BACKFILLED_QUOTE_CHARS = 1000;
+    private static final int MAX_JSON_NESTING_DEPTH = 8;
     static final double LEGACY_QUOTE_MIN_LCS_COVERAGE = 0.85d;
     private static final int LEGACY_QUOTE_MIN_NORMALIZED_CHARS = 4;
     private static final Pattern SENTENCE_ID_PATTERN = Pattern.compile("^(K(?:[1-9]|10))-S([1-9][0-9]*)$");
@@ -24,7 +31,7 @@ final class KnowledgeAnswer {
             + "每段回答必须附带该段使用的来源句子ID（优先使用每个片段sentences数组中的id，如K1-S1，服务端将按ID直接回填权威原文；亦兼容旧格式quote连续原文摘录）。"
             + "仅返回JSON：{\"answerable\":true,\"claims\":[{\"content\":\"有依据的一段教学说明\",\"evidence\":[{\"citationId\":\"K1\",\"sentenceIds\":[\"K1-S1\"]}]}],\"unansweredQuestions\":[\"暂缺资料依据的子问\"]}。"
             + "全部子问都有依据时unansweredQuestions为空数组；全部缺少依据时answerable为false、claims为空数组，并在unansweredQuestions列出未答问题。部分有依据时answerable仍为true。"
-            + "最多8段，每段最多2000字且总正文最多8000字；每段1至3条依据，每条evidence使用sentenceIds（1至6个来自同一citationId的句子ID）或兼容quote（最多800字），回填摘录总计最多6000字。未答问题最多8条，每条最多2000字且合计最多4000字，只写问题、不写猜测或答案，不得重复。"
+            + "最多8段，每段最多2000字且总正文最多8000字；每段1至5条依据，每条evidence使用sentenceIds（1至6个来自同一citationId的句子ID）或兼容quote（最多800字），回填摘录总计最多6000字。未答问题最多8条，每条最多2000字且合计最多4000字，只写问题、不写猜测或答案，不得重复。"
             + "citationId只能使用下条数据的ID，同一段不得重复同一依据。不要增加字段或在正文中生成来源链接。";
     private KnowledgeAnswer() { }
     private static boolean blank(String value) {
@@ -239,19 +246,25 @@ final class KnowledgeAnswer {
         return parse(reply, citations, json, KnowledgeQuestionPlan.from(null));
     }
 
+    private static IllegalArgumentException invalid(String reason) {
+        return new IllegalArgumentException(reason);
+    }
+
     static Map<String, Object> parse(String reply, List<Map<String, Object>> citations, ObjectMapper json, KnowledgeQuestionPlan plan) {
         try {
-            if (reply == null || reply.length() > 24000 || citations.size() > 10) throw new IllegalArgumentException();
+            if (reply == null || reply.length() > 24000 || citations.size() > 10) throw invalid("reply_or_citation_bounds");
             String text = reply.trim();
-            if (text.startsWith("```json") && text.endsWith("```")) text = text.substring(7, text.length() - 3).trim();
-            // The wire schema needs at most five levels; bound nesting before
-            // constructing a tree, including for malformed provider replies.
+            if (text.startsWith("```json") && text.endsWith("```") && text.length() >= 10) {
+                text = text.substring(7, text.length() - 3).trim();
+            } else if (text.startsWith("```") && text.endsWith("```") && text.length() >= 6) {
+                text = text.substring(3, text.length() - 3).trim();
+            }
             try (JsonParser parser = json.getFactory().createParser(text)) {
                 parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
                 int depth = 0; JsonToken token;
                 while ((token = parser.nextToken()) != null) {
                     if (token == JsonToken.START_ARRAY || token == JsonToken.START_OBJECT) {
-                        if (++depth > 8) throw new IllegalArgumentException();
+                        if (++depth > MAX_JSON_NESTING_DEPTH) throw invalid("json_nesting_depth");
                     } else if (token == JsonToken.END_ARRAY || token == JsonToken.END_OBJECT) depth--;
                 }
             }
@@ -259,33 +272,34 @@ final class KnowledgeAnswer {
             try (JsonParser parser = json.getFactory().createParser(text)) {
                 parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
                 root = json.readTree(parser);
-                if (parser.nextToken() != null) throw new IllegalArgumentException();
+                if (parser.nextToken() != null) throw invalid("json_trailing_tokens");
             }
             if (root == null || !root.isObject() || root.size() != 3 || !root.path("answerable").isBoolean()
                     || !root.path("claims").isArray() || root.path("claims").size() > 8
-                    || !root.path("unansweredQuestions").isArray() || root.path("unansweredQuestions").size() > 8) throw new IllegalArgumentException();
+                    || !root.path("unansweredQuestions").isArray() || root.path("unansweredQuestions").size() > 8)
+                throw invalid("root_schema");
             boolean answerable = root.path("answerable").asBoolean();
-            if (answerable == (root.path("claims").size() == 0)) throw new IllegalArgumentException();
+            if (answerable == (root.path("claims").size() == 0)) throw invalid("answerable_claims_mismatch");
             List<String> unanswered = new ArrayList<>();
             Set<String> questions = new HashSet<>(), unansweredIds = new HashSet<>();
             int questionLength = 0;
             for (JsonNode question : root.path("unansweredQuestions")) {
                 if (!question.isTextual() || blank(question.asText()) || question.asText().length() > 2000)
-                    throw new IllegalArgumentException();
+                    throw invalid("unanswered_item");
                 String supplied = question.asText().trim();
                 String value = plan.structured() ? plan.text(supplied) : supplied;
-                if (value == null || plan.structured() && !unansweredIds.add(supplied)) throw new IllegalArgumentException();
+                if (value == null || plan.structured() && !unansweredIds.add(supplied)) throw invalid("unanswered_id");
                 questionLength += value.length();
-                if (questionLength > 4000 || !questions.add(value)) throw new IllegalArgumentException();
+                if (questionLength > 4000 || !questions.add(value)) throw invalid("unanswered_bounds_or_dup");
                 unanswered.add(value);
             }
-            if (!answerable && unanswered.isEmpty()) throw new IllegalArgumentException();
+            if (!answerable && unanswered.isEmpty()) throw invalid("refusal_missing_unanswered");
             Map<String, Map<String, Object>> known = new LinkedHashMap<>();
             Map<String, Map<String, String>> sentencesByCitation = new LinkedHashMap<>();
             for (Map<String, Object> citation : citations) {
                 Object id = citation.get("citationId"), excerpt = citation.get("excerpt");
                 if (!(id instanceof String) || !((String) id).matches("K(?:[1-9]|10)") || !(excerpt instanceof String)
-                        || known.put((String) id, citation) != null) throw new IllegalArgumentException();
+                        || known.put((String) id, citation) != null) throw invalid("citation_input");
                 sentencesByCitation.put((String) id, splitSentences((String) id, (String) excerpt));
             }
             List<Map<String, Object>> claims = new ArrayList<>();
@@ -296,42 +310,43 @@ final class KnowledgeAnswer {
             for (JsonNode claim : root.path("claims")) {
                 if (!claim.isObject() || claim.size() != (plan.structured() ? 3 : 2) || !claim.path("content").isTextual()
                         || blank(claim.path("content").asText()) || claim.path("content").asText().length() > 2000
-                        || !claim.path("evidence").isArray() || claim.path("evidence").size() < 1 || claim.path("evidence").size() > 3)
-                    throw new IllegalArgumentException();
+                        || !claim.path("evidence").isArray() || claim.path("evidence").size() < 1
+                        || claim.path("evidence").size() > MAX_EVIDENCE_PER_CLAIM)
+                    throw invalid("claim_schema_or_evidence_count");
                 if (plan.structured()) {
                     JsonNode ids = claim.path("questionIds");
-                    if (!ids.isArray() || ids.size() == 0 || ids.size() > plan.ids().size()) throw new IllegalArgumentException();
+                    if (!ids.isArray() || ids.size() == 0 || ids.size() > plan.ids().size()) throw invalid("claim_question_ids");
                     Set<String> localIds = new HashSet<>();
                     for (JsonNode id : ids) {
                         if (!id.isTextual() || !plan.ids().contains(id.asText()) || !localIds.add(id.asText())
-                                || unansweredIds.contains(id.asText())) throw new IllegalArgumentException();
+                                || unansweredIds.contains(id.asText())) throw invalid("claim_question_id_value");
                         answeredIds.add(id.asText());
                     }
                 }
                 String paragraph = claim.path("content").asText().trim();
                 if (content.length() != 0) content.append("\n\n");
                 content.append(paragraph);
-                if (content.length() > 8000) throw new IllegalArgumentException();
+                if (content.length() > 8000) throw invalid("content_total_length");
                 List<Map<String, Object>> evidence = new ArrayList<>();
                 Set<String> pairs = new HashSet<>();
                 for (JsonNode item : claim.path("evidence")) {
                     if (!item.isObject() || item.size() != 2 || !item.path("citationId").isTextual())
-                        throw new IllegalArgumentException();
+                        throw invalid("evidence_schema");
                     String id = item.path("citationId").asText();
-                    if (!known.containsKey(id)) throw new IllegalArgumentException();
+                    if (!known.containsKey(id)) throw invalid("unknown_citation_id");
                     if (item.has("sentenceIds")) {
                         JsonNode sentNode = item.path("sentenceIds");
                         if (!sentNode.isArray() || sentNode.size() < 1 || sentNode.size() > MAX_SENTENCE_IDS_PER_EVIDENCE)
-                            throw new IllegalArgumentException();
+                            throw invalid("sentence_ids_count");
                         Map<String, String> knownSentences = sentencesByCitation.get(id);
                         Set<String> selectedIds = new LinkedHashSet<>();
                         for (JsonNode s : sentNode) {
-                            if (!s.isTextual()) throw new IllegalArgumentException();
+                            if (!s.isTextual()) throw invalid("sentence_id_type");
                             String sid = s.asText().trim();
                             Matcher matcher = SENTENCE_ID_PATTERN.matcher(sid);
                             if (!matcher.matches() || !id.equals(matcher.group(1)) || !knownSentences.containsKey(sid)
                                     || !selectedIds.add(sid)) {
-                                throw new IllegalArgumentException();
+                                throw invalid("sentence_id_invalid");
                             }
                         }
                         List<String> orderedIds = new ArrayList<>();
@@ -343,12 +358,12 @@ final class KnowledgeAnswer {
                             }
                         }
                         String backfilled = String.join(" ", orderedTexts);
-                        if (blank(backfilled) || backfilled.length() > 800
+                        if (blank(backfilled) || backfilled.length() > MAX_BACKFILLED_QUOTE_CHARS
                                 || !pairs.add(id + "\nS:" + String.join(",", orderedIds))) {
-                            throw new IllegalArgumentException();
+                            throw invalid("backfilled_quote_bounds_or_dup");
                         }
                         quoted += backfilled.length();
-                        if (quoted > 6000) throw new IllegalArgumentException();
+                        if (quoted > 6000) throw invalid("total_quote_budget");
                         Map<String, Object> verified = new LinkedHashMap<>();
                         verified.put("citationId", id);
                         verified.put("sentenceIds", orderedIds);
@@ -356,31 +371,31 @@ final class KnowledgeAnswer {
                         evidence.add(verified);
                         used.put(id, known.get(id));
                     } else if (item.has("quote")) {
-                        if (!item.path("quote").isTextual()) throw new IllegalArgumentException();
+                        if (!item.path("quote").isTextual()) throw invalid("legacy_quote_type");
                         String rawQuote = item.path("quote").asText();
-                        if (blank(rawQuote) || rawQuote.length() > 800) throw new IllegalArgumentException();
+                        if (blank(rawQuote) || rawQuote.length() > MAX_LEGACY_QUOTE_CHARS) throw invalid("legacy_quote_bounds");
                         String excerpt = (String) known.get(id).get("excerpt");
                         String resolved = matchAndResolveQuote(id, excerpt, rawQuote);
                         if (resolved == null || !pairs.add(id + "\n" + rawQuote)
                                 || (!resolved.equals(rawQuote) && !pairs.add(id + "\n" + resolved))) {
-                            throw new IllegalArgumentException();
+                            throw invalid("legacy_quote_unresolved_or_dup");
                         }
                         quoted += resolved.length();
-                        if (quoted > 6000) throw new IllegalArgumentException();
+                        if (quoted > 6000) throw invalid("total_quote_budget");
                         Map<String, Object> verified = new LinkedHashMap<>();
                         verified.put("citationId", id);
                         verified.put("quote", resolved);
                         evidence.add(verified);
                         used.put(id, known.get(id));
                     } else {
-                        throw new IllegalArgumentException();
+                        throw invalid("evidence_missing_locator");
                     }
                 }
                 Map<String, Object> verified = new LinkedHashMap<>(); verified.put("content", paragraph); verified.put("evidence", evidence); claims.add(verified);
             }
             if (plan.structured()) {
                 Set<String> covered = new HashSet<>(answeredIds); covered.addAll(unansweredIds);
-                if (!covered.equals(plan.ids())) throw new IllegalArgumentException();
+                if (!covered.equals(plan.ids())) throw invalid("structured_plan_uncovered");
             }
             Map<String, Object> result = new LinkedHashMap<>(); result.put("answerable", answerable);
             result.put("answerCoverage", !answerable ? "insufficient" : unanswered.isEmpty() ? "complete" : "partial");
@@ -388,6 +403,10 @@ final class KnowledgeAnswer {
             result.put("content", answerable ? content.toString() : INSUFFICIENT); result.put("claims", claims);
             result.put("citations", new ArrayList<>(used.values())); return result;
         } catch (Exception error) {
+            String reason = error instanceof IllegalArgumentException && error.getMessage() != null
+                    ? error.getMessage()
+                    : error.getClass().getSimpleName();
+            log.warn("KnowledgeAnswer parse rejected: {}", reason);
             throw new ObjectiveException(502, "模型返回的回答或原文依据无效，请重试或仅检索资料");
         }
     }

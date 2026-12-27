@@ -1,3 +1,5 @@
+USE `hoj`;
+
 CREATE TABLE IF NOT EXISTS knowledge_async_job (
   id char(32) NOT NULL,
   job_type varchar(32) NOT NULL,

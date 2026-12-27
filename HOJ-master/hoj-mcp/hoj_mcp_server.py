@@ -128,7 +128,7 @@ TOOLS = [
 
 
 class HojClient:
-    def __init__(self, base_url: str, token: str, timeout: int = 20):
+    def __init__(self, base_url: str, token: str, timeout: int = 30):
         self.base_url = base_url.rstrip("/")
         self.token = token.strip()
         self.timeout = timeout

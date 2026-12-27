@@ -1329,6 +1329,9 @@ const adminApi = {
   admin_compareDataScreenGrades(params) {
     return ajax('/api/admin/data-screen/compare-grades', 'get', { params })
   },
+  admin_getDataScreenOpsMetrics(params) {
+    return ajax('/api/admin/data-screen/ops-metrics', 'get', { params })
+  },
   getUserAlgorithmTitle(uid) {
     return ajax(`/api/user-title/users/${uid}/display-title`, 'get')
   },

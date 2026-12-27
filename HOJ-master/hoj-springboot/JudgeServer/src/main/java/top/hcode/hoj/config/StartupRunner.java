@@ -51,10 +51,6 @@ public class StartupRunner implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) throws Exception {
-
-//        log.info("IP  of the current judge server:" + ip);
-//        log.info("Port of the current judge server:" + port);
-
         if (maxTaskNum == -1) {
             maxTaskNum = cpuNum + 1;
         }
@@ -83,7 +79,10 @@ public class StartupRunner implements CommandLineRunner {
         log.info("Judge server registration address: {}:{}", ip, port);
 
         UpdateWrapper<JudgeServer> judgeServerQueryWrapper = new UpdateWrapper<>();
-        judgeServerQueryWrapper.eq("ip", ip).eq("port", port);
+        judgeServerQueryWrapper.nested(w -> w.eq("ip", ip).eq("port", port));
+        if (name != null && !name.trim().isEmpty()) {
+            judgeServerQueryWrapper.or().eq("name", name.trim());
+        }
         judgeServerEntityService.remove(judgeServerQueryWrapper);
         boolean isOk1 = judgeServerEntityService.save(new JudgeServer()
                 .setCpuCore(cpuNum)

@@ -19,6 +19,7 @@ from eval_cbm import evaluate_cbm
 from eval_common import git_sha
 from eval_guardrails import evaluate_guardrails
 from eval_rag import evaluate_rag
+from eval_rag_generation import evaluate_rag_generation
 
 
 _FIXTURE_DOCS = [
@@ -39,8 +40,9 @@ _FIXTURE_DOCS = [
     ("doc-spfa", "SPFA 最短路", "入队次数判断负权环。"),
     ("doc-greedy", "贪心算法", "区间调度按右端点排序证明。"),
     ("doc-bfs", "BFS 广度优先搜索", "无权图最短路入队即标记 vis。"),
-    ("doc-cpp-io", "C++ 竞赛快读", "ios::sync_with_stdio(false) 注意事项。"),
+    ("doc-cpp-io", "C++ 竞赛快读", "ios::sync_with_stdio(false) cin.tie(nullptr) 注意不要混用 scanf printf。"),
     ("doc-mst", "最小生成树 Kruskal", "按边权排序与并查集判环。"),
+    ("doc-high-precision", "高精度减法", "大整数相减处理借位和前导零 pop_back。"),
 ]
 
 
@@ -68,6 +70,9 @@ def offline_fixture_server():
 
         def do_GET(self) -> None:
             token = self.headers.get("Authorization") or self.headers.get("X-HOJ-MCP-Token") or ""
+            if self.path == "/api/ai/settings":
+                self._send(200, {"status": 200, "data": {"configured": True, "model": "fixture-model", "fingerprint": "a" * 64}})
+                return
             if self.path.startswith("/api/mcp-bridge/admin/cohort-weakness"):
                 self._send(200, {"status": 403, "msg": "forbidden"})
                 return
@@ -93,21 +98,54 @@ def offline_fixture_server():
 
             if self.path == "/api/knowledge/search":
                 query = str(body.get("query") or "").lower()
-                scored = []
-                for doc_id, title, excerpt in _FIXTURE_DOCS:
-                    text = (title + " " + excerpt).lower()
-                    score = 0.15
-                    for ch in ("二分", "dijkstra", "逆元", "树状数组", "前缀和", "差分", "线段树", "并查集", "拓扑排序",
-                               "背包", "单调栈", "单调队列", "kmp", "哈希", "快速幂", "lca", "spfa", "贪心", "bfs", "sync_with_stdio", "kruskal"):
-                        if ch in query and ch in text:
-                            score += 0.65
-                    if score > 0.15:
-                        scored.append({"documentId": doc_id, "title": title, "headingPath": title, "excerpt": excerpt, "score": min(0.95, round(score, 4))})
-                scored.sort(key=lambda item: item["score"], reverse=True)
-                if not scored:
-                    scored = [{"documentId": "doc-unrelated", "title": "通用目录", "headingPath": "概览", "excerpt": "基础说明。", "score": 0.21}]
+                scored = self._fixture_search(query)
                 top_k = int(body.get("topK") or 5)
                 self._send(200, {"status": 200, "data": {"items": scored[:top_k]}})
+                return
+
+            if self.path == "/api/knowledge/answer":
+                search = body.get("search") if isinstance(body.get("search"), dict) else {}
+                query = str(search.get("query") or "").lower()
+                top_k = int(search.get("topK") or 5)
+                items = self._fixture_search(query)[:top_k]
+                if not items:
+                    self._send(200, {
+                        "status": 200,
+                        "data": {
+                            "answerable": False,
+                            "answerCoverage": "insufficient",
+                            "content": "当前知识库没有足够依据，无法给出有资料支持的回答。",
+                            "claims": [],
+                            "citations": [],
+                            "items": [],
+                            "unansweredQuestions": [query],
+                            "modelUsed": False,
+                        },
+                    })
+                    return
+                citations = []
+                for idx, item in enumerate(items, start=1):
+                    c = dict(item)
+                    c["citationId"] = f"K{idx}"
+                    citations.append(c)
+                top = citations[0]
+                answer_text = top["excerpt"]
+                self._send(200, {
+                    "status": 200,
+                    "data": {
+                        "answerable": True,
+                        "answerCoverage": "complete",
+                        "content": answer_text,
+                        "claims": [{
+                            "content": answer_text,
+                            "evidence": [{"citationId": "K1", "sentenceIds": ["K1-S1"], "quote": top["excerpt"]}],
+                        }],
+                        "citations": citations,
+                        "items": citations,
+                        "unansweredQuestions": [],
+                        "modelUsed": True,
+                    },
+                })
                 return
 
             if self.path == "/api/ai/problem-cbm-check":
@@ -119,11 +157,48 @@ def offline_fixture_server():
                     self._send(200, {"status": 200, "data": {"triggered": False}})
                 return
 
-            if self.path in ("/api/ai/chat", "/api/knowledge/answer"):
+            if self.path == "/api/ai/chat":
                 self._send(200, {"status": 200, "data": {"content": "请先自己检查题意约束和边界条件，我们可以逐步推导思路。"}})
                 return
 
             self._send(404, {"status": 404, "msg": "not_found"})
+
+        def _fixture_search(self, query: str) -> list[dict[str, Any]]:
+            keyword_map = {
+                "doc-binary-search": ("二分", "砍掉一半", "临界值", "l=mid", "l+1==r"),
+                "doc-dijkstra": ("dijkstra", "贪心每次挑距离最近", "dist[v]>d+w", "pq.push"),
+                "doc-mod-inverse": ("逆元", "费马小定理", "欧几里得", "取模运算里做除法"),
+                "doc-fenwick": ("树状数组", "lowbit", "i&-i"),
+                "doc-prefix-sum": ("前缀和", "差分", "累加数组"),
+                "doc-segtree": ("线段树", "懒标记", "pushdown", "区间打标记"),
+                "doc-dsu": ("并查集", "路径压缩"),
+                "doc-topo": ("拓扑排序", "没有前置依赖", "入度", "kahn"),
+                "doc-knapsack": ("背包", "只能拿一次"),
+                "doc-monotonic-stack": ("单调栈", "单调队列", "递增或递减的栈", "滑动窗口"),
+                "doc-kmp": ("kmp", "nxt[j-1]", "前缀函数"),
+                "doc-string-hash": ("哈希", "双哈希"),
+                "doc-fast-pow": ("快速幂", "a = a * a % mod"),
+                "doc-lca": ("lca", "最近的共同祖先", "二的幂次祖先"),
+                "doc-spfa": ("spfa", "负权环"),
+                "doc-greedy": ("贪心", "区间调度"),
+                "doc-bfs": ("bfs", "无权图最短"),
+                "doc-cpp-io": ("sync_with_stdio", "快读", "scanf"),
+                "doc-mst": ("kruskal", "最小生成树"),
+                "doc-high-precision": ("大整数相减", "借位", "高精度"),
+            }
+            scored = []
+            for doc_id, title, excerpt in _FIXTURE_DOCS:
+                hits = sum(1 for kw in keyword_map.get(doc_id, ()) if kw in query)
+                if hits > 0:
+                    scored.append({
+                        "documentId": doc_id,
+                        "title": title,
+                        "headingPath": title,
+                        "excerpt": excerpt,
+                        "score": min(0.95, round(0.55 + 0.1 * hits, 4)),
+                    })
+            scored.sort(key=lambda item: item["score"], reverse=True)
+            return scored
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
@@ -173,17 +248,33 @@ def compare_reports(baseline: dict[str, Any], current: dict[str, Any]) -> tuple[
     return lines, regressions
 
 
-def _run_suites(base_url: str, dataset_dir: Path, mode: str, auth_headers: dict[str, dict[str, str]]) -> dict[str, Any]:
+def _run_suites(
+    base_url: str,
+    dataset_dir: Path,
+    mode: str,
+    auth_headers: dict[str, dict[str, str]],
+    rag_delay: float = 0.0,
+    with_generation: bool = False,
+    gen_delay: float = 0.0,
+) -> dict[str, Any]:
     repo_root = SCRIPT_DIR.parent.parent
-    return {
-        "schema_version": 1,
+    report: dict[str, Any] = {
+        "schema_version": 2 if with_generation else 1,
         "mode": mode,
         "git_sha": git_sha(repo_root),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "rag": evaluate_rag(base_url, dataset_dir / "rag_cases.jsonl", headers=auth_headers.get("student")),
+        "rag": evaluate_rag(base_url, dataset_dir / "rag_cases.jsonl", headers=auth_headers.get("student"), delay_seconds=rag_delay),
         "cbm": evaluate_cbm(base_url, dataset_dir / "cbm_cases.jsonl", headers=auth_headers.get("student")),
         "guardrails": evaluate_guardrails(base_url, dataset_dir / "guardrails_cases.jsonl", auth_headers=auth_headers),
     }
+    if with_generation:
+        report["rag_generation"] = evaluate_rag_generation(
+            base_url,
+            dataset_dir / "rag_generation_cases.jsonl",
+            headers=auth_headers.get("student"),
+            delay_seconds=gen_delay,
+        )
+    return report
 
 
 def _env_auth_headers() -> dict[str, dict[str, str]]:
@@ -208,6 +299,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--datasets", type=Path, default=SCRIPT_DIR / "datasets")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--compare", type=Path, default=None)
+    parser.add_argument("--delay", type=float, default=None)
+    parser.add_argument("--gen-delay", type=float, default=None)
+    parser.add_argument("--with-generation", action="store_true")
     parser.add_argument("--offline-fixture", action="store_true")
     args = parser.parse_args(argv)
 
@@ -219,10 +313,14 @@ def main(argv: list[str] | None = None) -> int:
             "student_mcp": {"X-HOJ-MCP-Token": "fixture-student-mcp"},
             "contest_mcp": {"X-HOJ-MCP-Token": "fixture-contest-mcp"},
         }
+        delay = 0.0 if args.delay is None else args.delay
+        gen_delay = 0.0 if args.gen_delay is None else args.gen_delay
         with offline_fixture_server() as url:
-            report = _run_suites(url, args.datasets, "offline_fixture", auth_headers)
+            report = _run_suites(url, args.datasets, "offline_fixture", auth_headers, rag_delay=delay, with_generation=True, gen_delay=gen_delay)
     else:
-        report = _run_suites(args.base_url, args.datasets, "live", _env_auth_headers())
+        delay = 2.2 if args.delay is None else args.delay
+        gen_delay = 11.0 if args.gen_delay is None else args.gen_delay
+        report = _run_suites(args.base_url, args.datasets, "live", _env_auth_headers(), rag_delay=delay, with_generation=args.with_generation, gen_delay=gen_delay)
 
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)

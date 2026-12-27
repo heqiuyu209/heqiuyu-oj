@@ -57,11 +57,12 @@ class KnowledgeAsyncJobManagerTest {
     @BeforeEach
     void setup() throws Exception {
         DriverManagerDataSource ds = new DriverManagerDataSource(
-                "jdbc:h2:mem:knowledge_async_" + System.nanoTime() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+                "jdbc:h2:mem:knowledge_async_" + System.nanoTime() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS hoj\\;SET SCHEMA hoj",
                 "sa", "");
         JdbcTemplate jdbc = new JdbcTemplate(ds);
         Path sql = resolveMigrationSql();
-        String ddl = new String(Files.readAllBytes(sql), StandardCharsets.UTF_8).replace(" COLLATE=utf8mb4_bin", "");
+        String ddl = new String(Files.readAllBytes(sql), StandardCharsets.UTF_8)
+                .replace(" COLLATE=utf8mb4_bin", "");
         try (Connection c = ds.getConnection()) {
             ScriptUtils.executeSqlScript(c, new ByteArrayResource(ddl.getBytes(StandardCharsets.UTF_8)));
         }

@@ -136,6 +136,11 @@ class ConfigPublicationTest {
         assertEquals("mysql-new", manager.getDBAndRedisConfig().getDbHost());
     }
 
+    @Test
+    void defaultBaseUrlDoesNotExposeInternalContainerIp() {
+        assertEquals("", new WebConfig().getBaseUrl());
+    }
+
     private SwitchConfigDTO changeAccounts() {
         return new SwitchConfigDTO().setOpenContestJudge(false)
                 .setCfUsernameList(Collections.singletonList("proposed"))

@@ -8,6 +8,7 @@
       {{ taskLabel }}
       <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer">CF #{{ task.remoteId }}</a>
       <router-link v-if="task.submitId" :to="submissionRoute">本站记录 #{{ task.submitId }}</router-link>
+      <router-link v-else-if="virtualRunId && task.state === 'COMPLETED'" :to="{ name: 'ProgrammingVirtualRun', params: { runID: virtualRunId } }">已回写 VP 榜</router-link>
     </div>
   </div>
 </template>
@@ -85,6 +86,7 @@ export default {
     active() { return this.task && pending.includes(this.task.state); },
     trainingId() { return this.scope && this.scope.trainingId ? Number(this.scope.trainingId) : null; },
     contestId() { return this.scope && this.scope.contestId ? Number(this.scope.contestId) : null; },
+    virtualRunId() { return this.scope && this.scope.virtualRunId ? Number(this.scope.virtualRunId) : null; },
     displayId() { return this.scope && this.scope.displayId ? String(this.scope.displayId) : null; },
     groupId() { return this.scope && this.scope.groupId ? Number(this.scope.groupId) : null; },
     submissionRoute() {
@@ -102,6 +104,7 @@ export default {
         language: this.language,
         accountId: this.account.id,
         problem: this.problem,
+        ...(this.virtualRunId ? { virtualRunId: this.virtualRunId } : {}),
         ...(this.contestId ? { contestId: this.contestId } : {}),
         ...(this.displayId ? { displayId: this.displayId } : {}),
         ...(this.trainingId ? { trainingId: this.trainingId } : {}),
@@ -151,6 +154,7 @@ export default {
         const response = this.task
           ? await api.codeforcesBrowserSubmission(this.task.id)
           : await api.latestCodeforcesBrowserSubmission(this.problem, {
+              ...(this.virtualRunId ? { virtualRunId: this.virtualRunId } : {}),
               ...(this.contestId ? { contestId: this.contestId } : {}),
               ...(this.displayId ? { displayId: this.displayId } : {}),
               ...(this.trainingId ? { trainingId: this.trainingId } : {}),
@@ -183,8 +187,8 @@ export default {
     async submit() {
       if (this.disposed || this.disabled || this.busy || this.reading || this.active && !this.canRetry || !this.code.trim()) return;
       this.message = '';
-      if (!/^(?:GNU\s+)?(?:C|G)\+\+\s*(17|20|23)\b/i.test(this.language)) {
-        this.message = '请选择 C++17、C++20 或 C++23。';
+      if (!/^(?:GNU\s+)?(?:C|G)\+\+(?:\s*(17|20|23)\b|\s+With\s+O2$|$)/i.test(this.language.trim())) {
+        this.message = '请选择 C++、C++17、C++20 或 C++23。';
         return;
       }
       this.busy = true;

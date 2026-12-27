@@ -158,6 +158,20 @@ class AiTraceServiceTest {
                 .anyMatch(m -> "DENY".equals(m.get("guardDecision")) && "CONTEST_ACTIVE".equals(m.get("ruleCode"))));
         assertTrue(guards.stream().map(o -> (Map<?, ?>) o)
                 .anyMatch(m -> "DENY".equals(m.get("guardDecision")) && "MCP_FORBIDDEN".equals(m.get("ruleCode"))));
+
+        service.recordNonLlmOk("u1", "KNOWLEDGE", 120, 110, "RAG_HIT");
+        service.recordNonLlmOk("u1", "KNOWLEDGE", 90, 80, "RAG_ZERO_HIT");
+        service.flushNow();
+
+        Map<String, Object> withRag = service.summary(7);
+        Map<?, ?> rag = (Map<?, ?>) withRag.get("rag");
+        assertEquals(3L, rag.get("totalSearches"));
+        assertEquals(2L, rag.get("taggedSearches"));
+        assertEquals(1L, rag.get("zeroHitSearches"));
+        assertEquals(0.5, rag.get("zeroHitRate"));
+        Map<?, ?> updatedTotals = (Map<?, ?>) withRag.get("totals");
+        assertEquals(1000, updatedTotals.get("p95Ms"));
+        assertTrue(((Number) updatedTotals.get("p50Ms")).intValue() > 0);
     }
 
     @Test

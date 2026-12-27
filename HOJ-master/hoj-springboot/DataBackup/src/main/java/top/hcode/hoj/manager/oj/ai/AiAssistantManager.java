@@ -24,6 +24,7 @@ import java.util.concurrent.Semaphore;
 
 @Component
 public class AiAssistantManager {
+    private static final int KNOWLEDGE_ANSWER_MAX_TOKENS = 4096;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AiSecretStore secrets;
     @Autowired private AiEndpointPolicy endpoints;
@@ -920,7 +921,7 @@ public class AiAssistantManager {
                 List<Map<String,Object>> citations=(List<Map<String,Object>>)result.get("items");
                 KnowledgeQuestionPlan questionPlan=KnowledgeQuestionPlan.from(context.query);
                 if(citations.isEmpty()){
-                    if (traceService != null) traceService.recordNonLlmOk(uid, "KNOWLEDGE", 0, AiTraceContext.consumeRagMs());
+                    if (traceService != null) traceService.recordNonLlmOk(uid, "KNOWLEDGE", 0, AiTraceContext.consumeRagMs(), "RAG_ZERO_HIT");
                     result.put("content",KnowledgeAnswer.INSUFFICIENT);result.put("answerable",false);result.put("answerCoverage","insufficient");result.put("unansweredQuestions",questionPlan.unanswered());result.put("claims",Collections.emptyList());result.put("citations",Collections.emptyList());return result;
                 }
                 List<Map<String,String>> messages=new ArrayList<>();messages.add(message("system",INSTRUCTION));
@@ -936,7 +937,7 @@ public class AiAssistantManager {
                 boolean quotaConsumed=consumeSharedQuota(uid,row);
                 Map<String,Object> answer=null;ObjectiveException generationFailure=null;
                 try{
-                    String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,2048);
+                    String reply=provider.chat((String)row.get("base_url"),(String)row.get("model"),key,messages,KNOWLEDGE_ANSWER_MAX_TOKENS);
                     answer=KnowledgeAnswer.parse(reply,citations,json,questionPlan);
                 }catch(ObjectiveException error){generationFailure=error;refundSharedQuota(uid,quotaConsumed);}
                 knowledge.verify(context);access.requireChat(uid);verifyModel(uid,modelFingerprint);

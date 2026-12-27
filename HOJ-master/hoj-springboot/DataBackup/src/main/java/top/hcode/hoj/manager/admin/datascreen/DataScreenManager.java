@@ -1,18 +1,23 @@
 package top.hcode.hoj.manager.admin.datascreen;
 
+import com.alibaba.druid.pool.DruidDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.manager.oj.AlgorithmCatalog;
 import top.hcode.hoj.manager.oj.LearningRankManager;
+import top.hcode.hoj.manager.oj.ai.AiTraceService;
 import top.hcode.hoj.mapper.JudgeMapper;
 import top.hcode.hoj.pojo.dto.AiDTO;
 import top.hcode.hoj.utils.UserGradeUtils;
 
+import javax.sql.DataSource;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -45,6 +50,17 @@ public class DataScreenManager {
 
     @Autowired
     private AlgorithmCatalog catalog;
+
+    @Autowired(required = false)
+    private AiTraceService aiTraceService;
+
+    @Autowired(required = false)
+    private DataSource dataSource;
+
+    private static final int OPS_JUDGE_SAMPLE_LIMIT = 10_000;
+    private static final long DAY_MS = 86_400_000L;
+    private static final Set<Integer> PENDING_JUDGE_STATUSES =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList(5, 6, 7, 9)));
 
     private static class Snapshot {
         private final Map<String, Object> data;
@@ -101,6 +117,195 @@ public class DataScreenManager {
             cache.put(key, new Snapshot(fresh, System.currentTimeMillis()));
             return fresh;
         }
+    }
+
+    public Map<String, Object> getOpsMetrics(Integer daysParam, boolean fresh) {
+        int days = normalizeDays(daysParam, DEFAULT_TREND_DAYS);
+        String key = "ops:" + days;
+        if (!fresh) {
+            Snapshot cached = cache.get(key);
+            long now = System.currentTimeMillis();
+            if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
+                return cached.data;
+            }
+        }
+        synchronized (lockFor(key)) {
+            if (!fresh) {
+                Snapshot cached = cache.get(key);
+                long now = System.currentTimeMillis();
+                if (cached != null && now - cached.createdAtMillis < CACHE_TTL_MILLIS) {
+                    return cached.data;
+                }
+            }
+            Map<String, Object> freshData = loadOpsMetrics(days);
+            cache.put(key, new Snapshot(freshData, System.currentTimeMillis()));
+            return freshData;
+        }
+    }
+
+    private Map<String, Object> loadOpsMetrics(int days) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("days", days);
+
+        Map<String, Object> traceSummary = aiTraceService != null ? aiTraceService.summary(days) : Collections.emptyMap();
+
+        Map<String, Object> rag = new LinkedHashMap<>();
+        Object rawRag = traceSummary.get("rag");
+        if (rawRag instanceof Map) {
+            Map<?, ?> rm = (Map<?, ?>) rawRag;
+            rag.put("totalSearches", longVal(rm.get("totalSearches")));
+            rag.put("taggedSearches", longVal(rm.get("taggedSearches")));
+            rag.put("zeroHitSearches", longVal(rm.get("zeroHitSearches")));
+            rag.put("zeroHitRate", doubleVal(rm.get("zeroHitRate")));
+            rag.put("avgRagMs", longVal(rm.get("avgRagMs")));
+        } else {
+            rag.put("totalSearches", 0L);
+            rag.put("taggedSearches", 0L);
+            rag.put("zeroHitSearches", 0L);
+            rag.put("zeroHitRate", 0.0);
+            rag.put("avgRagMs", 0L);
+        }
+        result.put("rag", rag);
+
+        Map<String, Object> cbm = new LinkedHashMap<>();
+        Object rawCbm = traceSummary.get("cbmCloud");
+        if (rawCbm instanceof Map) {
+            Map<?, ?> cm = (Map<?, ?>) rawCbm;
+            cbm.put("shown", longVal(cm.get("shown")));
+            cbm.put("clicked", longVal(cm.get("clicked")));
+            cbm.put("dismissed", longVal(cm.get("dismissed")));
+            cbm.put("muteToday", longVal(cm.get("muteToday")));
+            cbm.put("clickRate", doubleVal(cm.get("adoptionRate")));
+            cbm.put("dismissRate", doubleVal(cm.get("dismissRate")));
+        } else {
+            cbm.put("shown", 0L);
+            cbm.put("clicked", 0L);
+            cbm.put("dismissed", 0L);
+            cbm.put("muteToday", 0L);
+            cbm.put("clickRate", 0.0);
+            cbm.put("dismissRate", 0.0);
+        }
+        result.put("cbm", cbm);
+
+        Map<String, Object> aiLatency = new LinkedHashMap<>();
+        Object rawTotals = traceSummary.get("totals");
+        if (rawTotals instanceof Map) {
+            Map<?, ?> tm = (Map<?, ?>) rawTotals;
+            aiLatency.put("totalCalls", longVal(tm.get("calls")));
+            aiLatency.put("okCalls", longVal(tm.get("okCalls")));
+            aiLatency.put("errorCalls", longVal(tm.get("errorCalls")));
+            aiLatency.put("blockedCalls", longVal(tm.get("blockedCalls")));
+            aiLatency.put("failureRate", doubleVal(tm.get("failureRate")));
+            aiLatency.put("avgLatencyMs", longVal(tm.get("avgLatencyMs")));
+            aiLatency.put("p50Ms", (int) longVal(tm.get("p50Ms")));
+            aiLatency.put("p95Ms", (int) longVal(tm.get("p95Ms")));
+            aiLatency.put("avgRagMs", longVal(tm.get("avgRagMs")));
+        } else {
+            aiLatency.put("totalCalls", 0L);
+            aiLatency.put("okCalls", 0L);
+            aiLatency.put("errorCalls", 0L);
+            aiLatency.put("blockedCalls", 0L);
+            aiLatency.put("failureRate", 0.0);
+            aiLatency.put("avgLatencyMs", 0L);
+            aiLatency.put("p50Ms", 0);
+            aiLatency.put("p95Ms", 0);
+            aiLatency.put("avgRagMs", 0L);
+        }
+        Object rawScenes = traceSummary.get("scenes");
+        aiLatency.put("byScene", rawScenes instanceof List ? rawScenes : Collections.emptyList());
+        result.put("aiLatency", aiLatency);
+
+        result.put("judge", loadJudgeLatencyMetrics(days));
+        result.put("dbPool", loadDbPoolSnapshot());
+        return result;
+    }
+
+    private Map<String, Object> loadJudgeLatencyMetrics(int days) {
+        Timestamp since = new Timestamp(System.currentTimeMillis() - days * DAY_MS);
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT status, time, submit_time, gmt_modified FROM judge "
+                        + "WHERE submit_time >= ? ORDER BY submit_id DESC LIMIT " + OPS_JUDGE_SAMPLE_LIMIT,
+                since);
+        long total = rows.size();
+        long finished = 0L;
+        long pendingOrError = 0L;
+        List<Long> wallSamples = new ArrayList<>();
+        List<Long> runSamples = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Object statusObj = row.get("status");
+            Integer status = statusObj instanceof Number ? ((Number) statusObj).intValue() : null;
+            boolean isFinished = status != null && !PENDING_JUDGE_STATUSES.contains(status);
+            if (!isFinished) {
+                pendingOrError++;
+                continue;
+            }
+            finished++;
+            Object submitObj = row.get("submit_time");
+            Object modifiedObj = row.get("gmt_modified");
+            if (submitObj instanceof Date && modifiedObj instanceof Date) {
+                wallSamples.add(Math.max(0L, ((Date) modifiedObj).getTime() - ((Date) submitObj).getTime()));
+            }
+            Object runObj = row.get("time");
+            if (runObj instanceof Number) {
+                long runMs = ((Number) runObj).longValue();
+                if (runMs >= 0L) {
+                    runSamples.add(runMs);
+                }
+            }
+        }
+        Collections.sort(wallSamples);
+        Collections.sort(runSamples);
+        Map<String, Object> judge = new LinkedHashMap<>();
+        judge.put("totalSubmissions", total);
+        judge.put("finishedSubmissions", finished);
+        judge.put("pendingOrErrorSubmissions", pendingOrError);
+        judge.put("avgWallMs", averageLong(wallSamples));
+        judge.put("p50WallMs", nearestRankPercentile(wallSamples, 0.50));
+        judge.put("p95WallMs", nearestRankPercentile(wallSamples, 0.95));
+        judge.put("avgRunMs", averageLong(runSamples));
+        judge.put("p95RunMs", nearestRankPercentile(runSamples, 0.95));
+        return judge;
+    }
+
+    private Map<String, Object> loadDbPoolSnapshot() {
+        Map<String, Object> pool = new LinkedHashMap<>();
+        if (dataSource instanceof DruidDataSource) {
+            DruidDataSource druid = (DruidDataSource) dataSource;
+            pool.put("available", true);
+            pool.put("activeCount", druid.getActiveCount());
+            pool.put("activePeak", druid.getActivePeak());
+            pool.put("poolingCount", druid.getPoolingCount());
+            pool.put("maxActive", druid.getMaxActive());
+            pool.put("waitThreadCount", druid.getWaitThreadCount());
+            pool.put("createCount", druid.getCreateCount());
+        } else {
+            pool.put("available", false);
+        }
+        return pool;
+    }
+
+    private static long averageLong(List<Long> values) {
+        if (values == null || values.isEmpty()) {
+            return 0L;
+        }
+        long sum = 0L;
+        for (Long v : values) {
+            sum += v;
+        }
+        return Math.round((double) sum / values.size());
+    }
+
+    static long nearestRankPercentile(List<Long> sorted, double p) {
+        if (sorted == null || sorted.isEmpty()) {
+            return 0L;
+        }
+        int rank = (int) Math.ceil(sorted.size() * p);
+        int idx = Math.max(0, Math.min(sorted.size() - 1, rank - 1));
+        return sorted.get(idx);
+    }
+
+    private static double doubleVal(Object value) {
+        return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
     }
 
     public Map<String, Object> compareGrades(String gradesParam, Integer gradeA, Integer gradeB,

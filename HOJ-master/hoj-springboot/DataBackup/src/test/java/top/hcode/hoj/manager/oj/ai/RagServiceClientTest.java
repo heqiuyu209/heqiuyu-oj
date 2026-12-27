@@ -194,4 +194,72 @@ class RagServiceClientTest {
         response=videoSliceResult().toString().replace("\"startMs\":60000","\"startMs\":60000,\"startMs\":60000");failure(()->client.transcribeVideo(videoSlice()),502);
         status=409;response="{\"code\":\"VIDEO_MODEL_CHANGED\",\"path\":\"private-file\"}";ObjectiveException error=assertThrows(ObjectiveException.class,()->client.transcribeVideo(videoSlice()));assertEquals(409,error.getStatus());assertTrue(error.getMessage().contains("模型"));assertFalse(error.getMessage().contains("private"));
     }
+
+    @Test void readOnlyRetrieveRetriesOnceOnTransientResetButMutatingDeleteDoesNot() throws Exception {
+        java.util.function.BiFunction<Boolean, String, Integer> runAgainstResetServer = (isRetrieve, jsonBody) -> {
+            AtomicInteger accepted = new AtomicInteger();
+            try (ServerSocket ss = new ServerSocket(0, 8, InetAddress.getLoopbackAddress())) {
+                ExecutorService pool = Executors.newSingleThreadExecutor();
+                Future<?> loop = pool.submit(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        try (Socket sock = ss.accept()) {
+                            int n = accepted.incrementAndGet();
+                            byte[] buf = new byte[4096];
+                            try { sock.getInputStream().read(buf); } catch (Exception ignored) {}
+                            if (n == 1) {
+                                sock.setSoLinger(true, 0);
+                                continue;
+                            }
+                            byte[] out = jsonBody.getBytes(StandardCharsets.UTF_8);
+                            String http = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                    + out.length + "\r\nConnection: close\r\n\r\n";
+                            sock.getOutputStream().write(http.getBytes(StandardCharsets.US_ASCII));
+                            sock.getOutputStream().write(out);
+                            sock.getOutputStream().flush();
+                        } catch (Exception ignored) {
+                            break;
+                        }
+                    }
+                });
+                RagServiceClient local = new RagServiceClient() {
+                    @Override protected long now() { return clock; }
+                };
+                try {
+                    ReflectionTestUtils.setField(local, "json", json);
+                    ReflectionTestUtils.setField(local, "keyFile", folder.resolve("service.key").toString());
+                    ReflectionTestUtils.setField(local, "baseUrl", "http://127.0.0.1:" + ss.getLocalPort());
+                    if (isRetrieve) {
+                        assertEquals(1, local.retrieve("前缀和", refs(), 5).size());
+                    } else {
+                        assertEquals(503, assertThrows(ObjectiveException.class, () -> local.delete(document())).getStatus());
+                    }
+                } finally {
+                    local.close();
+                    ss.close();
+                    loop.cancel(true);
+                    pool.shutdownNow();
+                }
+                return accepted.get();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        };
+
+        ObjectNode okHits = json.createObjectNode();
+        okHits.withArray("items").add(hit());
+        assertEquals(2, runAgainstResetServer.apply(true, okHits.toString()));
+
+        String okDel = "{\"documentId\":\"" + doc + "\",\"version\":1,\"state\":\"DELETED\"}";
+        assertEquals(1, runAgainstResetServer.apply(false, okDel));
+    }
+
+    @Test void transientResetClassifierExcludesTimeoutsAndInterruptedIo() {
+        assertTrue(RagServiceClient.isTransientConnectionReset(new org.apache.http.NoHttpResponseException("drop")));
+        assertTrue(RagServiceClient.isTransientConnectionReset(new org.apache.http.ConnectionClosedException("closed")));
+        assertTrue(RagServiceClient.isTransientConnectionReset(new SocketException("Connection reset")));
+        assertFalse(RagServiceClient.isTransientConnectionReset(new SocketTimeoutException("read timed out")));
+        assertFalse(RagServiceClient.isTransientConnectionReset(new java.io.InterruptedIOException("interrupted")));
+        assertFalse(RagServiceClient.isTransientConnectionReset(new org.apache.http.conn.ConnectTimeoutException("connect")));
+        assertFalse(RagServiceClient.isTransientConnectionReset(new SocketException("Permission denied")));
+    }
 }

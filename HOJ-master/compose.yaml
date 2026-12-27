@@ -158,6 +158,7 @@ services:
       - ./sqlAndsetting/ai-observability.sql:/docker-entrypoint-initdb.d/38-ai-observability.sql:ro
       - ./sqlAndsetting/knowledge-phase3.sql:/docker-entrypoint-initdb.d/39-knowledge-phase3.sql:ro
       - ./sqlAndsetting/ai-policy.sql:/docker-entrypoint-initdb.d/40-ai-policy.sql:ro
+      - ./sqlAndsetting/cf-vp-browser-submit.sql:/docker-entrypoint-initdb.d/41-cf-vp-browser-submit.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

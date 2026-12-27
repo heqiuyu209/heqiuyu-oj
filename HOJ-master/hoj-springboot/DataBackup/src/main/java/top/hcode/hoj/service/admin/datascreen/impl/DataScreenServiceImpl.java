@@ -21,6 +21,11 @@ public class DataScreenServiceImpl implements DataScreenService {
     }
 
     @Override
+    public CommonResult<Map<String, Object>> getOpsMetrics(Integer days, boolean fresh) {
+        return CommonResult.successResponse(dataScreenManager.getOpsMetrics(days, fresh));
+    }
+
+    @Override
     public CommonResult<Map<String, Object>> compareGrades(String grades, Integer gradeA, Integer gradeB,
                                                            boolean includeSiteAvg, Integer days) {
         try {

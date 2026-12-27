@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "timestamp": "2026-12-26T13:37:34.282837+00:00",
+  "base_url": "http://127.0.0.1:8080",
+  "problem_id": "P1001",
+  "concurrency": 50,
+  "judge_50c": {
+    "total": 50,
+    "accepted": 50,
+    "errors": 0,
+    "error_rate": 0.0,
+    "wall_total_s": 49.24,
+    "effective_throughput_sps": 1.015,
+    "submit_ack_ms": {
+      "count": 50,
+      "avg": 462.3,
+      "p50": 463.44,
+      "p95": 480.33,
+      "max": 485.76
+    },
+    "e2e_judge_ms": {
+      "count": 50,
+      "avg": 23900.5,
+      "p50": 23537.47,
+      "p95": 45536.25,
+      "max": 47666.41
+    },
+    "non_ac_samples": [],
+    "db_pool_watermark": {
+      "available": true,
+      "samples": 116,
+      "before_active": 0,
+      "peak_active": 7,
+      "max_active_peak": 23,
+      "min_pooling": 10,
+      "max_wait_threads": 0,
+      "max_active_limit": 200
+    }
+  },
+  "rag_fault_isolation": {
+    "rag_container": "hoj-master-hoj-rag-1",
+    "wall_total_s": 25.96,
+    "judge_total": 20,
+    "judge_accepted": 20,
+    "judge_errors": 0,
+    "judge_error_rate": 0.0,
+    "judge_submit_ack_ms": {
+      "count": 20,
+      "avg": 184.97,
+      "p50": 185.17,
+      "p95": 204.73,
+      "max": 214.25
+    },
+    "judge_e2e_ms": {
+      "count": 20,
+      "avg": 9884.08,
+      "p50": 8884.38,
+      "p95": 19041.97,
+      "max": 19074.51
+    },
+    "rag_requests": 8,
+    "rag_statuses": [
+      0,
+      429
+    ],
+    "rag_latency_ms": {
+      "count": 8,
+      "avg": 14057.69,
+      "p50": 3109.19,
+      "p95": 25082.45,
+      "max": 25082.45
+    },
+    "rag_degraded_cleanly": true,
+    "rag_recovered": true,
+    "rag_recovery_hits": 5,
+    "db_pool_watermark": {
+      "available": true,
+      "samples": 62,
+      "before_active": 0,
+      "peak_active": 14,
+      "max_active_peak": 23,
+      "min_pooling": 10,
+      "max_wait_threads": 0,
+      "max_active_limit": 200
+    }
+  },
+  "temp_users_cleaned": 50
+}

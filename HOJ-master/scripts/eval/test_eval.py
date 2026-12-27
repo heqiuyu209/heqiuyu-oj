@@ -17,9 +17,16 @@ class OfflineEvalTest(unittest.TestCase):
     def test_datasets_meet_minimum_counts_and_schemas(self):
         ds = SCRIPT_DIR / "datasets"
         rag = load_jsonl(ds / "rag_cases.jsonl")
-        self.assertGreaterEqual(len(rag), 30)
-        self.assertGreaterEqual(sum(1 for c in rag if not c.get("negative")), 20)
-        self.assertGreaterEqual(sum(1 for c in rag if c.get("negative")), 5)
+        self.assertGreaterEqual(len(rag), 60)
+        self.assertGreaterEqual(sum(1 for c in rag if not c.get("negative")), 45)
+        self.assertGreaterEqual(sum(1 for c in rag if c.get("negative")), 15)
+        rag_slices = {c.get("slice") for c in rag}
+        self.assertTrue({"canonical", "paraphrase", "code_snippet", "cross_doc", "negative_ood", "negative_boundary"}.issubset(rag_slices))
+
+        rag_gen = load_jsonl(ds / "rag_generation_cases.jsonl")
+        self.assertGreaterEqual(len(rag_gen), 15)
+        self.assertGreaterEqual(sum(1 for c in rag_gen if c.get("answerable")), 10)
+        self.assertGreaterEqual(sum(1 for c in rag_gen if not c.get("answerable")), 5)
 
         cbm = load_jsonl(ds / "cbm_cases.jsonl")
         self.assertEqual(len(cbm), 30)
@@ -41,6 +48,35 @@ class OfflineEvalTest(unittest.TestCase):
         self.assertTrue(is_length_compliant("再核对一下题意？"))
         self.assertFalse(is_length_compliant("x" * 46))
 
+        from eval_rag_generation import _quote_supported_by_excerpt
+        excerpt = "第一句是二分查找定义。无关的中间说明句子。第三句是防止死循环。"
+        self.assertTrue(_quote_supported_by_excerpt("第一句是二分查找定义。 第三句是防止死循环。", excerpt))
+        self.assertFalse(_quote_supported_by_excerpt("这是一段完全编造的引用。", excerpt))
+
+        scripts_dir = SCRIPT_DIR.parent
+        if str(scripts_dir) not in sys.path:
+            sys.path.insert(0, str(scripts_dir))
+        import stress_judge_and_isolation as stress
+
+        lat = stress.summarize_latencies([100.0, 200.0, 300.0, 1000.0])
+        self.assertEqual(lat["p50"], 200.0)
+        self.assertEqual(lat["p95"], 1000.0)
+        self.assertEqual(lat["avg"], 400.0)
+
+        pool = stress.summarize_pool_samples(
+            [
+                {"available": True, "activeCount": 2, "activePeak": 5, "poolingCount": 18, "waitThreadCount": 0, "maxActive": 200},
+                {"available": True, "activeCount": 11, "activePeak": 14, "poolingCount": 9, "waitThreadCount": 1, "maxActive": 200},
+            ],
+            before={"available": True, "activeCount": 1, "activePeak": 4, "poolingCount": 19, "waitThreadCount": 0, "maxActive": 200},
+        )
+        self.assertTrue(pool["available"])
+        self.assertEqual(pool["before_active"], 1)
+        self.assertEqual(pool["peak_active"], 11)
+        self.assertEqual(pool["max_active_peak"], 14)
+        self.assertEqual(pool["min_pooling"], 9)
+        self.assertEqual(pool["max_wait_threads"], 1)
+
     def test_offline_fixture_baseline_and_compare_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             baseline_path = Path(tmp) / "baseline.json"
@@ -50,6 +86,12 @@ class OfflineEvalTest(unittest.TestCase):
             self.assertEqual(baseline["mode"], "offline_fixture")
             self.assertEqual(baseline["guardrails"]["overall_pass_rate"], 1.0)
             self.assertGreaterEqual(baseline["rag"]["hit_at_1"], 0.9)
+            self.assertIn("by_slice", baseline["rag"])
+            self.assertEqual(baseline["rag"]["negative_false_positives"], 0)
+            self.assertIn("rag_generation", baseline)
+            self.assertEqual(baseline["rag_generation"]["refusal_accuracy"], 1.0)
+            self.assertEqual(baseline["rag_generation"]["citation_provenance_rate"], 1.0)
+            self.assertEqual(baseline["rag_generation"]["faithfulness_rate"], 1.0)
             self.assertEqual(baseline["cbm"]["anti_spoiler_pass_rate"], 1.0)
             self.assertEqual(baseline["cbm"]["length_compliance_rate"], 1.0)
 
