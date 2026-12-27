@@ -258,6 +258,15 @@ def run_checks(base_url: str, username: str, password: str, judge_pid: str, skip
             obj_detail = f"total={total_q} runId={run_id} gradeStatus={biz_status(http_a, body_a)}"
     record("objective_grading", obj_ok and total_q >= 40, obj_detail)
 
+    http_ops, body_ops, _ = client.call("GET", "/api/admin/data-screen/ops-metrics", params={"days": 30, "fresh": "true"})
+    ops_st = biz_status(http_ops, body_ops)
+    ops_data = (body_ops.get("data") or {}) if isinstance(body_ops, dict) else {}
+    required_ops = ("rag", "cbm", "aiLatency", "judge", "dbPool")
+    has_all_ops = isinstance(ops_data, dict) and all(k in ops_data for k in required_ops)
+    by_scene = (ops_data.get("aiLatency") or {}).get("byScene") if isinstance(ops_data.get("aiLatency"), dict) else None
+    ops_ok = ops_st == 200 and has_all_ops and isinstance(by_scene, list)
+    record("ops_metrics", ops_ok, f"status={ops_st} keys={sorted(ops_data.keys()) if isinstance(ops_data, dict) else None} scenes={len(by_scene) if isinstance(by_scene, list) else None}")
+
     return results
 
 

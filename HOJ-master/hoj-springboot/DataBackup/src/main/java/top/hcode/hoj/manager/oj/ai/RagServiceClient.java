@@ -2,14 +2,19 @@ package top.hcode.hoj.manager.oj.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.http.ConnectionClosedException;
+import org.apache.http.NoHttpResponseException;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpPost;
+import org.apache.http.conn.ConnectTimeoutException;
 import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.entity.ContentType;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -21,6 +26,8 @@ import javax.annotation.PreDestroy;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.*;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -31,7 +38,9 @@ import java.util.concurrent.*;
 /** Fixed operator-configured internal service. No browser cookie or provider key is sent. */
 @Component
 public class RagServiceClient {
+    private static final Logger log = LoggerFactory.getLogger(RagServiceClient.class);
     private static final int STATUS_SYNC_TIMEOUT_MS = 90_000;
+    private static final int TRANSIENT_RETRY_MIN_REMAINING_MS = 3_000;
     @Autowired private ObjectMapper json;
     @Value("${hoj.rag.url:}") private String baseUrl = "";
     @Value("${hoj.rag.shared-key-file:}") private String keyFile = "";
@@ -306,7 +315,7 @@ public class RagServiceClient {
         dto.put("allowedVersions", references);
         dto.put("topK", topK);
         appendMetadataFilters(dto, filter);
-        JsonNode result = post("retrieve", dto, 25000);
+        JsonNode result = postReadOnly("retrieve", dto, 25000);
         return parseAndValidateHits(result, topK, identities, null);
     }
 
@@ -332,7 +341,7 @@ public class RagServiceClient {
         dto.put("topK", topK);
         if (allowedDocIds != null) dto.put("documentIds", new ArrayList<>(allowedDocIds));
         appendMetadataFilters(dto, filter);
-        JsonNode result = post("retrieve", dto, 25000);
+        JsonNode result = postReadOnly("retrieve", dto, 25000);
         return parseAndValidateHits(result, topK, null, allowedDocIds);
     }
 
@@ -393,43 +402,102 @@ public class RagServiceClient {
     protected long now() { return System.currentTimeMillis(); }
 
     protected JsonNode post(String operation, Object body, int timeoutMs) {
+        return postInternal(operation, body, timeoutMs, false);
+    }
+
+    protected JsonNode postReadOnly(String operation, Object body, int timeoutMs) {
+        return postInternal(operation, body, timeoutMs, true);
+    }
+
+    private JsonNode postInternal(String operation, Object body, int timeoutMs, boolean retryTransientReset) {
         byte[] data;
         try { data = json.writeValueAsBytes(body); }
         catch (Exception e) { throw new ObjectiveException(400, "知识库请求无效"); }
-        return exchange(operation, data, ContentType.APPLICATION_JSON, timeoutMs, "ingest".equals(operation) ? KnowledgeLimits.PDF_INGEST_BYTES : 1048576, 262144);
+        return exchange(operation, data, ContentType.APPLICATION_JSON, timeoutMs,
+                "ingest".equals(operation) ? KnowledgeLimits.PDF_INGEST_BYTES : 1048576, 262144, retryTransientReset);
+    }
+
+    static boolean isTransientConnectionReset(Throwable error) {
+        if (error == null) return false;
+        if (error instanceof SocketTimeoutException || error instanceof ConnectTimeoutException
+                || error instanceof InterruptedIOException) {
+            return false;
+        }
+        if (error instanceof NoHttpResponseException || error instanceof ConnectionClosedException) {
+            return true;
+        }
+        if (error instanceof SocketException) {
+            String msg = error.getMessage();
+            if (msg == null) return false;
+            String lower = msg.toLowerCase(Locale.ROOT);
+            return lower.contains("reset") || lower.contains("broken pipe")
+                    || lower.contains("closed") || lower.contains("aborted");
+        }
+        return false;
     }
 
     protected JsonNode exchange(String operation, byte[] data, ContentType type, int timeoutMs, int maxRequest, int maxResponse) {
+        return exchange(operation, data, type, timeoutMs, maxRequest, maxResponse, false);
+    }
+
+    protected JsonNode exchange(String operation, byte[] data, ContentType type, int timeoutMs, int maxRequest, int maxResponse,
+                                boolean retryTransientReset) {
         URI uri = endpoint(operation);
         if (data.length > maxRequest) throw new ObjectiveException(400, "知识库请求过长，请减少资料内容");
-        byte[] key = key();
-        String id = UUID.randomUUID().toString().replace("-", ""), end = Long.toString(now() + timeoutMs);
-        HttpPost request = new HttpPost(uri); request.setEntity(new ByteArrayEntity(data, type));
-        request.setHeader("X-HOJ-Request-Id", id); request.setHeader("X-HOJ-Deadline", end);
-        request.setHeader("X-HOJ-Signature", signature(key, uri.getPath(), id, end, data)); request.setHeader("Accept", "application/json");
-        Arrays.fill(key, (byte) 0);
-        request.setConfig(RequestConfig.custom()
-                .setConnectTimeout(3000)
-                .setConnectionRequestTimeout(1000)
-                .setSocketTimeout(timeoutMs)
-                .build());
-        ScheduledFuture<?> deadline = deadlines.schedule(request::abort, timeoutMs, TimeUnit.MILLISECONDS);
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
-            int status = response.getStatusLine().getStatusCode();
-            boolean video="probe-video".equals(operation)||"transcribe-video".equals(operation);
-            if(video&&(status==400||status==404||status==409||status==503))throw videoFailure(readResult(response,4096),status);
-            if (status == 409) throw new ObjectiveException(409, "知识库版本冲突，请刷新任务状态");
-            if (status == 400 && ("extract-pdf".equals(operation) || "extract-pdf-ocr".equals(operation))) throw pdfFailure(readResult(response, 4096));
-            if (status == 503 && "extract-pdf-ocr".equals(operation)) throw new ObjectiveException(503, "本地 OCR 尚未就绪，请联系管理员检查识别组件");
-            if (status == 400 && "ingest".equals(operation)) throw new ObjectiveException(400, "资料无法入库，请检查正文格式或减少内容");
-            if (status == 429) throw new ObjectiveException(429, "知识库检索繁忙，请稍后再试");
-            if (status != 200 || response.getEntity() == null) throw new ObjectiveException(503, "知识库服务暂不可用，请稍后再试");
-            JsonNode result = readResult(response, maxResponse);
-            if (System.currentTimeMillis() >= Long.parseLong(end)) throw new ObjectiveException(503, "知识库检索超时，请重试");
-            return result;
-        } catch (ObjectiveException e) { throw e; }
-        catch (Exception e) { throw new ObjectiveException(503, "知识库服务连接失败或超时，请稍后再试"); }
-        finally { deadline.cancel(false); }
+        long wallStart = System.currentTimeMillis();
+        long wallDeadline = wallStart + timeoutMs;
+        int maxAttempts = retryTransientReset ? 2 : 1;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            long remainingMs = attempt == 0 ? timeoutMs : wallDeadline - System.currentTimeMillis();
+            if (remainingMs <= 0) {
+                throw new ObjectiveException(503, "知识库检索超时，请重试");
+            }
+            int attemptTimeoutMs = (int) Math.min(timeoutMs, remainingMs);
+            byte[] key = key();
+            String id = UUID.randomUUID().toString().replace("-", "");
+            String end = Long.toString(now() + attemptTimeoutMs);
+            HttpPost request = new HttpPost(uri);
+            request.setEntity(new ByteArrayEntity(data, type));
+            request.setHeader("X-HOJ-Request-Id", id);
+            request.setHeader("X-HOJ-Deadline", end);
+            request.setHeader("X-HOJ-Signature", signature(key, uri.getPath(), id, end, data));
+            request.setHeader("Accept", "application/json");
+            Arrays.fill(key, (byte) 0);
+            request.setConfig(RequestConfig.custom()
+                    .setConnectTimeout(Math.min(3000, attemptTimeoutMs))
+                    .setConnectionRequestTimeout(Math.min(1000, attemptTimeoutMs))
+                    .setSocketTimeout(attemptTimeoutMs)
+                    .build());
+            ScheduledFuture<?> deadline = deadlines.schedule(request::abort, attemptTimeoutMs, TimeUnit.MILLISECONDS);
+            try (CloseableHttpResponse response = httpClient.execute(request)) {
+                int status = response.getStatusLine().getStatusCode();
+                boolean video = "probe-video".equals(operation) || "transcribe-video".equals(operation);
+                if (video && (status == 400 || status == 404 || status == 409 || status == 503)) throw videoFailure(readResult(response, 4096), status);
+                if (status == 409) throw new ObjectiveException(409, "知识库版本冲突，请刷新任务状态");
+                if (status == 400 && ("extract-pdf".equals(operation) || "extract-pdf-ocr".equals(operation))) throw pdfFailure(readResult(response, 4096));
+                if (status == 503 && "extract-pdf-ocr".equals(operation)) throw new ObjectiveException(503, "本地 OCR 尚未就绪，请联系管理员检查识别组件");
+                if (status == 400 && "ingest".equals(operation)) throw new ObjectiveException(400, "资料无法入库，请检查正文格式或减少内容");
+                if (status == 429) throw new ObjectiveException(429, "知识库检索繁忙，请稍后再试");
+                if (status != 200 || response.getEntity() == null) throw new ObjectiveException(503, "知识库服务暂不可用，请稍后再试");
+                JsonNode result = readResult(response, maxResponse);
+                if (System.currentTimeMillis() >= wallDeadline) throw new ObjectiveException(503, "知识库检索超时，请重试");
+                return result;
+            } catch (ObjectiveException e) {
+                throw e;
+            } catch (Exception e) {
+                long leftAfterError = wallDeadline - System.currentTimeMillis();
+                if (retryTransientReset && attempt == 0 && leftAfterError >= TRANSIENT_RETRY_MIN_REMAINING_MS
+                        && isTransientConnectionReset(e)) {
+                    log.warn("RAG transient connection reset on {} ({}), retrying once with {}ms remaining",
+                            operation, e.getClass().getSimpleName(), leftAfterError);
+                    continue;
+                }
+                throw new ObjectiveException(503, "知识库服务连接失败或超时，请稍后再试");
+            } finally {
+                deadline.cancel(false);
+            }
+        }
+        throw new ObjectiveException(503, "知识库服务连接失败或超时，请稍后再试");
     }
 
     private JsonNode readResult(CloseableHttpResponse response, int limit) throws IOException {
