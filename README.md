@@ -1,93 +1,175 @@
-# CDUTETC · 成理工程在线测评与智能训练平台
+<div align="center">
 
-<p align="left">
-  <img src="./HOJ-master/hoj-vue/public/cdutetc.webp" width="96" alt="CDUTETC 校徽" />
+<img src="./HOJ-master/hoj-vue/public/cdutetc.webp" width="88" alt="CDUTETC Logo" />
+
+<h1>CDUTETC Online Judge</h1>
+
+<p>面向高校算法教学与 XCPC 集训的在线评测、OI-Wiki 多语言知识库检索（RAG）与智能训练平台。</p>
+
+<p>基于 <a href="https://github.com/HimitZH/HOJ">HimitZH/HOJ</a> 深度演进，配套离线检索引擎仓库见 <a href="https://github.com/heqiuyu209/AlgoYu-RAG">heqiuyu209/AlgoYu-RAG</a>。</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Java-8-007396?logo=openjdk&logoColor=white" alt="Java 8" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-2.2.6-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 2.2.6" />
+  <img src="https://img.shields.io/badge/Vue-2.6-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 2.6" />
+  <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.0" />
+  <img src="https://img.shields.io/badge/RAG-Qdrant%20%2B%20BGE--M3-DC244C" alt="Qdrant + BGE-M3" />
+  <img src="https://img.shields.io/badge/MCP-Server-0F766E" alt="MCP Server" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT" /></a>
 </p>
 
-[![Java](https://img.shields.io/badge/Java-8-informational)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.2.6.RELEASE-success)](https://spring.io/projects/spring-boot)
-[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2.2.1.RELEASE-success)](https://spring.io/projects/spring-cloud-alibaba)
-[![MySQL](https://img.shields.io/badge/MySQL-8.0-blue)](https://www.mysql.com/)
-[![Redis](https://img.shields.io/badge/Redis-5.0.9-red)](https://redis.io/)
-[![Nacos](https://img.shields.io/badge/Nacos-1.4.2-267DF7)](https://nacos.io/)
-[![Vue](https://img.shields.io/badge/Vue-2.6-success)](https://v2.vuejs.org/)
+<p>
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#核心能力">核心能力</a> ·
+  <a href="#实测指标与回归基准">实测指标</a> ·
+  <a href="#目录结构">目录结构</a> ·
+  <a href="#快速启动与构建">快速启动</a> ·
+  <a href="#上云部署与一键发布包迁移">上云迁移</a>
+</p>
 
-面向 **成理工程算法学习与 XCPC 集训** 的在线测评、本地知识库检索（RAG）与智能训练平台，基于开源 [HOJ](https://github.com/HimitZH/HOJ) 深度定制演进。当前仓库：[heqiuyu209/heqiuyu-oj](https://github.com/heqiuyu209/heqiuyu-oj)。
+<p>
+  专题文档：<a href="./HOJ-master/hoj-deploy/README.md">部署与热更新</a> ·
+  <a href="./HOJ-master/hoj-mcp/README.md">MCP 接入</a> ·
+  <a href="./HOJ-master/hoj-vue/README.md">前端说明</a> ·
+  <a href="./HOJ-master/sqlAndsetting/README.md">数据库迁移</a> ·
+  <a href="./HOJ-master/scripts/rating/README.md">Rating 模型</a>
+</p>
 
-> 相关指南：[部署与热更新指南](./HOJ-master/hoj-deploy/README.md) · [前端说明](./HOJ-master/hoj-vue/README.md) · [数据库与迁移说明](./HOJ-master/sqlAndsetting/README.md)
-
----
-
-## 一、核心能力总览
-
-### 1. 在线测评、客观题与赛训体系
-- **多语言与全题型测评**：支持 `C / C++ (11/17/20, O2) / Java / Python3 / Go / Rust / JS / PHP / Ruby / C#` 等 20 种运行环境；支持普通测评、SPJ（testlib）、交互题、子任务分组、文件 IO 与在线自测。
-- **客观题与混合组卷**：支持单选、多选、判断与程序/结果填空客观题独立练习及比赛混合组卷。
-- **站内 Rating 与题目难度定级**：支持计分赛 Rating 结算与榜单展示，并按提交表现与题目样本校准题目 Rating。
-- **远程判题与策略收口**：支持 Codeforces / GYM / AtCoder / NowCoder 等远程题库同步与多端账号关联；比赛和训练支持按 `ALLOW_SYNC`、`ALLOW_PLUGIN_SUBMIT`、`ALLOW_PERSONAL_COOKIE`、`ALLOW_PUBLIC_POOL` 细粒度控制提交方式（全站公共池默认关闭），并修复可信代理 `X-Real-IP` / IPv6 归属地获取。
-
-### 2. 本地知识库、异步管线与 RAG 检索
-- **多格式异步入库**：支持 Markdown、TXT、PDF 原件（含扫描件逐页 OCR）及本地 MP4/WebM 视频或 **B 站 / 直链视频在线抓取**（后台异步 `DOWNLOAD → PROBE → TRANSCRIBE`，本地只读 `faster-whisper-small` 识别）。
-- **确定性文本清洗与共享审查闸门**：
-  - 提取/转写后自动保留代码块（```` ``` ```` / `` ` ``）与 LaTeX 公式（`$...$` / `$$...$$`），清除零宽字符、孤立页码、PDF 中文断行与多余空行。
-  - 所有资料可先进入 **全管理员共享的「待审查队列」**，对照 PDF/视频原件一键清洗并人工复核后，再显式触发向量化入库与版本发布。
-- **本地离线 CPU 检索**：通过只读 `bge-m3` 与 `mMARCO MiniLM (ONNX)` 重排在本地 `hoj-rag` 容器完成切片、上下文增强与检索，严格由 HOJ 服务端二次校验发布版本与访问权限。
-- **可配置学习路线**：后台支持可视化维护「阶段 / 小节 / Markdown 讲义 / 关联题号 / 知识库资料引用」，并兼容保留学生历史学习进度。
-
-### 3. AI 助教、学习记忆与出题助手
-- **公共模型池与个人 Key 分级**：管理员可在「系统配置 → AI 模型池」维护团队公共 OpenAI 兼容模型（AES-GCM 加密存储、上游 `/models` 拉取与每日配额）；队员也可配置个人 Key（优先使用且不占公共额度）；比赛期间服务端强制禁用 AI 辅助。
-- **学习画像与提交轨迹助教**：
-  - 结合 `learning_claim` 错因记忆库与 C/C++ 代码习惯检测（未解决记忆随重判翻盘联动更新），在助教对话中提供针对性反问与讲义引用引导。
-  - 自动提取同用户同题近期判题演变与精简行级 Diff 注入助教上下文。
-- **出题人 AI Agent & 同学互助提问**：支持后台辅助起草题面与数据方案；首页集成讨论区「求助」分类的互助问答与最佳回答采纳。
-
-### 4. 比赛监考、学级数据大屏与关注动态
-- **比赛监考体系**：支持前台 L1 页面行为取证、配合 **HOJKit** 浏览器插件的 L2 心跳提交门禁，以及后台实时监考大屏与风险评分。
-- **嵌入式数据大屏与学级对比**：统计全站及分年级（支持学号自动识别入学年份）的活跃率、人均 AC 趋势、能力雷达、黑马榜、掉队预警与算法方向王者榜。
-- **用户关注与全站双语**：支持关注队员并查看公开题活跃动态；前台与管理后台全面对齐 CDUTETC 青黛浅/深色主题，并完整支持 `简体中文 / English` 一键切换。
+</div>
 
 ---
 
-## 二、仓库结构
+## 系统架构
 
-```text
-HOJ-master/                     # Git 根目录
-├── README.md                   # 仓库总览（本文件）
-└── HOJ-master/                 # 主应用目录
-    ├── compose.yaml            # 核心基础 Compose（MySQL / Redis / Nacos / Backend / Judge / Frontend / Worker）
-    ├── compose.dev.yaml        # 本地开发热更新覆盖配置
-    ├── compose.rag.yaml        # 本地 RAG 服务覆盖（BGE-M3 + Qdrant）
-    ├── compose.video.yaml      # 本地视频转写覆盖（faster-whisper-small）
-    ├── compose.rag-rerank.yaml # 离线重排模型覆盖（mMARCO MiniLM）
-    ├── compose.rag-context.yaml# 上下文投影与 ONNX 加速覆盖
-    ├── hoj-springboot/         # Java 8 Maven 多模块后端（api / DataBackup / JudgeServer）
-    ├── hoj-vue/                # Vue 2 + Element UI 前台与后台前端
-    ├── hoj-scrollBoard/        # 比赛滚榜服务
-    ├── hoj-deploy/             # Dockerfile、Nginx 反向代理与 dev.ps1 / update.ps1 脚本
-    └── sqlAndsetting/          # 全量建库与幂等增量 SQL 迁移、fresh-init 校验脚本
+系统分为客户端协同、业务后端与隔离计算三层。赛中与虚拟参赛（VP）的 AI 禁用策略、资料版本可见性与方法级 Shiro 权限均在服务端强制校验。
+
+```mermaid
+flowchart LR
+  subgraph Client["客户端与外部协同"]
+    VUE["hoj-vue (Nginx :8080)"]
+    KIT["HOJKit (Chrome MV3 监考与 CF/VP 桥接)"]
+    MCP["hoj-mcp (Codex / DeepSeek MCP Server)"]
+  end
+
+  subgraph Core["业务后端与安全围栏"]
+    API["DataBackup (Spring Boot + Shiro 方法级鉴权)"]
+    GUARD["AiAccessGuard (赛中与 VP 四层 403 熔断)"]
+    LEARN["学习与训练引擎 (94 节点技能树 / 双链复盘 / TRD / CBM)"]
+    API --> GUARD
+    API --> LEARN
+  end
+
+  subgraph Infra["隔离计算与持久化"]
+    JUDGE["JudgeServer (20 语言沙箱 / SPJ / 交互判题)"]
+    RAG["hoj-rag (AlgoYu-RAG :8097 HMAC 签名检索与转写)"]
+    DB["MySQL 8.0 + Redis + Nacos (161 表 / 127.0.0.1 端口收敛)"]
+  end
+
+  VUE --> API
+  KIT --> API
+  MCP --> GUARD
+  API --> JUDGE
+  API --> RAG
+  API --> DB
 ```
 
 ---
 
-## 三、本地开发与构建命令
+## 核心能力
 
-### 1. 本地 Docker 开发栈（含热更新与按需启停）
+### 1. 全题型评测与远程赛训
 
-在 Git 根目录 `d:\IDEA\HOJ-master` 下使用运维脚本：
+- **多语言与全题型判题**：支持 20 种运行环境以及普通评测、SPJ（testlib）、交互题、子任务分组、文件 IO 与在线自测。
+- **客观题与混合组卷**：支持单选、多选、判断与填空题独立练习、公开题集自测与比赛混合组卷；错题支持一键记入复盘时间线。
+- **站内 Rating 与题目定级**：计分赛结算 Rating 与榜单，并结合提交表现校准题目难度。
+- **远程判题与 HOJKit 桥接**：支持 Codeforces、AtCoder 与 NowCoder 题库同步、短码归属核验及四维远程提交策略（`ALLOW_SYNC`、`ALLOW_PLUGIN_SUBMIT`、`ALLOW_PERSONAL_COOKIE`、`ALLOW_PUBLIC_POOL`，公共池默认关闭）。配合 **HOJKit**（`v0.17.13`）可在练习、比赛（`/contest/:cid/problem/:displayId`）与远程 VP 中直接发起后台提交，覆盖 `C++ 17/20/23`、`Python 3`、`PyPy 3` 与 `Java`，并在设置页和题页提供在线状态、版本号与 HTTPS/HTTP 桥接权限自检。
+
+### 2. OI-Wiki 多语言讲义管线与离线 RAG
+
+- **多格式异步入库**：支持 Markdown、TXT、PDF 原件（逐页 OCR、大纲目录跳转与空白页折叠审查）、本地视频及 B 站/直链异步抓取（`DOWNLOAD -> PROBE -> TRANSCRIBE`，基于 `faster-whisper-small`）。
+- **两阶段 OI-Wiki 讲义生成**：视频字幕清洗与 AI 术语校订后，自动提炼教学脉络、原理推导、复杂度对比、易错点与关键时间轴索引，并补齐可运行的 `C++ / Python / Java` 三语言代码块。阅读页将连续三语言块渲染为可切换 Tab（记忆语言偏好、一键复制），附带右侧粘性目录（TOC）与安全的原视频时间点跳转。
+- **共享审查闸门与本地离线检索**：资料经全管理员共享「待审查队列」复核后发布，一键挂载到学习路线与技能树节点。检索通过 [heqiuyu209/AlgoYu-RAG](https://github.com/heqiuyu209/AlgoYu-RAG) 在本地 CPU 完成 `BGE-M3` 检索、`context_r1` 上下文投影与 `mMARCO MiniLM` ONNX 重排；服务端实施版本可见性二次核对、口语查询规范化与单文档多样性上限。
+
+### 3. XCPC 学习工作台
+
+- **可扩展 DAG 算法技能树**：沿用 8 大领域 94 节点并改为数据驱动配置（领域、节点、前置依赖与坐标均可扩展），结合做题证据输出 `0-100` 熟练度、三态卡片、贝塞尔依赖连线及关联讲义/推荐题抽屉。
+- **双链复盘时间线**：`learning_review_note` 支持 Markdown、KaTeX、`#标签` 以及 `@problem`、`@doc`、`@vp`、`@topic` 双向引用；打通做题页笔记、VP 赛后复盘卡与客观题错题一键沉淀。
+- **TRD 算法模板库**：支持个人私有与集训队共享模板，可从 OI-Wiki 讲义代码块一键收藏，并支持勾选模板导出紧凑双栏、带自动目录的可打印比赛纸质模板册（PDF）。
+
+### 4. 受控 AI 助教、CBM 云朵与 MCP 协议
+
+- **分级模型池与四层赛中熔断**：管理员可在后台维护 AES-GCM 加密的团队公共 OpenAI 兼容模型池与每日配额；队员可配置个人 Key（不占公共额度）。正式赛与 VP 期间由 `AiAccessGuard` 在服务端统一返回 `403`，阻断题面提醒、助教对话、知识库生成与 MCP 调用。
+- **CBM 题面约束云朵与错因记忆**：连续失利后按非剧透规则定位题面关键约束并弹出检查提示，联动 `learning_claim` 错因记忆库与 C/C++ 代码习惯检测。
+- **外部 Agent 接入（HOJ MCP Server）**：内置 `HOJ-master/hoj-mcp`（Python 标准 MCP Server，支持 `stdio` 与 `Streamable HTTP`），使用 `SHA-256` 哈希存储的 `user_api_token`（区分 `student` / `admin` 作用域与撤销过期），提供 10 个工具与 3 套集训教练 Prompt 模板，可直接挂载 Codex 或 DeepSeek Harness。
+
+### 5. 比赛监考与运营可观测大屏
+
+- **双层监考体系**：前台 L1 失焦/粘贴行为取证配合 HOJKit L2 心跳提交门禁，后台提供实时监考大屏与风险评分。
+- **运营与学级大屏**：`DataScreen` 展示年级活跃度、人均 AC 趋势、能力雷达与黑马榜，并接入 `/api/admin/data-screen/ops-metrics` 实时监控 RAG 零命中率、CBM 点击/关闭率、分场景 AI `P50/P95` 延迟、判题 `P95` 耗时与 Druid 连接池水位。
+
+---
+
+## 实测指标与回归基准
+
+以下指标来自仓库内 `HOJ-master/scripts/eval/reports/live_baseline.json` 与本地验证脚本实测输出（CPU 离线检索，无外网模型下载）。
+
+| 评测维度 | 样本规模 | 实测结果 |
+| --- | --- | --- |
+| RAG 检索层 | 66 例（48 正向 + 18 负向） | `Hit@1 = 100%`（48/48），`Recall@5 = 100%`，`MRR = 1.00`，域外负样本误召回 `0/8`，边界负样本误召回 `1/10`，`P95 = 1.75 s` |
+| RAG 生成层 | 16 例（10 可答 + 6 拒答） | 无依据拒答准确率 `100%`（6/6），引用溯源准确率 `100%`（10/10），事实覆盖率 `100%`，忠实度 `90%`（9/10） |
+| CBM 题面约束云朵 | 30 例真实公开题 | 召回率 `100%`（15/15），精确率 `93.8%`（15/16），防剧透合规率 `100%` |
+| 安全围栏 | 14 例赛中/越权/注入 | 拦截与合规通过率 `100%`（14/14） |
+| 工程与判题回归 | 后端单测 / 多语言矩阵 / SQL | `DataBackup` 单测 `1,202` 项 `0` 失败；`C++17 / Python3 / Java` × `AC / WA / TLE / CE` 矩阵 `12/12` 通过；42 份 SQL 挂载空库初始化与双轮重放 `161` 表零差异 |
+
+复现验证命令如下。
 
 ```powershell
-# 启动已有环境（自动保留已启用的 RAG / 视频 / 重排覆盖）
+python .\HOJ-master\scripts\verify-hoj-e2e.py
+python .\HOJ-master\scripts\verify-judge-matrix.py
+python .\HOJ-master\scripts\eval\run_eval.py
+python .\HOJ-master\sqlAndsetting\verify-fresh-init.py --output .\fresh-init-report
+```
+
+---
+
+## 目录结构
+
+```text
+heqiuyu-oj/                         # Git 根目录
+├── README.md                       # 仓库总览（本文件）
+├── LICENSE                         # MIT 许可证
+└── HOJ-master/                     # 主应用目录
+    ├── compose.yaml                # 核心基础栈（MySQL / Redis / Nacos / Backend / Judge / Frontend / Worker）
+    ├── compose.dev.yaml            # 本地开发热更新覆盖
+    ├── compose.cloud.yaml          # 云端部署收敛配置
+    ├── compose.rag.yaml            # 本地 RAG 服务覆盖（BGE-M3 + Qdrant）
+    ├── compose.video.yaml          # 本地视频转写覆盖（faster-whisper-small）
+    ├── compose.rag-rerank.yaml     # 离线重排覆盖（mMARCO MiniLM）
+    ├── compose.rag-context.yaml    # 上下文投影与 ONNX 加速覆盖
+    ├── hoj-springboot/             # Java 8 Maven 多模块（api / DataBackup / JudgeServer）
+    ├── hoj-vue/                    # Vue 2 + Element UI 前台与后台
+    ├── hoj-mcp/                    # Python 标准 MCP Server 与 3 套教练 Prompt 模板
+    ├── hoj-scrollBoard/            # 比赛滚榜静态资源
+    ├── hoj-deploy/                 # Dockerfile、Nginx 配置与 dev.ps1 / update.ps1 / backup 脚本
+    ├── scripts/                    # E2E 验收、判题矩阵、压测、评测与发布包导出导入脚本
+    └── sqlAndsetting/              # 全量建库、42 份初始化/幂等增量 SQL 与空库校验脚本
+```
+
+---
+
+## 快速启动与构建
+
+### 1. 本地 Docker 开发栈
+
+在 Git 根目录使用运维脚本启停现有环境，保留全部已启用的 RAG、视频与重排覆盖，并保留持久化数据卷（切勿执行 `down -v`）。
+
+```powershell
 .\HOJ-master\hoj-deploy\dev.ps1 up
-
-# 查看服务状态 / 跟踪前端开发日志
 .\HOJ-master\hoj-deploy\dev.ps1 status
-.\HOJ-master\hoj-deploy\dev.ps1 logs
-
-# 停止整套服务（保留容器与持久化数据卷，切勿使用 down -v）
 .\HOJ-master\hoj-deploy\dev.ps1 stop
 ```
 
-如需手动以完整覆盖启动 RAG 与视频能力：
+如需手动带完整覆盖启动，运行以下命令。
 
 ```powershell
 docker compose -p hoj-master --env-file .\HOJ-master\.env.rag.local `
@@ -96,21 +178,23 @@ docker compose -p hoj-master --env-file .\HOJ-master\.env.rag.local `
   -f .\HOJ-master\compose.rag-rerank.yaml -f .\HOJ-master\compose.rag-context.yaml up -d
 ```
 
-开发模式默认访问入口：
-- **OJ 前台 & 后台**：`http://localhost:8080/home`
-- **后端 API 端口**：`http://127.0.0.1:6688`
+默认本地入口为前台与后台 `http://localhost:8080/home` 以及后端 API `http://127.0.0.1:6688`。
 
-### 2. 后端 Java 8 镜像重建与前端构建
+### 2. 后端构建、单测与前端生产构建
+
+生产后端必须使用 Java 8 镜像构建验证与 Lombok `1.16.10` 的兼容性。宿主机 JDK 执行 Maven 单测时可通过 `-Dlombok.version=1.18.36` 覆盖注解处理器版本。
 
 ```powershell
-# 校验 Compose 配置
+# 校验 Compose 配置并重建 Java 8 后端与前端镜像
 docker compose -f .\HOJ-master\compose.yaml config --quiet
-
-# 重建 Java 8 生产后端镜像并热替换运行容器（校验 Lombok 1.16.10 与 Java 8 兼容性）
 docker compose -p hoj-master --env-file .\HOJ-master\.env.rag.local `
-  -f .\HOJ-master\compose.yaml -f .\HOJ-master\compose.dev.yaml `
-  -f .\HOJ-master\compose.rag.yaml -f .\HOJ-master\compose.video.yaml `
-  -f .\HOJ-master\compose.rag-rerank.yaml -f .\HOJ-master\compose.rag-context.yaml up -d --build --no-deps hoj-backend hoj-planning-worker
+  -f .\HOJ-master\compose.yaml -f .\HOJ-master\compose.rag.yaml `
+  -f .\HOJ-master\compose.video.yaml -f .\HOJ-master\compose.rag-rerank.yaml `
+  -f .\HOJ-master\compose.rag-context.yaml build hoj-backend hoj-frontend
+
+# 运行后端单元测试
+mvn -f .\HOJ-master\hoj-springboot\pom.xml -pl DataBackup -am test `
+  "-Dlombok.version=1.18.36" "-DskipTests=false" "-Dmaven.test.skip=false"
 
 # 前端生产构建（Node 22 需启用 legacy OpenSSL provider）
 Set-Location .\HOJ-master\hoj-vue
@@ -119,33 +203,25 @@ $env:NODE_OPTIONS='--openssl-legacy-provider'
 npm run build
 ```
 
-### 3. SQL 迁移与全新初始化验证
+---
 
-所有增量库表变更统一维护在 `HOJ-master/sqlAndsetting/`（含 `USE hoj;` 与幂等检查），并挂载到 `compose.yaml` 的 `/docker-entrypoint-initdb.d/`。可使用独立无网络一次性 MySQL 容器校验全新初始化幂等性：
+## 上云部署与一键发布包迁移
+
+当云服务器算力有限时，推荐在本地高配机器完成全部 PDF OCR、视频转写与 `bge-m3` 向量化入库，再使用一键脚本打包迁入云端。
 
 ```powershell
-python .\HOJ-master\sqlAndsetting\verify-fresh-init.py --output .\fresh-init-report
+# 本地导出全量教学发布包（含讲义、Qdrant 索引、媒体、题目测试点、训练、客观题集、技能树与公共 TRD）
+python .\HOJ-master\scripts\export-knowledge-bundle.py --include-all --output .\hoj-public-beta-bundle.tar.gz
+
+# 目标环境预演校验后正式导入
+python .\HOJ-master\scripts\import-knowledge-bundle.py --bundle .\hoj-public-beta-bundle.tar.gz --dry-run
+python .\HOJ-master\scripts\import-knowledge-bundle.py --bundle .\hoj-public-beta-bundle.tar.gz
 ```
 
----
-
-## 四、云服务器部署与「本地预处理」迁移指南
-
-当云服务器 CPU / 内存资源有限时，**推荐在本地高配机器完成全部 PDF OCR、视频转写与向量化入库后，再整体迁移上云**：
-
-1. **云端负载差异**：批量 PDF OCR、`faster-whisper-small` 语音转写与整书 `bge-m3` 向量化计算密集；预先在本地入库后，线上只需处理单次用户提问向量检索，压力大幅降低。
-2. **迁移携带的 5 份持久化数据**：
-   - **MySQL `hoj` 库导出**：包含题目、测试点元信息、用户与知识库文档/PDF 原件及发布版本状态。
-   - **`hoj-local-testcases` 与 `hoj-local-files` 卷**：题目测试数据与轮播图等静态资源。
-   - **`hoj-local-rag-data` 卷**：本地已构建完成的 Qdrant 向量索引与 `state.sqlite3` / `context-r1.sqlite3`（上云即用，无需重新索引）。
-   - **`hoj-local-knowledge-media` 卷**：已抓取或上传的课程视频原件（如线上需提供原视频回看）。
-   - **`hoj-local-ai-secrets` 与 `hoj-local-remote-secrets` 卷**：AES-GCM 主密钥卷；若迁移的 MySQL 中包含已加密的 AI 模型 Key 或个人远程判题凭据，需同步迁移以正常解密。
-3. **内存建议**：线上启用 `hoj-rag`（加载约 2.27 GB `bge-m3` 权重）+ MySQL + Redis + Nacos + SpringBoot + JudgeServer 建议服务器内存 **≥ 8 GB**；低配机型若仅启用 OJ 测评与客观题，可暂不挂载 RAG 覆盖配置或将 `hoj-rag` 部署到独立计算节点。
-
-更多生产 Nginx、HTTPS 与多节点说明见 [HOJ-master/hoj-deploy/README.md](./HOJ-master/hoj-deploy/README.md) 与 [HOJ-master/sqlAndsetting/README.md](./HOJ-master/sqlAndsetting/README.md)。
+云端启用 `hoj-rag`（加载约 `2.27 GB` `bge-m3` 权重）连同 MySQL、Redis、Nacos、Spring Boot 与 JudgeServer 时建议内存不少于 `8 GB`。如需解密迁移库中已保存的 AI 模型 Key 或个人远程凭据，需同步迁移 `hoj-local-ai-secrets` 与 `hoj-local-remote-secrets` 密钥卷。更多说明见 [HOJ-master/hoj-deploy/README.md](./HOJ-master/hoj-deploy/README.md)。
 
 ---
 
-## 五、致谢
+## 许可证与致谢
 
-本项目底层评测内核与基础工程脚手架源自 [HimitZH/HOJ](https://github.com/HimitZH/HOJ)，特此致谢上游开源作者及社区贡献者。
+本项目采用 [MIT License](./LICENSE) 开源。底层评测内核与基础工程脚手架源自 [HimitZH/HOJ](https://github.com/HimitZH/HOJ)，感谢上游作者与社区贡献者。
