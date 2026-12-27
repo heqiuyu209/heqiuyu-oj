@@ -39,6 +39,9 @@ public class CodeforcesBrowserSubmitManager {
     private static final Pattern CF_KEY = Pattern.compile("cf:contest:([1-9][0-9]{0,18}):([A-Z][A-Z0-9]{0,15})");
     private static final Pattern CPP = Pattern.compile("(?i)^(?:GNU\\s+)?(?:C|G)\\+\\+\\s*(17|20|23)(?:\\b|$)");
     private static final Pattern CPP_PLAIN = Pattern.compile("(?i)^(?:GNU\\s+)?(?:C|G)\\+\\+(?:\\s+With\\s+O2)?$");
+    private static final Pattern PYTHON3 = Pattern.compile("(?i)^python\\s*3(?:\\b|[._ -]|$)");
+    private static final Pattern PYPY3 = Pattern.compile("(?i)^pypy\\s*3(?:\\b|[._ (-]|$)");
+    private static final Pattern JAVA = Pattern.compile("(?i)^java(?:\\b|$)");
     private static final String DEFAULT_CPP_STANDARD = "17";
     private static final String VERIFIED = "a.platform='CODEFORCES' AND a.verified_identity=a.handle_key AND u.status=0";
     private static final String PUBLIC_PRACTICE = "auth=1 AND (is_group=0 OR is_group IS NULL)"
@@ -125,7 +128,7 @@ public class CodeforcesBrowserSubmitManager {
                 || input.requestId == null || !input.requestId.matches("[A-Za-z0-9_-]{16,64}")
                 || !token(input.claim)) throw new ObjectiveException(400, "题目、源码或提交凭据无效");
         String standard = standard(input.language);
-        if (standard == null) throw new ObjectiveException(400, "请选择 C++17、C++20 或 C++23");
+        if (standard == null) throw new ObjectiveException(400, "请选择 C++17/20/23、Python 3、PyPy 3 或 Java");
         TargetScope scope = resolveScope(input.problem, input.trainingId, input.groupId, input.contestId, input.displayId, input.virtualRunId, user);
         if (scope.virtualRunId != null && !Objects.equals(input.accountId, scope.vpAccountId)) {
             throw new ObjectiveException(403, "请使用本轮 VP 关联的 Codeforces 账号");
@@ -234,6 +237,19 @@ public class CodeforcesBrowserSubmitManager {
             reply.put("standard", job.get("cpp_standard"));
             reply.put("code", job.get("code"));
             reply.put("codeHash", job.get("code_hash"));
+            if (job.get("cid") != null) reply.put("cid", String.valueOf(job.get("cid")));
+            if (job.get("tid") != null) reply.put("tid", String.valueOf(job.get("tid")));
+            if (job.get("gid") != null) reply.put("gid", String.valueOf(job.get("gid")));
+            if (job.get("display_id") != null) reply.put("displayId", String.valueOf(job.get("display_id")));
+            if (job.get("virtual_run_id") != null) {
+                long vrunId = number(job.get("virtual_run_id"));
+                reply.put("virtualRunId", String.valueOf(vrunId));
+                Map<String, Object> vrun = one("SELECT cid, tid FROM contest_virtual_run WHERE id=? LIMIT 1", vrunId);
+                if (vrun != null) {
+                    if (vrun.get("cid") != null) reply.put("cid", String.valueOf(vrun.get("cid")));
+                    if (vrun.get("tid") != null) reply.put("tid", String.valueOf(vrun.get("tid")));
+                }
+            }
             return reply;
         });
     }
@@ -792,7 +808,11 @@ public class CodeforcesBrowserSubmitManager {
         String trimmed = label.trim();
         Matcher match = CPP.matcher(trimmed);
         if (match.find()) return match.group(1);
-        return CPP_PLAIN.matcher(trimmed).matches() ? DEFAULT_CPP_STANDARD : null;
+        if (CPP_PLAIN.matcher(trimmed).matches()) return DEFAULT_CPP_STANDARD;
+        if (PYTHON3.matcher(trimmed).find()) return "PY3";
+        if (PYPY3.matcher(trimmed).find()) return "PYPY3";
+        if (JAVA.matcher(trimmed).find()) return "JAVA";
+        return null;
     }
     private static ObjectiveException conflict(String message) { return new ObjectiveException(409, message); }
 }

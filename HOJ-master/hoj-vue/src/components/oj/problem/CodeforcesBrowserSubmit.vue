@@ -3,6 +3,21 @@
     <el-button type="primary" size="small" data-hoj-cf-submit :loading="busy" :disabled="disabled || reading || !code.trim() || active && !canRetry"
       :title="account.handle ? '使用 CF 账号 ' + account.handle : undefined"
       @click="submit">{{ canRetry ? '重新连接 HOJKit' : '远程提交' }}</el-button>
+    <el-tooltip v-if="bridge && bridge.state === 'READY'" effect="dark" content="当前站点桥接正常，支持 C++17/20/23 · Python 3 · PyPy 3 · Java" placement="top">
+      <span class="cf-bridge-pill is-ready">HOJKit v{{ bridge.version }} 就绪</span>
+    </el-tooltip>
+    <span v-else-if="bridge && bridge.state === 'ORIGIN_NOT_CONNECTED'" class="cf-bridge-hint is-warn">
+      HOJKit v{{ bridge.version }} 未连接本站
+      <router-link :to="{ name: 'Setting' }">去设置连接</router-link>
+      <button type="button" class="cf-bridge-recheck" @click="checkBridge">重检</button>
+    </span>
+    <span v-else-if="bridge && bridge.state === 'HTTP_ORIGIN_UNSUPPORTED'" class="cf-bridge-hint is-warn">
+      非本地 HTTP 访问无法注入 HOJKit 桥接，请改用 HTTPS 域名访问
+    </span>
+    <span v-else-if="bridge && bridge.state === 'UNREACHABLE'" class="cf-bridge-hint">
+      未检测到 HOJKit（需启用扩展；HTTPS 站点需在扩展设置开启桥接权限后刷新）
+      <button type="button" class="cf-bridge-recheck" @click="checkBridge">重检</button>
+    </span>
     <span v-if="message" class="cf-submit-message" role="alert">{{ message }}</span>
     <div v-if="task" class="cf-submit-status" role="status" aria-live="polite">
       {{ taskLabel }}
@@ -17,6 +32,7 @@
 import api from '@/common/api';
 import { codeforcesVerdictLabel } from '@/common/externalApi';
 import { errorMessage, requestId, responseData } from '@/common/objective';
+import { isSupportedCfBrowserLanguage, probeHojkitStatus } from '@/common/hojkitBridge';
 
 const states = {
   QUEUED: '等待 HOJKit 接收任务', CLAIMED: '正在准备 CF 提交',
@@ -30,7 +46,7 @@ const errors = {
   SOURCE_ACCOUNT_UNREADABLE: '无法确认当前 CF 登录账号，请查看原站页面。',
   SOURCE_FORM_UNAVAILABLE: 'CF 提交表单未就绪，请查看原站页面。',
   SOURCE_HISTORY_UNAVAILABLE: '暂时无法读取 CF 提交记录。',
-  LANGUAGE_UNAVAILABLE: 'CF 提交页没有所选的 C++ 标准。',
+  LANGUAGE_UNAVAILABLE: 'CF 提交页不支持当前所选语言版本。',
   BRIDGE_FAILED: 'HOJKit 无法准备这次提交。',
   HOJ_ACCESS_CHANGED: '公开评测已关闭或题目已变化，本次提交已停止。',
   EXPIRED: '这次提交准备超时。',
@@ -81,7 +97,7 @@ export default {
     language: { type: String, required: true },
     disabled: Boolean,
   },
-  data: () => ({ task: null, busy: false, reading: false, message: '', timer: null, disposed: false, attempt: null, handoff: null }),
+  data: () => ({ task: null, bridge: null, busy: false, reading: false, message: '', timer: null, disposed: false, attempt: null, handoff: null }),
   computed: {
     active() { return this.task && pending.includes(this.task.state); },
     trainingId() { return this.scope && this.scope.trainingId ? Number(this.scope.trainingId) : null; },
@@ -91,7 +107,7 @@ export default {
     groupId() { return this.scope && this.scope.groupId ? Number(this.scope.groupId) : null; },
     submissionRoute() {
       if (this.contestId) {
-        return { name: 'ContestSubmissionDetails', params: { contestID: this.contestId, submitID: this.task.submitId } };
+        return { name: 'ContestSubmissionDetails', params: { contestID: this.contestId, problemID: this.displayId || this.problem, submitID: this.task.submitId } };
       }
       if (this.groupId) {
         return { name: 'GroupSubmissionDetails', params: { groupID: this.groupId, submitID: this.task.submitId } };
@@ -132,8 +148,13 @@ export default {
     },
   },
   created() { this.refresh(); },
+  mounted() { this.checkBridge(); },
   beforeDestroy() { this.disposed = true; clearTimeout(this.timer); },
   methods: {
+    async checkBridge() {
+      const result = await probeHojkitStatus();
+      if (!this.disposed) this.bridge = result;
+    },
     remember(task) {
       const previous = this.task;
       this.task = task;
@@ -187,8 +208,8 @@ export default {
     async submit() {
       if (this.disposed || this.disabled || this.busy || this.reading || this.active && !this.canRetry || !this.code.trim()) return;
       this.message = '';
-      if (!/^(?:GNU\s+)?(?:C|G)\+\+(?:\s*(17|20|23)\b|\s+With\s+O2$|$)/i.test(this.language.trim())) {
-        this.message = '请选择 C++、C++17、C++20 或 C++23。';
+      if (!isSupportedCfBrowserLanguage(this.language)) {
+        this.message = '请选择 C++17/20/23、Python 3、PyPy 3 或 Java。';
         return;
       }
       this.busy = true;
@@ -196,6 +217,7 @@ export default {
         const extension = await askExtension('prepare');
         if (this.disposed) return;
         if (!extension || !extension.ok || !extension.permit) {
+          this.checkBridge();
           this.message = (extension && bridgeErrors[extension.reason]) ||
             'HOJKit 暂未响应。请重新加载扩展，再刷新题页。';
           return;
@@ -204,6 +226,7 @@ export default {
           this.message = '当前 HOJKit 不支持后台提交。请更新扩展，再刷新题页。';
           return;
         }
+        this.checkBridge();
         if (this.canRetry) {
           const handingOver = this.handoff;
           await this.readHandoff(handingOver.id);
@@ -239,7 +262,12 @@ export default {
 <style scoped>
 .cf-browser-submit { display: contents; }
 .cf-browser-submit > .el-button { margin: 0; }
-.cf-submit-message, .cf-submit-status { flex: 0 0 100%; min-width: 0; font-size: 12px; line-height: 1.7; }
+.cf-submit-message, .cf-submit-status, .cf-bridge-hint { flex: 0 0 100%; min-width: 0; font-size: 12px; line-height: 1.7; }
+.cf-bridge-pill { font-size: 12px; color: var(--accent, #2086a2); padding: 2px 8px; border-radius: 999px; background: var(--soft, #f1f7fa); }
+.cf-bridge-hint { color: var(--muted, #68828f); }
+.cf-bridge-hint.is-warn { color: #b76e00; }
+.cf-bridge-hint a { margin-left: 6px; color: var(--accent, #2086a2); }
+.cf-bridge-recheck { margin-left: 6px; padding: 0; border: 0; background: transparent; color: var(--accent, #2086a2); font-size: 12px; cursor: pointer; }
 .cf-submit-message { color: var(--danger, #b23b34); }
 .cf-submit-status { color: var(--muted, #68828f); }
 .cf-submit-status a { margin-left: 6px; color: var(--accent, #2086a2); }

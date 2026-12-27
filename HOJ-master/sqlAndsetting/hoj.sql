@@ -2660,7 +2660,7 @@ CREATE TABLE IF NOT EXISTS codeforces_browser_submit (
     receipt_hash CHAR(64) NULL,
     code MEDIUMTEXT NOT NULL,
     code_hash CHAR(64) NOT NULL,
-    cpp_standard CHAR(2) NOT NULL,
+    cpp_standard VARCHAR(16) NOT NULL,
     source_language VARCHAR(128) NULL,
     state VARCHAR(16) NOT NULL,
     error_code VARCHAR(32) NULL,

@@ -88,15 +88,20 @@ export default {
   mounted() {
     this.clockTimer = setInterval(() => { this.clock = performance.now(); }, 1000);
     this.refreshTimer = setInterval(() => {
-      if (this.run && !this.run.cfContestId && (this.remaining > 0 || this.run.submissions.some(row => this.pending(row.status)))) this.load();
+      if (!document.hidden && this.run && (this.remaining > 0 || this.run.submissions.some(row => this.pending(row.status)))) this.load();
     }, 7000);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
   },
   beforeDestroy() {
     this.request++;
     clearInterval(this.clockTimer);
     clearInterval(this.refreshTimer);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
   },
   methods: {
+    onVisibilityChange() {
+      if (!document.hidden && this.run) this.load();
+    },
     async load() { return this.refresh(false); },
     async sync() { return this.refresh(true); },
     async refresh(sync) {
