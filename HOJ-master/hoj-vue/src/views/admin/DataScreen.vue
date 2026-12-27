@@ -159,18 +159,53 @@
           <span class="title-accent" />
           {{ $t('m.DS_Ops_Title', { d: days }) }}
         </h3>
-        <el-button size="mini" plain icon="el-icon-refresh" :loading="opsLoading" @click="fetchOpsMetrics(true)">
-          {{ $t('m.DS_Ops_Refresh') }}
-        </el-button>
-      </div>
-      <p v-if="opsError && !opsMetrics" class="insight-empty">{{ $t('m.DS_Ops_Error') }}</p>
-      <div v-else class="ops-grid">
-        <div class="ops-card" v-for="card in opsCards" :key="card.key">
-          <span class="ops-label">{{ card.label }}</span>
-          <strong class="ops-value" :class="'tone-' + card.tone">{{ card.value }}</strong>
-          <span class="ops-sub">{{ card.sub }}</span>
+        <div class="ops-actions">
+          <el-button
+            v-if="opsByScene.length"
+            size="mini"
+            plain
+            :icon="opsSceneExpanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"
+            @click="opsSceneExpanded = !opsSceneExpanded"
+          >
+            {{ opsSceneExpanded ? $t('m.DS_Ops_Scene_Hide') : $t('m.DS_Ops_Scene_Show', { n: opsByScene.length }) }}
+          </el-button>
+          <el-button size="mini" plain icon="el-icon-refresh" :loading="opsLoading" @click="fetchOpsMetrics(true)">
+            {{ $t('m.DS_Ops_Refresh') }}
+          </el-button>
         </div>
       </div>
+      <p v-if="opsError && !opsMetrics" class="insight-empty">{{ $t('m.DS_Ops_Error') }}</p>
+      <template v-else>
+        <div class="ops-grid">
+          <div class="ops-card" v-for="card in opsCards" :key="card.key">
+            <span class="ops-label">{{ card.label }}</span>
+            <strong class="ops-value" :class="'tone-' + card.tone">{{ card.value }}</strong>
+            <span class="ops-sub">{{ card.sub }}</span>
+          </div>
+        </div>
+        <div v-if="opsSceneExpanded && opsByScene.length" class="ops-scene-wrap scroll-thin">
+          <table class="ops-scene-table">
+            <thead>
+              <tr>
+                <th>{{ $t('m.DS_Ops_Scene_Col_Scene') }}</th>
+                <th>{{ $t('m.DS_Ops_Scene_Col_Calls') }}</th>
+                <th>{{ $t('m.DS_Ops_Scene_Col_Fail') }}</th>
+                <th>{{ $t('m.DS_Ops_Scene_Col_Latency') }}</th>
+                <th>{{ $t('m.DS_Ops_Scene_Col_Tokens') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in opsByScene" :key="row.scene">
+                <td class="ops-scene-name">{{ opsSceneLabel(row.scene) }}</td>
+                <td class="ops-scene-num">{{ fmt(row.okCalls) }} / {{ fmt(row.totalCalls) }}</td>
+                <td class="ops-scene-num" :class="{ 'tone-warn': row.failureRate >= 0.1 }">{{ (row.failureRate * 100).toFixed(1) }}%</td>
+                <td class="ops-scene-num">{{ fmtMs(row.p50Ms) }} / {{ fmtMs(row.p95Ms) }}</td>
+                <td class="ops-scene-num">{{ fmt(row.promptTokens) }} / {{ fmt(row.completionTokens) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </el-card>
 
     <div class="screen-grid">
@@ -439,7 +474,8 @@ export default {
       followedSet: {},
       opsMetrics: null,
       opsLoading: false,
-      opsError: false
+      opsError: false,
+      opsSceneExpanded: false
     }
   },
   computed: {
@@ -463,6 +499,28 @@ export default {
         { label: this.$t('m.DS_Card_Today_Ac'), value: this.fmt(o.todayAc), tone: 'success' },
         { label: this.$t('m.DS_Card_Active_Users'), value: this.fmt(o.activeUser), tone: 'primary' }
       ]
+    },
+    opsByScene() {
+      const ai = (this.opsMetrics && this.opsMetrics.aiLatency) || {}
+      const list = Array.isArray(ai.byScene) ? ai.byScene : []
+      const order = { KNOWLEDGE: 0, CBM: 1, MCP: 2 }
+      return list
+        .filter(item => item && item.scene)
+        .map(item => ({
+          scene: String(item.scene),
+          totalCalls: Number(item.totalCalls || 0),
+          okCalls: Number(item.okCalls || 0),
+          failureRate: Number(item.failureRate || 0),
+          p50Ms: Number(item.p50Ms || 0),
+          p95Ms: Number(item.p95Ms || 0),
+          promptTokens: Number(item.promptTokens || 0),
+          completionTokens: Number(item.completionTokens || 0)
+        }))
+        .sort((a, b) => {
+          const oa = Object.prototype.hasOwnProperty.call(order, a.scene) ? order[a.scene] : 99
+          const ob = Object.prototype.hasOwnProperty.call(order, b.scene) ? order[b.scene] : 99
+          return oa !== ob ? oa - ob : a.scene.localeCompare(b.scene)
+        })
     },
     opsCards() {
       const m = this.opsMetrics || {}
@@ -839,6 +897,11 @@ export default {
       const num = Number(ms)
       return num >= 1000 ? (num / 1000).toFixed(2) + 's' : Math.round(num) + 'ms'
     },
+    opsSceneLabel(scene) {
+      const key = 'm.DS_Ops_Scene_' + scene
+      const translated = this.$t(key)
+      return translated === key ? scene : translated
+    },
     fetchOpsMetrics(fresh = false) {
       this.opsLoading = true
       this.opsError = false
@@ -1212,6 +1275,53 @@ html[data-theme='dark'] .stat-value.tone-success {
 }
 .ops-panel {
   padding-bottom: 4px;
+}
+.ops-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ops-scene-wrap {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--line, #d8e5eb);
+  border-radius: 8px;
+  background: var(--soft, #f4f8fa);
+}
+.ops-scene-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ops-scene-table th,
+.ops-scene-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line, #d8e5eb);
+  white-space: nowrap;
+}
+.ops-scene-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ops-scene-table th {
+  font-weight: 600;
+  color: var(--muted, #657c88);
+}
+.ops-scene-name {
+  font-weight: 600;
+  color: var(--text, #233e4c);
+}
+.ops-scene-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #233e4c);
+}
+.ops-scene-num.tone-warn {
+  color: #d97706;
+  font-weight: 600;
+}
+html[data-theme='dark'] .ops-scene-num.tone-warn {
+  color: #e5a336;
 }
 .ops-grid {
   display: grid;
