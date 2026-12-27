@@ -7,22 +7,22 @@
     "total_cases": 66,
     "positive_cases": 48,
     "negative_cases": 18,
-    "errors": 0,
-    "hit_at_1": 0.9167,
+    "errors": 1,
+    "hit_at_1": 0.9792,
     "hit_at_3": 0.9792,
-    "recall_at_5": 1.0,
-    "mrr": 0.9497,
+    "recall_at_5": 0.9792,
+    "mrr": 0.9792,
     "negative_false_positives": 1,
     "negative_fp_rate": 0.0556,
-    "avg_latency_ms": 973.72,
-    "p95_latency_ms": 1330.85325,
+    "avg_latency_ms": 1760.43,
+    "p95_latency_ms": 2790.027925,
     "positive_score_quantiles": {
-      "count": 48,
+      "count": 47,
       "min": 0.533339,
-      "p25": 0.631818,
-      "p50": 0.672876,
-      "p75": 0.742266,
-      "p95": 0.805087,
+      "p25": 0.655553,
+      "p50": 0.705483,
+      "p75": 0.752396,
+      "p95": 0.799594,
       "max": 0.819059
     },
     "negative_score_quantiles": {
@@ -37,11 +37,11 @@
     "by_slice": {
       "canonical": {
         "count": 28,
-        "errors": 0,
-        "hit_at_1": 1.0,
-        "hit_at_3": 1.0,
-        "recall_at_5": 1.0,
-        "mrr": 1.0
+        "errors": 1,
+        "hit_at_1": 0.9643,
+        "hit_at_3": 0.9643,
+        "recall_at_5": 0.9643,
+        "mrr": 0.9643
       },
       "negative_ood": {
         "count": 8,
@@ -52,10 +52,10 @@
       "paraphrase": {
         "count": 10,
         "errors": 0,
-        "hit_at_1": 0.6,
-        "hit_at_3": 0.9,
+        "hit_at_1": 1.0,
+        "hit_at_3": 1.0,
         "recall_at_5": 1.0,
-        "mrr": 0.7583
+        "mrr": 1.0
       },
       "code_snippet": {
         "count": 6,

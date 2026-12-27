@@ -1160,10 +1160,11 @@ public class KnowledgeManager {
         boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
         int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
         boolean useFilter = filter != null && filter.hasMetadataFilter();
+        String retrievalQuery = KnowledgeQueryNormalizer.expandForRetrieval(dto.getQuery());
         List<KnowledgeIndexDTO.Hit> fetched = useFilter
-                ? index.retrieve(dto.getQuery(), refs, candidateLimit, filter)
-                : index.retrieve(dto.getQuery(), refs, candidateLimit);
-        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(dto.getQuery(), fetched, limit, 2);
+                ? index.retrieve(retrievalQuery, refs, candidateLimit, filter)
+                : index.retrieve(retrievalQuery, refs, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(retrievalQuery, fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 
@@ -1174,9 +1175,10 @@ public class KnowledgeManager {
             access.requireChat(uid);
             lookups++;
             try {
+                String subQuery = KnowledgeQueryNormalizer.expandForRetrieval(plan.text(id));
                 List<KnowledgeIndexDTO.Hit> extra = useFilter
-                        ? index.retrieve(plan.text(id), refs, 3, filter)
-                        : index.retrieve(plan.text(id), refs, 3);
+                        ? index.retrieve(subQuery, refs, 3, filter)
+                        : index.retrieve(subQuery, refs, 3);
                 for (KnowledgeIndexDTO.Hit hit : extra) {
                     if (addDistinct(selected, hit)) break;
                 }
@@ -1197,8 +1199,9 @@ public class KnowledgeManager {
         int limit = dto.getTopK();
         boolean singleDoc = dto.getDocumentIds() != null && dto.getDocumentIds().size() == 1;
         int candidateLimit = singleDoc ? limit : Math.min(10, Math.max(limit * 2, limit));
-        List<KnowledgeIndexDTO.Hit> fetched = index.retrieveByScope(dto.getQuery(), filter, candidateLimit);
-        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(dto.getQuery(), fetched, limit, 2);
+        String retrievalQuery = KnowledgeQueryNormalizer.expandForRetrieval(dto.getQuery());
+        List<KnowledgeIndexDTO.Hit> fetched = index.retrieveByScope(retrievalQuery, filter, candidateLimit);
+        List<KnowledgeIndexDTO.Hit> primary = singleDoc ? fetched : diversifyHits(retrievalQuery, fetched, limit, 2);
         KnowledgeQuestionPlan plan = KnowledgeQuestionPlan.from(dto.getQuery());
         if (!plan.structured() || limit <= 3) return primary;
 
@@ -1209,7 +1212,8 @@ public class KnowledgeManager {
             access.requireChat(uid);
             lookups++;
             try {
-                for (KnowledgeIndexDTO.Hit hit : index.retrieveByScope(plan.text(id), filter, 3)) {
+                String subQuery = KnowledgeQueryNormalizer.expandForRetrieval(plan.text(id));
+                for (KnowledgeIndexDTO.Hit hit : index.retrieveByScope(subQuery, filter, 3)) {
                     if (addDistinct(selected, hit)) break;
                 }
             } catch (ObjectiveException e) {
