@@ -11,6 +11,7 @@ import com.alibaba.nacos.api.naming.pojo.Instance;
 import org.jsoup.Connection;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.util.StringUtils;
@@ -38,6 +39,7 @@ import java.util.regex.Pattern;
  * @Description:
  */
 @SpringBootTest
+@EnabledIfEnvironmentVariable(named = "HOJ_LIVE_NACOS_TEST", matches = "true")
 public class DataBackupApplicationTests {
 
     @Autowired

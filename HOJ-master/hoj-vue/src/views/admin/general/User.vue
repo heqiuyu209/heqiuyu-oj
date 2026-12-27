@@ -685,7 +685,6 @@ export default {
       uploadUsersPage: [],
       uploadUsersCurrentPage: 1,
       uploadUsersPageSize: 15,
-      // 搜索关键字
       keyword: '',
       showUserDialog: false,
       onlyAdmin: false,

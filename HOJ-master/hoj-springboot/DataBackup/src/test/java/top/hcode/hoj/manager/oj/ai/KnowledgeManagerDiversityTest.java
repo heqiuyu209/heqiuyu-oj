@@ -195,12 +195,17 @@ class KnowledgeManagerDiversityTest {
                 "user-1", "dijkstra", Collections.singletonList(h), versions);
 
         Map<String, Object> out = manager.viewForTrustedPrincipal(ctx, false);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) out.get("items");
+        List<?> items = (List<?>) out.get("items");
         assertEquals(1, items.size());
-        assertEquals("K1", items.get(0).get("citationId"));
-        assertEquals("doc-1", items.get(0).get("documentId"));
+        Map<?, ?> first = (Map<?, ?>) items.get(0);
+        assertEquals("K1", first.get("citationId"));
+        assertEquals("doc-1", first.get("documentId"));
         verify(access, times(2)).requireChat("user-1");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ValueOperations<String, Object> mockValueOps() {
+        return mock(ValueOperations.class);
     }
 
     @SuppressWarnings("unchecked")
@@ -213,11 +218,10 @@ class KnowledgeManagerDiversityTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void startupBackfillSkipsUnchangedDocumentsViaRedisDigest() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         RagServiceClient index = mock(RagServiceClient.class);
-        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
+        ValueOperations<String, Object> valueOps = mockValueOps();
         RedisUtils redis = fakeRedis(valueOps);
         when(index.configured()).thenReturn(true);
 
@@ -250,11 +254,10 @@ class KnowledgeManagerDiversityTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void startupBackfillSyncsChangedDigestAndManualResyncForcesAll() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         RagServiceClient index = mock(RagServiceClient.class);
-        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
+        ValueOperations<String, Object> valueOps = mockValueOps();
         RedisUtils redis = fakeRedis(valueOps);
         when(index.configured()).thenReturn(true);
 

@@ -20,6 +20,7 @@ final class KnowledgeAnswer {
     static final int MAX_SENTENCE_IDS_PER_EVIDENCE = 6;
     static final int MAX_LEGACY_QUOTE_CHARS = 800;
     static final int MAX_BACKFILLED_QUOTE_CHARS = 1000;
+    private static final int MAX_JSON_NESTING_DEPTH = 8;
     static final double LEGACY_QUOTE_MIN_LCS_COVERAGE = 0.85d;
     private static final int LEGACY_QUOTE_MIN_NORMALIZED_CHARS = 4;
     private static final Pattern SENTENCE_ID_PATTERN = Pattern.compile("^(K(?:[1-9]|10))-S([1-9][0-9]*)$");
@@ -258,14 +259,12 @@ final class KnowledgeAnswer {
             } else if (text.startsWith("```") && text.endsWith("```") && text.length() >= 6) {
                 text = text.substring(3, text.length() - 3).trim();
             }
-            // The wire schema needs at most five levels; bound nesting before
-            // constructing a tree, including for malformed provider replies.
             try (JsonParser parser = json.getFactory().createParser(text)) {
                 parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
                 int depth = 0; JsonToken token;
                 while ((token = parser.nextToken()) != null) {
                     if (token == JsonToken.START_ARRAY || token == JsonToken.START_OBJECT) {
-                        if (++depth > 8) throw invalid("json_nesting_depth");
+                        if (++depth > MAX_JSON_NESTING_DEPTH) throw invalid("json_nesting_depth");
                     } else if (token == JsonToken.END_ARRAY || token == JsonToken.END_OBJECT) depth--;
                 }
             }
