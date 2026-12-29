@@ -153,7 +153,7 @@
       </div>
     </div>
 
-    <el-card shadow="never" class="panel ops-panel">
+    <el-card v-if="canViewOps" shadow="never" class="panel ops-panel">
       <div class="panel-title-row">
         <h3 class="panel-title">
           <span class="title-accent" />
@@ -479,6 +479,10 @@ export default {
     }
   },
   computed: {
+    canViewOps() {
+      const roles = (this.$store.getters.userInfo && this.$store.getters.userInfo.roleList) || []
+      return roles.includes('root') || roles.includes('admin')
+    },
     canCompare() {
       const total = this.compareGrades.length + (this.includeSiteAvg ? 1 : 0)
       return this.compareGrades.length >= 1 && total >= 2
@@ -903,6 +907,7 @@ export default {
       return translated === key ? scene : translated
     },
     fetchOpsMetrics(fresh = false) {
+      if (!this.canViewOps) return
       this.opsLoading = true
       this.opsError = false
       api.admin_getDataScreenOpsMetrics({ days: this.days, fresh }).then(res => {

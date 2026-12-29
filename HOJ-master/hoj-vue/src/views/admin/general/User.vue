@@ -303,7 +303,7 @@
             <el-form-item :label="$t('m.Prefix')" prop="prefix">
               <el-input
                 v-model="formGenerateUser.prefix"
-                placeholder="Prefix"
+                placeholder="例如 acm24_"
               ></el-input>
             </el-form-item>
           </el-col>
@@ -332,13 +332,73 @@
             </el-form-item>
           </el-col>
           <el-col :md="4" :xs="24">
+            <el-form-item label="补零位数">
+              <el-input-number
+                v-model="formGenerateUser.pad_width"
+                :min="0"
+                :max="10"
+                style="width: 100%"
+              ></el-input-number>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="10">
+          <el-col :md="6" :xs="24">
+            <el-form-item label="统一学校 / 班级">
+              <el-input
+                v-model="formGenerateUser.school"
+                maxlength="100"
+                placeholder="例如 CDUTETC-计科24"
+              ></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :md="5" :xs="24">
+            <el-form-item label="默认角色">
+              <el-select v-model="formGenerateUser.role_id" style="width: 100%">
+                <el-option label="普通用户" :value="1002"></el-option>
+                <el-option label="教师 / 出题人" :value="1008"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :md="6" :xs="24">
+            <el-form-item label="密码生成方式">
+              <el-select v-model="formGenerateUser.password_mode" style="width: 100%">
+                <el-option label="随机密码" value="random"></el-option>
+                <el-option label="统一初始密码" value="fixed"></el-option>
+                <el-option label="前缀 + 用户名后6位" value="prefix_suffix6"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :md="7" :xs="24">
             <el-form-item
+              v-if="formGenerateUser.password_mode === 'random'"
               :label="$t('m.Password_Length')"
               prop="password_length"
             >
               <el-input
                 v-model.number="formGenerateUser.password_length"
                 :placeholder="$t('m.Password_Length')"
+              ></el-input>
+            </el-form-item>
+            <el-form-item
+              v-else-if="formGenerateUser.password_mode === 'fixed'"
+              label="统一初始密码"
+            >
+              <el-input
+                v-model="formGenerateUser.fixed_password"
+                maxlength="20"
+                placeholder="6~20位初始密码"
+              ></el-input>
+            </el-form-item>
+            <el-form-item
+              v-else
+              label="密码前缀"
+            >
+              <el-input
+                v-model="formGenerateUser.password_prefix"
+                maxlength="14"
+                placeholder="例如 Oj@（拼用户名后6位）"
               ></el-input>
             </el-form-item>
           </el-col>
@@ -359,33 +419,20 @@
             v-if="formGenerateUser.number_from <= formGenerateUser.number_to"
           >
             {{ $t('m.The_usernames_will_be') }}
-            {{
-              formGenerateUser.prefix +
-                formGenerateUser.number_from +
-                formGenerateUser.suffix
-            }},
+            {{ formatGeneratedUsername(formGenerateUser.number_from) }},
             <span
               v-if="
                 formGenerateUser.number_from + 1 < formGenerateUser.number_to
               "
             >
-              {{
-                formGenerateUser.prefix +
-                  (formGenerateUser.number_from + 1) +
-                  formGenerateUser.suffix +
-                  '...'
-              }}
+              {{ formatGeneratedUsername(formGenerateUser.number_from + 1) + '...' }}
             </span>
             <span
               v-if="
                 formGenerateUser.number_from + 1 <= formGenerateUser.number_to
               "
             >
-              {{
-                formGenerateUser.prefix +
-                  formGenerateUser.number_to +
-                  formGenerateUser.suffix
-              }}
+              {{ formatGeneratedUsername(formGenerateUser.number_to) }}
             </span>
           </span>
         </el-form-item>
@@ -530,53 +577,24 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="$t('m.User_Type')">
-              <el-select v-model="selectUser.type" size="small">
-                <el-option
-                  label="超级管理员"
-                  :value="1000"
-                  :key="1000"
-                ></el-option>
-                <el-option
-                  label="题目管理员"
-                  :value="1008"
-                  :key="1008"
-                ></el-option>
-                <el-option
-                  label="普通管理员"
-                  :value="1001"
-                  :key="1001"
-                ></el-option>
-                <el-option
-                  label="用户(默认)"
-                  :value="1002"
-                  :key="1002"
-                ></el-option>
-                <el-option
-                  label="用户(禁止提交)"
-                  :value="1003"
-                  :key="1003"
-                ></el-option>
-                <el-option
-                  label="用户(禁止发讨论)"
-                  :value="1004"
-                  :key="1004"
-                ></el-option>
-                <el-option
-                  label="用户(禁言)"
-                  :value="1005"
-                  :key="1005"
-                ></el-option>
-                <el-option
-                  label="用户(禁止提交&禁止发讨论)"
-                  :value="1006"
-                  :key="1006"
-                ></el-option>
-                <el-option
-                  label="用户(禁止提交&禁言)"
-                  :value="1007"
-                  :key="1007"
-                ></el-option>
+              <el-select v-model="baseRoleType" size="small" @change="syncRoleType">
+                <el-option label="超级管理员" :value="1000" :key="1000"></el-option>
+                <el-option label="管理员 / 教练" :value="1001" :key="1001"></el-option>
+                <el-option label="教师 / 出题人" :value="1008" :key="1008"></el-option>
+                <el-option label="普通用户" :value="1002" :key="1002"></el-option>
               </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24" v-if="baseRoleType === 1002">
+            <el-form-item label="账号行为限制">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:14px;">
+                <el-checkbox v-model="restrictNoSubmit" @change="syncRoleType">禁止提交</el-checkbox>
+                <el-radio-group v-model="restrictDiscussMode" size="mini" @change="syncRoleType">
+                  <el-radio-button label="none">讨论正常</el-radio-button>
+                  <el-radio-button label="no_discuss">禁止发讨论</el-radio-button>
+                  <el-radio-button label="mute">全面禁言</el-radio-button>
+                </el-radio-group>
+              </div>
             </el-form-item>
           </el-col>
           <el-col :span="24">
@@ -747,12 +765,21 @@ export default {
       // 当前页码
       currentPage: 1,
       selectedUsers: [],
+      baseRoleType: 1002,
+      restrictNoSubmit: false,
+      restrictDiscussMode: 'none',
       formGenerateUser: {
         prefix: '',
         suffix: '',
-        number_from: 0,
+        number_from: 1,
         number_to: 10,
-        password_length: 6,
+        pad_width: 0,
+        school: '',
+        role_id: 1002,
+        password_mode: 'random',
+        password_length: 8,
+        fixed_password: '',
+        password_prefix: '',
       },
       formGenerateRules: {
         number_from: [
@@ -835,10 +862,52 @@ export default {
       this.selectUser.email = row.email;
       this.selectUser.setNewPwd = false;
       this.selectUser.password = '';
-      this.selectUser.type = this.getRole(row.roles);
+      const roleId = this.getRole(row.roles);
+      this.selectUser.type = roleId;
+      this.applyRoleIdToControls(roleId);
       this.selectUser.status = row.status;
       this.selectUser.titleName = row.titleName;
       this.selectUser.titleColor = row.titleColor;
+    },
+    applyRoleIdToControls(roleId) {
+      const id = Number(roleId);
+      if (id === 1000 || id === 1001 || id === 1008) {
+        this.baseRoleType = id;
+        this.restrictNoSubmit = false;
+        this.restrictDiscussMode = 'none';
+      } else {
+        this.baseRoleType = 1002;
+        this.restrictNoSubmit = [1003, 1006, 1007].includes(id);
+        this.restrictDiscussMode = [1005, 1007].includes(id)
+          ? 'mute'
+          : [1004, 1006].includes(id)
+          ? 'no_discuss'
+          : 'none';
+      }
+    },
+    syncRoleType() {
+      if (this.baseRoleType !== 1002) {
+        this.selectUser.type = this.baseRoleType;
+        return;
+      }
+      if (this.restrictNoSubmit && this.restrictDiscussMode === 'mute') {
+        this.selectUser.type = 1007;
+      } else if (this.restrictNoSubmit && this.restrictDiscussMode === 'no_discuss') {
+        this.selectUser.type = 1006;
+      } else if (this.restrictDiscussMode === 'mute') {
+        this.selectUser.type = 1005;
+      } else if (this.restrictDiscussMode === 'no_discuss') {
+        this.selectUser.type = 1004;
+      } else if (this.restrictNoSubmit) {
+        this.selectUser.type = 1003;
+      } else {
+        this.selectUser.type = 1002;
+      }
+    },
+    formatGeneratedUsername(num) {
+      const width = Number(this.formGenerateUser.pad_width) || 0;
+      const seq = width > 0 ? String(num).padStart(width, '0') : String(num);
+      return (this.formGenerateUser.prefix || '') + seq + (this.formGenerateUser.suffix || '');
     },
     // 获取用户列表
     getUserList(page) {

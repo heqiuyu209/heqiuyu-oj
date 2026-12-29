@@ -12,21 +12,21 @@ function parseRole(num){
   if(num==1000){
     return '超级管理员'
   }else if(num==1001){
-    return '普通管理员'
+    return '管理员 / 教练'
   }else if(num==1002){
-    return '用户(默认)'
+    return '普通用户'
   }else if(num==1003){
-    return '用户(禁止提交)'
+    return '普通用户（禁提交）'
   }else if(num==1004){
-    return '用户(禁止发讨论)'
+    return '普通用户（禁讨论）'
   }else if(num==1005){
-    return '用户(禁言)'
+    return '普通用户（禁言）'
   }else if(num==1006){
-    return '用户(禁止提交&禁止发讨论)'
+    return '普通用户（禁提交 / 禁讨论）'
   }else if(num==1007){
-    return '用户(禁止提交&禁言)'
+    return '普通用户（禁提交 / 禁言）'
   }else if(num==1008){
-    return '题目管理员'
+    return '教师 / 出题人'
   }
 }
 function parseContestType(num){

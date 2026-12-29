@@ -5,6 +5,7 @@
       <div class="remote-actions">
         <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
         <RemoteCaptureQueue :key="'capture:' + identity" @imported="load(false)" />
+        <el-button icon="el-icon-plus" title="按题号导入 HDU / POJ / GYM / SPOJ / LibreOJ 等远程 OJ 题目" @click="manualRemoteVisible = true">按题号手动添加</el-button>
         <el-button :loading="syncing" :disabled="status.state === 'RUNNING'" icon="el-icon-refresh" @click="sync">更新目录</el-button>
       </div>
     </header>
@@ -33,15 +34,19 @@
       <el-table-column :label="difficultyLabel" width="110"><template slot-scope="scope">{{ difficulty(scope.row) == null ? (platform === 'atcoder' ? '未知' : '未评级') : difficulty(scope.row) }}</template></el-table-column>
       <el-table-column label="题库状态" min-width="190"><template slot-scope="scope">
         <span>{{ scope.row.localId ? (scope.row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</span>
+        <el-tag v-if="scope.row.localId && scope.row.hasTranslation" size="mini" type="success" style="margin-left:6px">已译</el-tag>
+        <el-tag v-else-if="scope.row.localId && scope.row.translationStale" size="mini" type="warning" style="margin-left:6px">译文待核对</el-tag>
+        <el-tag v-else-if="scope.row.localId" size="mini" type="info" style="margin-left:6px">未译</el-tag>
         <div class="remote-notice" v-if="scope.row.importState">{{ stateText(scope.row.importState) }}</div>
         <div class="remote-notice" v-if="scope.row.translationStale">原文已更新，{{ translationLanguage === 'zh' ? '中文' : 'English' }} 待核对</div>
         <div class="remote-notice" v-if="scope.row.metadataChanged">来源信息有更新</div>
         <div class="remote-error" v-if="scope.row.importError">{{ scope.row.importError }}</div>
       </template></el-table-column>
-      <el-table-column label="操作" min-width="250"><template slot-scope="scope">
+      <el-table-column label="操作" min-width="290"><template slot-scope="scope">
         <div class="remote-actions">
           <el-button size="small" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
           <el-button size="small" :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row)">{{ editorLabel(scope.row) }}</el-button>
+          <el-button v-if="scope.row.localId" size="small" type="primary" plain :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row, true)">{{ scope.row.hasTranslation ? '查看译文' : '去翻译' }}</el-button>
           <a v-if="scope.row.importError && scope.row.sourceUrl" :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a>
           <router-link v-if="scope.row.localId && scope.row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: scope.row.localId } }">检查与开放</router-link>
         </div>
@@ -86,6 +91,22 @@
       </div>
       <span slot="footer"><el-button :disabled="saving" @click="closeEditor">关闭</el-button><el-button type="primary" :loading="saving" :disabled="!form || opening || policySaving || applyingTranslation" @click="save">{{ language === sourceLanguage ? '保存原文' : '核对并保存译文' }}</el-button></span>
     </el-dialog>
+    <el-dialog :title="$t('m.Add_Rmote_OJ_Problem')" width="380px" :visible.sync="manualRemoteVisible" append-to-body :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item :label="$t('m.Remote_OJ')">
+          <el-select v-model="manualRemoteOj" size="small" style="width:100%">
+            <el-option v-for="(remoteOj, index) in remoteOjOptions" :key="index" :label="remoteOj.name" :value="remoteOj.key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="$t('m.Problem_ID')" required>
+          <el-input v-model="manualRemoteProblemId" size="small" placeholder="例如 1000 或 4A" @keyup.enter.native="addManualRemoteProblem" />
+        </el-form-item>
+      </el-form>
+      <span slot="footer">
+        <el-button size="small" @click="manualRemoteVisible = false">取消</el-button>
+        <el-button type="primary" size="small" icon="el-icon-plus" :loading="manualRemoteLoading" @click="addManualRemoteProblem">{{ $t('m.Add') }}</el-button>
+      </span>
+    </el-dialog>
   </section>
 </template>
 <script>
@@ -97,9 +118,10 @@ import RemoteTranslationDraft from '@/components/admin/RemoteTranslationDraft';
 import CodeforcesHtmlImport from '@/components/admin/CodeforcesHtmlImport';
 import CodeforcesCposImport from '@/components/admin/CodeforcesCposImport';
 import RemoteCaptureQueue from '@/components/admin/RemoteCaptureQueue';
+import { REMOTE_OJ } from '@/common/constants';
 export default {
   name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, CodeforcesCposImport, RemoteCaptureQueue }, mixins: [authoringGuard],
-  data: () => ({ hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
+  data: () => ({ manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
   computed: {
     sourceLanguage() { return this.platform === 'nowcoder' ? 'zh' : 'en'; },
     translationLanguage() { return this.sourceLanguage === 'zh' ? 'en' : 'zh'; },
@@ -145,10 +167,27 @@ export default {
       catch (_) {} finally { if (this.current(epoch, identity)) this.discovering = false; }
     },
     async request(row) { const epoch = this.epoch, identity = this.identity; this.$set(this.busy, row.problemKey, true); try { await api.remoteImport(row.problemKey); if (this.current(epoch, identity)) { this.$message.success('题面获取已排队'); this.load(); } } catch (_) {} finally { if (this.current(epoch, identity)) this.$delete(this.busy, row.problemKey); } },
-    async open(row) {
+    addManualRemoteProblem() {
+      const pid = (this.manualRemoteProblemId || '').trim();
+      if (!pid) { this.$message.warning('请输入题号'); return; }
+      this.manualRemoteLoading = true;
+      api.admin_addRemoteOJProblem(this.manualRemoteOj, pid).then(() => {
+        this.manualRemoteVisible = false;
+        this.manualRemoteProblemId = '';
+        this.$message.success('远程题目添加成功');
+        this.load(false);
+      }).catch(() => {}).finally(() => { this.manualRemoteLoading = false; });
+    },
+    async open(row, focusTranslation = false) {
       if (!await this.discard()) return;
-      const epoch = ++this.epoch, identity = this.identity; this.target = row; this.detail = this.form = null; this.language = this.sourceLanguage; this.visible = true; this.opening = true;
-      try { const res = await api.remoteStatement(row.problemKey); if (!this.current(epoch, identity)) return; this.detail = res.data.data; this.resetForm(); }
+      const epoch = ++this.epoch, identity = this.identity; this.target = row; this.detail = this.form = null; this.language = focusTranslation ? this.translationLanguage : this.sourceLanguage; this.visible = true; this.opening = true;
+      try {
+        const res = await api.remoteStatement(row.problemKey);
+        if (!this.current(epoch, identity)) return;
+        this.detail = res.data.data;
+        if (focusTranslation && !this.detail.source) this.language = this.sourceLanguage;
+        this.resetForm();
+      }
       catch (_) { if (this.current(epoch, identity)) this.visible = false; } finally { if (this.current(epoch, identity)) this.opening = false; }
     },
     resetForm() {

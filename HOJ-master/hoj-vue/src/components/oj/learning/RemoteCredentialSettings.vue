@@ -134,6 +134,7 @@ export default {
 };
 </script>
 <style>
+.remote-credential-settings { display: inline-flex; align-items: center; }
 .remote-credential-dialog { max-width: calc(100vw - 24px); max-height: 88vh; display: flex; flex-direction: column; text-align: left; color: var(--text); }
 .remote-credential-dialog .el-dialog__body { overflow-y: auto; padding-top: 12px; }
 .remote-credential-dialog .credential-account { color: var(--accent); font-weight: 600; margin-top: 0; }

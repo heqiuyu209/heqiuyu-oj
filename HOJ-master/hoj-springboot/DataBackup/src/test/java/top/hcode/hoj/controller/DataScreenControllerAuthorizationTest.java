@@ -60,7 +60,7 @@ class DataScreenControllerAuthorizationTest {
             protected AuthorizationInfo doGetAuthorizationInfo(PrincipalCollection principals) {
                 AccountProfile principal = (AccountProfile) principals.getPrimaryPrincipal();
                 SimpleAuthorizationInfo info = new SimpleAuthorizationInfo();
-                if ("root".equals(principal.getUid()) || "admin".equals(principal.getUid())) {
+                if ("root".equals(principal.getUid()) || "admin".equals(principal.getUid()) || "problem_admin".equals(principal.getUid())) {
                     info.addRole(principal.getUid());
                 } else {
                     info.addRole("default_user");
@@ -134,6 +134,22 @@ class DataScreenControllerAuthorizationTest {
         verify(service, org.mockito.Mockito.times(2)).getOpsMetrics(7, true);
         verify(service).compareGrades("2024,2025", null, null, true, 30);
         verify(aiAssistantManager).analyzeDataScreen(eq(dto), any(AiStreamSink.class));
+    }
+
+    @Test
+    void allowsProblemAdminReadOnlyStatsAndBlocksOpsAndAi() {
+        CommonResult<Map<String, Object>> expected = CommonResult.successResponse(Collections.singletonMap("ok", true));
+        when(service.getDataScreenInfo(7, 2024)).thenReturn(expected);
+        when(service.compareGrades("2024,2025", null, null, true, 30)).thenReturn(expected);
+
+        bind("problem_admin");
+        assertEquals(expected, controller.getDataScreenInfo(7, 2024));
+        assertEquals(expected, controller.compareGrades("2024,2025", null, null, true, 30));
+        assertThrows(UnauthorizedException.class, () -> controller.getOpsMetrics(7, false));
+        assertThrows(UnauthorizedException.class, () -> controller.aiAnalyzeStream(new AiDTO.DataScreenAnalysis(), mock(HttpServletResponse.class)));
+        verify(service).getDataScreenInfo(7, 2024);
+        verify(service).compareGrades("2024,2025", null, null, true, 30);
+        verifyNoInteractions(aiAssistantManager);
     }
 
     private void bind(String uid) {

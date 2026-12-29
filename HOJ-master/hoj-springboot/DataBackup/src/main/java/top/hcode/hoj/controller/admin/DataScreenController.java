@@ -41,7 +41,7 @@ public class DataScreenController {
 
     @GetMapping("/get-data-screen-info")
     @RequiresAuthentication
-    @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)
+    @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
     public CommonResult<Map<String, Object>> getDataScreenInfo(
             @RequestParam(value = "days", required = false) Integer days,
             @RequestParam(value = "grade", required = false) Integer grade) {
@@ -59,7 +59,7 @@ public class DataScreenController {
 
     @GetMapping("/compare-grades")
     @RequiresAuthentication
-    @RequiresRoles(value = {"root", "admin"}, logical = Logical.OR)
+    @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
     public CommonResult<Map<String, Object>> compareGrades(
             @RequestParam(value = "grades", required = false) String grades,
             @RequestParam(value = "gradeA", required = false) Integer gradeA,

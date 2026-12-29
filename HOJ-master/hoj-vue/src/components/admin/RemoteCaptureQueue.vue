@@ -1,7 +1,7 @@
 <template>
   <div>
-    <el-button icon="el-icon-collection" @click="open">浏览器采集队列</el-button>
-    <el-dialog title="浏览器采集队列" :visible.sync="visible" append-to-body width="min(92vw, 860px)">
+    <el-button icon="el-icon-collection" title="审核 HOJKit 浏览器扩展实时推送的 CF / AtCoder 单题题面" @click="open">HOJKit 网页采集队列</el-button>
+    <el-dialog title="HOJKit 网页采集队列" :visible.sync="visible" append-to-body width="min(92vw, 860px)">
       <div v-loading="loading">
         <div class="capture-queue-actions">
           <el-switch v-if="isRoot" :value="enabled" :disabled="busy || loading"

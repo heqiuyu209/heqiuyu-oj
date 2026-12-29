@@ -287,28 +287,68 @@ public class AdminUserManager {
     @Transactional(rollbackFor = Exception.class)
     public Map<Object, Object> generateUser(Map<String, Object> params) throws StatusFailException {
 
-        String prefix = (String) params.getOrDefault("prefix", "");
-        String suffix = (String) params.getOrDefault("suffix", "");
-        int numberFrom = (int) params.getOrDefault("number_from", 1);
-        int numberTo = (int) params.getOrDefault("number_to", 10);
-        int passwordLength = (int) params.getOrDefault("password_length", 6);
+        String prefix = params.get("prefix") == null ? "" : String.valueOf(params.get("prefix")).trim();
+        String suffix = params.get("suffix") == null ? "" : String.valueOf(params.get("suffix")).trim();
+        int numberFrom = toIntParam(params.get("number_from"), 1);
+        int numberTo = toIntParam(params.get("number_to"), 10);
+        int passwordLength = toIntParam(params.get("password_length"), 6);
+        int padWidth = toIntParam(params.get("pad_width"), 0);
+        String school = params.get("school") == null ? "" : String.valueOf(params.get("school")).trim();
+        String passwordMode = params.get("password_mode") == null ? "random" : String.valueOf(params.get("password_mode")).trim();
+        String fixedPassword = params.get("fixed_password") == null ? "" : String.valueOf(params.get("fixed_password"));
+        String passwordPrefix = params.get("password_prefix") == null ? "" : String.valueOf(params.get("password_prefix")).trim();
+        long roleId = toLongParam(params.get("role_id"), 1002L);
+
+        if (numberFrom > numberTo) {
+            throw new StatusFailException("开始数字不能大于结束数字");
+        }
+        int count = numberTo - numberFrom + 1;
+        if (count > 500) {
+            throw new StatusFailException("单次最多生成 500 个用户");
+        }
+        if (padWidth < 0 || padWidth > 10) {
+            throw new StatusFailException("编号补零位数需在 0~10 之间");
+        }
+        if (school.length() > 100) {
+            throw new StatusFailException("学校或班级长度不能超过 100 个字符");
+        }
+        if (roleId != 1002L && roleId != 1008L) {
+            throw new StatusFailException("批量生成仅支持普通用户(1002)或教师/出题人(1008)");
+        }
+        if (!"random".equals(passwordMode) && !"fixed".equals(passwordMode) && !"prefix_suffix6".equals(passwordMode)) {
+            throw new StatusFailException("不支持的密码生成模式");
+        }
+        if ("random".equals(passwordMode) && (passwordLength < 6 || passwordLength > 20)) {
+            throw new StatusFailException("随机密码长度需在 6~20 位之间");
+        }
+        if ("fixed".equals(passwordMode) && (fixedPassword.trim().isEmpty() || fixedPassword.length() < 6 || fixedPassword.length() > 20)) {
+            throw new StatusFailException("统一初始密码长度需在 6~20 位之间");
+        }
 
         List<UserInfo> userInfoList = new LinkedList<>();
         List<UserRole> userRoleList = new LinkedList<>();
         List<UserRecord> userRecordList = new LinkedList<>();
 
-        Map<String, String> userInfo = new HashMap<>();
+        Map<String, String> userInfo = new LinkedHashMap<>();
         for (int num = numberFrom; num <= numberTo; num++) {
             String uuid = IdUtil.simpleUUID();
-            String password = RandomUtil.randomString(passwordLength);
-            String username = prefix + num + suffix;
-            userInfoList.add(new UserInfo()
+            String seq = padWidth > 0 ? String.format("%0" + padWidth + "d", num) : String.valueOf(num);
+            String username = prefix + seq + suffix;
+            if (username.length() > 20) {
+                throw new StatusFailException("生成的用户名长度不能超过 20 位: " + username);
+            }
+            String password = resolveGeneratedPassword(passwordMode, passwordLength, fixedPassword, passwordPrefix, username);
+            UserInfo entity = new UserInfo()
                     .setUuid(uuid)
                     .setUsername(username)
-                    .setPassword(SecureUtil.md5(password)));
+                    .setPassword(SecureUtil.md5(password));
+            if (!school.isEmpty()) {
+                entity.setSchool(school);
+            }
+            userInfoList.add(entity);
             userInfo.put(username, password);
             userRoleList.add(new UserRole()
-                    .setRoleId(1002L)
+                    .setRoleId(roleId)
                     .setUid(uuid));
             userRecordList.add(new UserRecord().setUid(uuid));
         }
@@ -326,5 +366,49 @@ public class AdminUserManager {
         } else {
             throw new StatusFailException("生成指定用户失败！注意查看组合生成的用户名是否已有存在的！");
         }
+    }
+
+    private int toIntParam(Object value, int defaultValue) throws StatusFailException {
+        if (value == null || String.valueOf(value).trim().isEmpty()) {
+            return defaultValue;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            throw new StatusFailException("数字参数格式无效");
+        }
+    }
+
+    private long toLongParam(Object value, long defaultValue) throws StatusFailException {
+        if (value == null || String.valueOf(value).trim().isEmpty()) {
+            return defaultValue;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            throw new StatusFailException("角色参数格式无效");
+        }
+    }
+
+    private String resolveGeneratedPassword(String mode, int passwordLength, String fixedPassword,
+                                            String passwordPrefix, String username) throws StatusFailException {
+        if ("fixed".equals(mode)) {
+            return fixedPassword;
+        }
+        if ("prefix_suffix6".equals(mode)) {
+            String tail = username.length() > 6 ? username.substring(username.length() - 6) : username;
+            String candidate = passwordPrefix + tail;
+            if (candidate.length() < 6 || candidate.length() > 20) {
+                throw new StatusFailException("按规则生成的密码长度需在 6~20 位之间: " + username);
+            }
+            return candidate;
+        }
+        return RandomUtil.randomString(passwordLength);
     }
 }

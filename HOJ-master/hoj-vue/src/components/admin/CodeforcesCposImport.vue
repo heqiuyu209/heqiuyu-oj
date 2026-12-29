@@ -1,10 +1,10 @@
 <template>
   <div>
-    <el-button icon="el-icon-folder-opened" @click="visible = true">从 CPOS 批量导入</el-button>
-    <el-dialog title="从 CPOS 批量导入 Codeforces 题面" :visible.sync="visible"
+    <el-button icon="el-icon-folder-opened" title="离线选择本地采集目录批量导入 Codeforces 题面" @click="visible = true">本地目录批量导入</el-button>
+    <el-dialog title="从本地采集目录批量导入 Codeforces 题面" :visible.sync="visible"
       width="min(560px, 92vw)" append-to-body :show-close="!importing"
       :close-on-click-modal="!importing" :close-on-press-escape="!importing">
-      <p>用 CPOS 采集可正常打开的英文题面。选取 VS Code 扩展的 <code>.cpos-vscode</code> 目录，HOJ 会按同名文件配对题面和样例。</p>
+      <p>离线选取本地扩展导出的采集目录（兼容 <code>HOJKit</code> / <code>.cpos-vscode</code> 下的 <code>problems</code> 与 <code>samples</code> 目录），CDUTETC OJ 会按同名文件自动配对题面和样例。</p>
       <input ref="folder" type="file" webkitdirectory multiple hidden @change="selectFolder">
       <el-button :loading="reading" :disabled="importing" @click="$refs.folder.click()">选择采集目录</el-button>
       <p v-if="notice" role="status">{{ notice }}</p>

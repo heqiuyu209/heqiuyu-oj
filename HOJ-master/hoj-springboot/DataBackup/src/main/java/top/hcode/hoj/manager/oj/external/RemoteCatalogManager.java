@@ -110,7 +110,7 @@ public class RemoteCatalogManager {
             List<Map<String,Object>> local=jdbc.queryForList("SELECT id,is_remote,auth FROM problem WHERE problem_id=? AND gid IS NULL AND (is_group=0 OR is_group IS NULL)","CF-"+display);
             view.put("localId",local.isEmpty()?null:local.get(0).get("id"));view.put("localAuth",local.isEmpty()?null:local.get(0).get("auth"));
             view.put("importState",!local.isEmpty() && !ExternalAccountManager.flag(local.get(0).get("is_remote"))?"CONFLICT":row.get("import_state"));view.put("importError",row.get("import_error"));
-            view.put("translationStale",row.get("translation_source_hash")!=null && !Objects.equals(row.get("translation_source_hash"),row.get("statement_hash")));view.put("metadataChanged",row.get("catalog_hash")!=null && !row.get("catalog_hash").equals(row.get("content_hash")));views.add(view);
+            view.put("hasTranslation",row.get("translation_source_hash")!=null && Objects.equals(row.get("translation_source_hash"),row.get("statement_hash")));view.put("translationStale",row.get("translation_source_hash")!=null && !Objects.equals(row.get("translation_source_hash"),row.get("statement_hash")));view.put("metadataChanged",row.get("catalog_hash")!=null && !row.get("catalog_hash").equals(row.get("content_hash")));views.add(view);
         }
         Map<String,Object> result=new LinkedHashMap<>();result.put("records",views);result.put("total",total);result.put("status",status());return result;
     }
