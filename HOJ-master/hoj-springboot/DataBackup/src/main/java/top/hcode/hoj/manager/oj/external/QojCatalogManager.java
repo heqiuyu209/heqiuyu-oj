@@ -51,6 +51,10 @@ public class QojCatalogManager {
     }
 
     public Map<String, Object> list(int page, String keyword) {
+        return list(page, keyword, null);
+    }
+
+    public Map<String, Object> list(int page, String keyword, Boolean importedOnly) {
         if (page < 1 || page > 10000 || (keyword != null && keyword.length() > 100)) {
             throw new ObjectiveException(400, "目录筛选条件无效");
         }
@@ -62,6 +66,10 @@ public class QojCatalogManager {
             args.add(k);
             args.add(k);
             args.add(k);
+        }
+        if (importedOnly != null) {
+            where += importedOnly ? " AND EXISTS" : " AND NOT EXISTS";
+            where += " (SELECT 1 FROM problem lp WHERE lp.problem_id = CASE WHEN q.contest_id IS NULL THEN CONCAT('QOJ-', q.qoj_problem_id) ELSE CONCAT('QOJ-', q.contest_id, '-', q.qoj_problem_id) END)";
         }
         long total = jdbc.queryForObject("SELECT COUNT(*) FROM remote_qoj_problem q" + where, Long.class, args.toArray());
         args.add((page - 1) * 30);

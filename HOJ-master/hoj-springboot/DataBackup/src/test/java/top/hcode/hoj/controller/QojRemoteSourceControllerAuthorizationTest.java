@@ -81,7 +81,7 @@ class QojRemoteSourceControllerAuthorizationTest {
     @Test
     void rejectsUnauthenticatedAndRegularUsersOnAllMethods() {
         RemoteStatementDTO dto = new RemoteStatementDTO();
-        assertThrows(UnauthenticatedException.class, () -> controller.list(1, null));
+        assertThrows(UnauthenticatedException.class, () -> controller.list(1, null, null));
         assertThrows(UnauthenticatedException.class, () -> controller.register(Collections.emptyMap()));
         assertThrows(UnauthenticatedException.class, () -> controller.previewHtml(Collections.emptyMap()));
         assertThrows(UnauthenticatedException.class, () -> controller.importTraining(Collections.emptyMap()));
@@ -90,7 +90,7 @@ class QojRemoteSourceControllerAuthorizationTest {
         assertThrows(UnauthenticatedException.class, () -> controller.saveChinese(dto));
 
         bind("default_user");
-        assertThrows(UnauthorizedException.class, () -> controller.list(1, null));
+        assertThrows(UnauthorizedException.class, () -> controller.list(1, null, null));
         assertThrows(UnauthorizedException.class, () -> controller.register(Collections.emptyMap()));
         assertThrows(UnauthorizedException.class, () -> controller.previewHtml(Collections.emptyMap()));
         assertThrows(UnauthorizedException.class, () -> controller.importTraining(Collections.emptyMap()));
@@ -103,7 +103,7 @@ class QojRemoteSourceControllerAuthorizationTest {
     @Test
     void allowsRootAdminAndProblemAdmin() {
         Map<String, Object> ok = Collections.singletonMap("ok", true);
-        when(catalog.list(1, null)).thenReturn(ok);
+        when(catalog.list(1, null, null)).thenReturn(ok);
         when(catalog.register(any(), any(), any())).thenReturn(ok);
         when(catalog.previewHtml(any(), any())).thenReturn(ok);
         when(catalog.importTraining(any(), any(), any(), any())).thenReturn(ok);
@@ -113,7 +113,7 @@ class QojRemoteSourceControllerAuthorizationTest {
 
         for (String role : new String[]{"root", "admin", "problem_admin"}) {
             bind(role);
-            CommonResult<Map<String, Object>> listRes = controller.list(1, null);
+            CommonResult<Map<String, Object>> listRes = controller.list(1, null, null);
             assertEquals(ok, listRes.getData());
             assertEquals(ok, controller.register(Collections.singletonMap("input", "1")).getData());
             assertEquals(ok, controller.previewHtml(Collections.emptyMap()).getData());

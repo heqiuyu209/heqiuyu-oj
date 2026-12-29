@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-button icon="el-icon-folder-opened" title="离线选择本地采集目录批量导入 Codeforces 题面" @click="visible = true">本地目录批量导入</el-button>
+    <el-button size="small" icon="el-icon-folder-opened" title="离线选择本地采集目录批量导入 Codeforces 题面" @click="visible = true">本地目录导入</el-button>
     <el-dialog title="从本地采集目录批量导入 Codeforces 题面" :visible.sync="visible"
       width="min(560px, 92vw)" append-to-body :show-close="!importing"
       :close-on-click-modal="!importing" :close-on-press-escape="!importing">

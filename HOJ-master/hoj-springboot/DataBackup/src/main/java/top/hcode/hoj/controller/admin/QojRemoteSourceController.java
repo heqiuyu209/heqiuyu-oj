@@ -33,8 +33,9 @@ public class QojRemoteSourceController {
     @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
     public CommonResult<Map<String, Object>> list(
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(required = false) String keyword) {
-        return CommonResult.successResponse(qojCatalogManager.list(page, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Boolean importedOnly) {
+        return CommonResult.successResponse(qojCatalogManager.list(page, keyword, importedOnly));
     }
 
     @PostMapping("/register")

@@ -1,63 +1,100 @@
 <template>
   <section class="remote-sources" v-loading="loading">
-    <header class="remote-heading">
-      <div><h2>{{ sourceName }} 题目目录</h2><p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 CDUTETC Kit 采集；支持一键把比赛题目批量导入为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p></div>
-      <div class="remote-actions">
-        <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
-        <template v-if="platform === 'qoj'">
-          <el-button icon="el-icon-plus" type="primary" @click="qojRegisterVisible = true">登记 QOJ 题目</el-button>
-          <el-button icon="el-icon-trophy" @click="qojTrainingVisible = true">导入 QOJ 比赛为训练</el-button>
-        </template>
-        <RemoteCaptureQueue :key="'capture:' + identity" @imported="load(false)" />
-        <el-button icon="el-icon-plus" title="按题号导入 HDU / POJ / GYM / SPOJ / LibreOJ 等远程 OJ 题目" @click="manualRemoteVisible = true">按题号手动添加</el-button>
-        <el-button v-if="platform !== 'qoj'" :loading="syncing" :disabled="status.state === 'RUNNING'" icon="el-icon-refresh" @click="sync">更新目录</el-button>
+    <div class="remote-header-card">
+      <header class="remote-heading">
+        <div class="remote-heading-copy">
+          <h2>{{ sourceName }} 题目目录</h2>
+          <p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 CDUTETC Kit 采集；支持一键导入比赛为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p>
+        </div>
+        <div class="remote-toolbar">
+          <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
+          <template v-if="platform === 'qoj'">
+            <el-button size="small" icon="el-icon-plus" type="primary" @click="qojRegisterVisible = true">登记 QOJ 题目</el-button>
+            <el-button size="small" icon="el-icon-trophy" @click="qojTrainingVisible = true">导入 QOJ 比赛为训练</el-button>
+          </template>
+          <RemoteCaptureQueue :key="'capture:' + identity" @imported="load(false)" />
+          <el-button size="small" icon="el-icon-plus" title="按题号导入 HDU / POJ / GYM / SPOJ / LibreOJ 等远程 OJ 题目" @click="manualRemoteVisible = true">按题号添加</el-button>
+          <el-button v-if="platform !== 'qoj'" size="small" type="primary" plain :loading="syncing" :disabled="status.state === 'RUNNING'" icon="el-icon-refresh" @click="sync">更新目录</el-button>
+        </div>
+      </header>
+      <div class="remote-platform-row">
+        <el-radio-group size="small" class="platform-switch" :value="platform" @input="changePlatform" aria-label="题目来源">
+          <el-radio-button label="codeforces">Codeforces</el-radio-button>
+          <el-radio-button label="atcoder">AtCoder</el-radio-button>
+          <el-radio-button label="nowcoder">牛客 ACM</el-radio-button>
+          <el-radio-button label="qoj">QOJ</el-radio-button>
+        </el-radio-group>
+        <div class="catalogue-status" aria-live="polite">
+          <span class="status-pill">{{ stateText(status.state) }}</span>
+          <span class="status-sep">·</span>
+          <span>目录 <strong>{{ status.total || 0 }}</strong> 题</span>
+          <span class="status-sep">·</span>
+          <span>上次更新 {{ time(status.lastSuccessAt) }}</span>
+          <template v-if="status.lastSuccessAt">
+            <span class="status-sep">·</span>
+            <span>新增 {{ status.added || 0 }} / 变更 {{ status.changed || 0 }} / 移出 {{ status.removed || 0 }}</span>
+          </template>
+        </div>
       </div>
-    </header>
-    <el-radio-group class="platform-switch" :value="platform" @input="changePlatform" aria-label="题目来源"><el-radio-button label="codeforces">Codeforces</el-radio-button><el-radio-button label="atcoder">AtCoder</el-radio-button><el-radio-button label="nowcoder">牛客 ACM</el-radio-button><el-radio-button label="qoj">QOJ</el-radio-button></el-radio-group>
-    <div class="catalogue-status" aria-live="polite">
-      <span>{{ stateText(status.state) }}</span><span>上次更新：{{ time(status.lastSuccessAt) }}</span><span>目录 {{ status.total || 0 }} 题</span>
-      <span v-if="status.lastSuccessAt">新增 {{ status.added || 0 }} · 变更 {{ status.changed || 0 }} · 移出 {{ status.removed || 0 }}</span>
     </div>
     <p v-if="platform === 'nowcoder'" class="remote-notice">全量核对：{{ time(status.lastFullSuccessAt) }}<span v-if="status.state === 'RUNNING'"> · 正在处理第 {{ status.scanPage || 1 }} 页，来源共 {{ status.reportedTotal || '待确认' }} 题</span>。首轮完成前可先按题号查找。</p>
     <form v-if="platform === 'nowcoder'" class="remote-search" @submit.prevent="lookup">
-      <el-input v-model="sourceId" aria-label="牛客题号或比赛题号" placeholder="NC218144 或 11244/A" maxlength="200" clearable />
-      <el-button native-type="submit" :loading="discovering" :disabled="!sourceId.trim()" icon="el-icon-search">按题号查找</el-button>
+      <el-input size="small" v-model="sourceId" aria-label="牛客题号或比赛题号" placeholder="NC218144 或 11244/A" maxlength="200" clearable />
+      <el-button size="small" native-type="submit" :loading="discovering" :disabled="!sourceId.trim()" icon="el-icon-search">按题号查找</el-button>
     </form>
     <p v-if="status.lastError" class="remote-error">{{ status.lastError }}；已有目录仍可使用。</p>
-    <form class="remote-search" @submit.prevent="search">
-      <el-input v-model="keyword" aria-label="来源题号或标题" :placeholder="platform === 'nowcoder' ? '筛选已有目录，例如 NC-218144' : platform === 'atcoder' ? '来源题号或标题，例如 abc086_a' : '来源题号或标题，例如 4A'" clearable />
-      <el-input-number v-model="ratingMin" :min="0" :max="10000" :controls="false" :placeholder="'最低' + difficultyLabel" aria-label="最低 rating" />
-      <span>至</span><el-input-number v-model="ratingMax" :min="0" :max="10000" :controls="false" :placeholder="'最高' + difficultyLabel" aria-label="最高 rating" />
-      <el-button native-type="submit" type="primary" icon="el-icon-search">筛选</el-button>
-    </form>
-    <el-table :data="records" empty-text="暂无目录，请更新目录或稍后重试。" class="remote-table">
-      <el-table-column label="来源题目" min-width="260"><template slot-scope="scope">
-        <a :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer" class="remote-title">{{ scope.row.displayId }} · {{ scope.row.title }} <i class="el-icon-top-right" /></a>
-        <div class="remote-tags">{{ scope.row.tags.join(' / ') }}</div>
-      </template></el-table-column>
-      <el-table-column :label="difficultyLabel" width="110"><template slot-scope="scope">{{ difficulty(scope.row) == null ? (platform === 'atcoder' ? '未知' : '未评级') : difficulty(scope.row) }}</template></el-table-column>
-      <el-table-column label="题库状态" min-width="190"><template slot-scope="scope">
-        <span>{{ scope.row.localId ? (scope.row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</span>
-        <el-tag v-if="scope.row.localId && scope.row.hasTranslation" size="mini" type="success" style="margin-left:6px">已译</el-tag>
-        <el-tag v-else-if="scope.row.localId && scope.row.translationStale" size="mini" type="warning" style="margin-left:6px">译文待核对</el-tag>
-        <el-tag v-else-if="scope.row.localId" size="mini" type="info" style="margin-left:6px">未译</el-tag>
-        <div class="remote-notice" v-if="scope.row.importState">{{ stateText(scope.row.importState) }}</div>
-        <div class="remote-notice" v-if="scope.row.translationStale">原文已更新，{{ translationLanguage === 'zh' ? '中文' : 'English' }} 待核对</div>
-        <div class="remote-notice" v-if="scope.row.metadataChanged">来源信息有更新</div>
-        <div class="remote-error" v-if="scope.row.importError">{{ scope.row.importError }}</div>
-      </template></el-table-column>
-      <el-table-column label="操作" min-width="290"><template slot-scope="scope">
-        <div class="remote-actions">
-          <el-button v-if="platform !== 'qoj'" size="small" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
-          <el-button size="small" :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row)">{{ editorLabel(scope.row) }}</el-button>
-          <el-button v-if="scope.row.localId" size="small" type="primary" plain :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row, true)">{{ scope.row.hasTranslation ? '查看译文' : '去翻译' }}</el-button>
-          <a v-if="scope.row.importError && scope.row.sourceUrl" :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a>
-          <router-link v-if="scope.row.localId && scope.row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: scope.row.localId } }">检查与开放</router-link>
+    <div class="remote-table-card">
+      <form class="remote-filter-bar" @submit.prevent="search">
+        <el-radio-group v-model="importFilter" size="small" class="import-filter-group" @change="search" aria-label="入库状态筛选">
+          <el-radio-button label="all">全部</el-radio-button>
+          <el-radio-button label="imported">仅看已入库</el-radio-button>
+          <el-radio-button label="unimported">仅看未入库</el-radio-button>
+        </el-radio-group>
+        <el-input size="small" v-model="keyword" aria-label="来源题号或标题" :placeholder="platform === 'nowcoder' ? '筛选已有目录，例如 NC-218144' : platform === 'atcoder' ? '来源题号或标题，例如 abc086_a' : '来源题号或标题，例如 4A'" clearable class="filter-keyword" />
+        <div class="filter-rating">
+          <el-input-number size="small" v-model="ratingMin" :min="0" :max="10000" :controls="false" :placeholder="'最低' + difficultyLabel" aria-label="最低 rating" />
+          <span class="filter-sep">至</span>
+          <el-input-number size="small" v-model="ratingMax" :min="0" :max="10000" :controls="false" :placeholder="'最高' + difficultyLabel" aria-label="最高 rating" />
         </div>
-      </template></el-table-column>
-    </el-table>
-    <div class="remote-mobile-list"><article v-for="row in records" :key="row.problemKey"><a class="remote-title" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.displayId }} · {{ row.title }} <i class="el-icon-top-right" /></a><p>{{ difficulty(row) == null ? (platform === 'atcoder' ? '难度未知' : '未评级') : difficultyLabel + ' ' + difficulty(row) }} · {{ row.localId ? (row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</p><p class="remote-notice">{{ row.tags.join(' / ') }}</p><p class="remote-notice">{{ stateText(row.importState) }}</p><p v-if="row.translationStale" class="remote-notice">原文已更新，中文待核对</p><p v-if="row.importError" class="remote-error">{{ row.importError }}</p><div class="remote-actions"><el-button size="small" :loading="!!busy[row.problemKey]" :disabled="pending(row) || row.importState === 'CONFLICT'" @click="request(row)">{{ row.localId ? '刷新原文' : '获取题面' }}</el-button><el-button size="small" :disabled="row.importState === 'CONFLICT'" @click="open(row)">{{ editorLabel(row) }}</el-button><a v-if="row.importError && row.sourceUrl" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a><router-link v-if="row.localId && row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: row.localId } }">检查与开放</router-link></div></article></div>
-    <el-pagination :current-page="page" :page-size="30" :total="total" layout="prev, pager, next, total" @current-change="changePage" />
+        <el-button size="small" native-type="submit" type="primary" icon="el-icon-search">筛选</el-button>
+      </form>
+      <el-table :data="records" size="small" empty-text="当前筛选下暂无题目，可切换「全部」或更新目录。" class="remote-table">
+        <el-table-column label="来源题目" min-width="260"><template slot-scope="scope">
+          <a :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer" class="remote-title">{{ scope.row.displayId }} · {{ scope.row.title }} <i class="el-icon-top-right" /></a>
+          <div class="remote-tags" v-if="scope.row.tags && scope.row.tags.length">{{ scope.row.tags.join(' / ') }}</div>
+        </template></el-table-column>
+        <el-table-column :label="difficultyLabel" width="100" align="center"><template slot-scope="scope">
+          <span class="rating-cell" :class="{ 'is-empty': difficulty(scope.row) == null }">{{ difficulty(scope.row) == null ? (platform === 'atcoder' ? '未知' : '未评级') : difficulty(scope.row) }}</span>
+        </template></el-table-column>
+        <el-table-column label="题库状态" min-width="190"><template slot-scope="scope">
+          <div class="status-badges">
+            <el-tag v-if="scope.row.localId && scope.row.localAuth === 1" size="mini" type="success" effect="light">已开放</el-tag>
+            <el-tag v-else-if="scope.row.localId" size="mini" type="warning" effect="light">待检查</el-tag>
+            <el-tag v-else size="mini" type="info" effect="plain">未入库</el-tag>
+            <el-tag v-if="scope.row.localId && scope.row.hasTranslation" size="mini" type="success" effect="plain">已译</el-tag>
+            <el-tag v-else-if="scope.row.localId && scope.row.translationStale" size="mini" type="warning" effect="plain">译文待核对</el-tag>
+            <el-tag v-else-if="scope.row.localId" size="mini" type="info" effect="plain">未译</el-tag>
+          </div>
+          <div class="remote-notice" v-if="scope.row.importState">{{ stateText(scope.row.importState) }}</div>
+          <div class="remote-notice" v-if="scope.row.translationStale">原文已更新，{{ translationLanguage === 'zh' ? '中文' : 'English' }} 待核对</div>
+          <div class="remote-notice" v-if="scope.row.metadataChanged">来源信息有更新</div>
+          <div class="remote-error" v-if="scope.row.importError">{{ scope.row.importError }}</div>
+        </template></el-table-column>
+        <el-table-column label="操作" min-width="300" align="right"><template slot-scope="scope">
+          <div class="remote-row-actions">
+            <el-button v-if="platform !== 'qoj'" size="mini" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
+            <el-button size="mini" :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row)">{{ editorLabel(scope.row) }}</el-button>
+            <el-button v-if="scope.row.localId" size="mini" type="primary" plain :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row, true)">{{ scope.row.hasTranslation ? '查看译文' : '去翻译' }}</el-button>
+            <a v-if="scope.row.importError && scope.row.sourceUrl" :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer" class="action-link">查看源站</a>
+            <router-link v-if="scope.row.localId && scope.row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: scope.row.localId } }" class="action-link">检查与开放</router-link>
+          </div>
+        </template></el-table-column>
+      </el-table>
+      <div class="remote-mobile-list"><article v-for="row in records" :key="row.problemKey"><a class="remote-title" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.displayId }} · {{ row.title }} <i class="el-icon-top-right" /></a><p>{{ difficulty(row) == null ? (platform === 'atcoder' ? '难度未知' : '未评级') : difficultyLabel + ' ' + difficulty(row) }} · {{ row.localId ? (row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</p><p class="remote-notice">{{ row.tags.join(' / ') }}</p><p class="remote-notice">{{ stateText(row.importState) }}</p><p v-if="row.translationStale" class="remote-notice">原文已更新，中文待核对</p><p v-if="row.importError" class="remote-error">{{ row.importError }}</p><div class="remote-actions"><el-button size="mini" :loading="!!busy[row.problemKey]" :disabled="pending(row) || row.importState === 'CONFLICT'" @click="request(row)">{{ row.localId ? '刷新原文' : '获取题面' }}</el-button><el-button size="mini" :disabled="row.importState === 'CONFLICT'" @click="open(row)">{{ editorLabel(row) }}</el-button><el-button v-if="row.localId" size="mini" type="primary" plain :disabled="row.importState === 'CONFLICT'" @click="open(row, true)">{{ row.hasTranslation ? '查看译文' : '去翻译' }}</el-button><a v-if="row.importError && row.sourceUrl" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a><router-link v-if="row.localId && row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: row.localId } }">检查与开放</router-link></div></article></div>
+      <div class="remote-pagination-bar">
+        <el-pagination :current-page="page" :page-size="30" :total="total" layout="prev, pager, next, total" @current-change="changePage" />
+      </div>
+    </div>
     <p v-if="platform === 'nowcoder'" class="remote-footnote">来源 Rating 来自牛客公开目录，与站内 Rating 分开展示；普通题和比赛题分别保留来源编号。中文为原文，English 译文由管理员核对录入。</p>
     <p v-if="platform === 'atcoder'" class="remote-footnote">难度估计来自 AtCoder Problems，不是官方评级或站内 Rating；新入库题的站内 Rating 留空。未提供英文的旧题需要管理员补录英文原文。</p>
     <p class="remote-footnote">{{ platform === 'codeforces' ? 'CF 获取失败时，可在原文编辑器导入网页 HTML。' : '题面无法获取时，可打开源站后录入原文。' }}新入库题目保存后待检查与开放。</p>
@@ -161,7 +198,7 @@ import RemoteCaptureQueue from '@/components/admin/RemoteCaptureQueue';
 import { REMOTE_OJ } from '@/common/constants';
 export default {
   name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, CodeforcesCposImport, RemoteCaptureQueue }, mixins: [authoringGuard],
-  data: () => ({ qojRegisterVisible: false, qojRegisterLoading: false, qojRegisterForm: { input: '', title: '' }, qojTrainingVisible: false, qojTrainingLoading: false, qojTrainingForm: { title: '', contestId: '', problemsText: '' }, qojHtmlText: '', qojPreviewing: false, manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
+  data: () => ({ importFilter: 'all', qojRegisterVisible: false, qojRegisterLoading: false, qojRegisterForm: { input: '', title: '' }, qojTrainingVisible: false, qojTrainingLoading: false, qojTrainingForm: { title: '', contestId: '', problemsText: '' }, qojHtmlText: '', qojPreviewing: false, manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
   computed: {
     sourceLanguage() { return this.platform === 'nowcoder' ? 'zh' : 'en'; },
     translationLanguage() { return this.sourceLanguage === 'zh' ? 'en' : 'zh'; },
@@ -183,7 +220,7 @@ export default {
       if (!['codeforces', 'atcoder', 'nowcoder', 'qoj'].includes(platform) || platform === this.platform || !await this.discard()) return;
       this.epoch++; this.listEpoch++; this.visible = false; this.form = this.detail = this.target = null;
       this.platform = platform; this.records = []; this.total = 0; this.status = {}; this.page = 1;
-      this.keyword = ''; this.ratingMin = this.ratingMax = undefined; this.filters = {}; this.busy = {}; this.sourceId = ''; this.applyingTranslation = this.hasTranslationDraft = false; this.discovering = this.policySaving = this.syncing = this.opening = this.saving = false;
+      this.keyword = ''; this.ratingMin = this.ratingMax = undefined; this.importFilter = 'all'; this.filters = {}; this.busy = {}; this.sourceId = ''; this.applyingTranslation = this.hasTranslationDraft = false; this.discovering = this.policySaving = this.syncing = this.opening = this.saving = false;
       this.load();
     },
     current(epoch, identity) { return !this.disposed && this.epoch === epoch && this.identity === identity; },
@@ -197,7 +234,13 @@ export default {
       try { const res = await api.remoteCatalogue({ page: this.page, ...this.filters }, this.platform); if (this.disposed || epoch !== this.listEpoch || identity !== this.identity) return; this.records = res.data.data.records; this.total = res.data.data.total; this.status = res.data.data.status; }
       catch (_) {} finally { if (!this.disposed && epoch === this.listEpoch) this.loading = false; }
     },
-    search() { this.filters = { keyword: this.keyword, ratingMin: this.ratingMin, ratingMax: this.ratingMax }; this.page = 1; this.load(); },
+    search() {
+      const importedOnly = this.importFilter === 'imported' ? true : this.importFilter === 'unimported' ? false : undefined;
+      this.filters = { keyword: this.keyword, ratingMin: this.ratingMin, ratingMax: this.ratingMax };
+      if (importedOnly !== undefined) this.filters.importedOnly = importedOnly;
+      this.page = 1;
+      this.load();
+    },
     changePage(page) { this.page = page; this.load(); },
     async sync() { const epoch = this.epoch, identity = this.identity; this.syncing = true; try { await api.remoteCatalogueSync(this.platform); if (this.current(epoch, identity)) { this.$message.success('目录更新已排队'); this.load(); } } catch (_) {} finally { if (this.current(epoch, identity)) this.syncing = false; } },
     async lookup() {
@@ -337,9 +380,47 @@ export default {
 </script>
 <style scoped>
 .statement-refresh { margin: 18px 0; padding: 14px 0; border-block: 1px solid var(--line); }.statement-refresh p { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 8px 0 0; }
-.remote-sources { color: var(--text); }.remote-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin: 16px 0; }.remote-heading h2 { font-size: 21px; margin: 0 0 10px; }.remote-heading p,.remote-notice,.remote-footnote { font-size: 12px; line-height: 1.8; color: var(--muted); }.remote-heading p { margin: 0; max-width: 65em; }.catalogue-status { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }.catalogue-status>span:first-child { color: var(--accent); }.remote-search { display: flex; align-items: center; gap: 12px; margin: 22px 0; }.remote-search>.el-input { max-width: 400px; }.remote-search .el-input-number { width: 130px; flex-shrink: 0; }.remote-search>span { color: var(--muted); }.remote-title { color: var(--accent); line-height: 1.7; }.remote-tags { color: var(--muted); font-size: 11px; margin-top: 5px; }.remote-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }.remote-actions .el-button { margin: 0; }.remote-actions a { color: var(--accent); font-size: 12px; }.remote-error { font-size: 12px; color: var(--danger, #dd625c); line-height: 1.8; }.el-pagination { margin-top: 20px; }.remote-footnote { margin-top: 22px; }.remote-editor-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }.remote-editor-heading a { color: var(--accent); }.remote-form { margin-top: 24px; }.remote-limits { display: flex; flex-wrap: wrap; gap: 24px; }.remote-example { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }.remote-example>.el-textarea { flex: 1; min-width: 0; }a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.remote-mobile-list { display: none; }.remote-mobile-list article { padding: 18px 0; border-bottom: 1px solid var(--line); }.remote-mobile-list article>p { font-size: 12px; line-height: 1.8; }
-@media(max-width:700px) { .remote-heading { flex-direction: column; }.remote-search { flex-wrap: wrap; }.remote-search>.el-input { max-width: none; }.remote-search .el-input-number { width: 105px; }.remote-example { flex-wrap: wrap; }.remote-example>.el-textarea { flex-basis: 100%; }.remote-table { display: none; }.remote-mobile-list { display: block; } }
+.remote-sources { color: var(--text); }
+.remote-header-card { background: var(--panel, #fff); border: 1px solid var(--line, #e1e8ee); border-radius: 12px; padding: 18px 20px; margin: 14px 0 16px; box-shadow: 0 2px 10px rgba(24, 58, 74, 0.04); }
+.remote-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.remote-heading-copy { flex: 1 1 320px; min-width: 0; }
+.remote-heading h2 { font-size: 20px; font-weight: 700; margin: 0 0 6px; color: var(--text); }
+.remote-heading p,.remote-notice,.remote-footnote { font-size: 12px; line-height: 1.7; color: var(--muted); }
+.remote-heading p { margin: 0; max-width: 60em; }
+.remote-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; }
+.remote-toolbar .el-button { margin: 0; }
+.remote-platform-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, #e7eef2); }
+.catalogue-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+.catalogue-status strong { color: var(--text); font-weight: 600; }
+.status-pill { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: rgba(33, 124, 158, 0.1); color: var(--accent, #217c9e); font-weight: 600; font-size: 12px; }
+.status-sep { opacity: 0.45; }
+.remote-table-card { background: var(--panel, #fff); border: 1px solid var(--line, #e1e8ee); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(24, 58, 74, 0.04); }
+.remote-filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 14px 18px; border-bottom: 1px solid var(--line, #e7eef2); background: var(--soft, #f8fbfd); }
+.import-filter-group { flex-shrink: 0; }
+.filter-keyword { flex: 1 1 220px; max-width: 340px; min-width: 180px; }
+.filter-rating { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.filter-rating .el-input-number { width: 104px; }
+.filter-sep { color: var(--muted); font-size: 12px; }
+.remote-search { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.remote-search>.el-input { max-width: 360px; }
+.remote-title { color: var(--accent); font-weight: 600; line-height: 1.5; text-decoration: none; }
+.remote-title:hover { text-decoration: underline; }
+.remote-tags { color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.4; }
+.rating-cell { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.rating-cell.is-empty { font-weight: 400; color: var(--muted); }
+.status-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.remote-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: 6px; }
+.remote-row-actions .el-button { margin: 0; }
+.remote-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.remote-actions .el-button { margin: 0; }
+.action-link, .remote-actions a { color: var(--accent); font-size: 12px; white-space: nowrap; text-decoration: none; }
+.action-link:hover, .remote-actions a:hover { text-decoration: underline; }
+.remote-error { font-size: 12px; color: var(--danger, #dd625c); line-height: 1.7; }
+.remote-pagination-bar { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line, #e7eef2); background: var(--panel, #fff); }
+.remote-footnote { margin-top: 14px; }
+.remote-editor-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }.remote-editor-heading a { color: var(--accent); }.remote-form { margin-top: 24px; }.remote-limits { display: flex; flex-wrap: wrap; gap: 24px; }.remote-example { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }.remote-example>.el-textarea { flex: 1; min-width: 0; }a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.remote-mobile-list { display: none; }.remote-mobile-list article { padding: 16px 18px; border-bottom: 1px solid var(--line); }.remote-mobile-list article>p { font-size: 12px; line-height: 1.7; }
+@media(max-width:760px) { .remote-header-card { padding: 14px; }.remote-heading { flex-direction: column; }.remote-toolbar { justify-content: flex-start; }.remote-filter-bar { padding: 12px 14px; }.filter-keyword { max-width: none; flex-basis: 100%; }.remote-example { flex-wrap: wrap; }.remote-example>.el-textarea { flex-basis: 100%; }.remote-table { display: none; }.remote-mobile-list { display: block; }.remote-pagination-bar { justify-content: center; } }
 </style>
 <style>
 .remote-statement-dialog .el-dialog__body { max-height: 70vh; overflow: auto; }.remote-statement-dialog .v-note-wrapper { min-width: 0; }

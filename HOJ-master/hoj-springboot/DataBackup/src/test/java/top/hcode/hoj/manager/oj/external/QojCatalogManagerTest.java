@@ -97,4 +97,21 @@ public class QojCatalogManagerTest {
         assertThrows(ObjectiveException.class,
                 () -> manager.importTraining(1800L, "UCup", null, Collections.emptyList()));
     }
+
+    @Test
+    public void listAppliesImportedOnlyExistsFilter() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PlatformTransactionManager tx = mock(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any())).thenReturn(0L);
+        when(jdbc.queryForObject(eq("SELECT COUNT(*) FROM remote_qoj_problem WHERE available=1"), eq(Long.class))).thenReturn(0L);
+        when(jdbc.queryForList(anyString(), any(Object.class))).thenReturn(Collections.emptyList());
+
+        QojCatalogManager manager = new QojCatalogManager(jdbc, tx, new ObjectMapper());
+        manager.list(1, null, true);
+        verify(jdbc).queryForObject(contains("AND EXISTS (SELECT 1 FROM problem lp"), eq(Long.class), any());
+
+        manager.list(1, null, false);
+        verify(jdbc).queryForObject(contains("AND NOT EXISTS (SELECT 1 FROM problem lp"), eq(Long.class), any());
+    }
 }

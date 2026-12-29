@@ -95,10 +95,14 @@ public class RemoteCatalogManager {
         });
     }
     public Map<String,Object> list(int page,String keyword,Integer minimum,Integer maximum) {
+        return list(page, keyword, minimum, maximum, null);
+    }
+    public Map<String,Object> list(int page,String keyword,Integer minimum,Integer maximum,Boolean importedOnly) {
         if(page<1 || page>10000 || keyword!=null && keyword.length()>100 || minimum!=null && minimum<0 || maximum!=null && maximum<0 || minimum!=null && maximum!=null && minimum>maximum) throw new ObjectiveException(400,"目录筛选条件无效");
         String where=" WHERE c.available=1";List<Object> args=new ArrayList<>();
         if(keyword!=null && !keyword.trim().isEmpty()) {where+=" AND (c.title LIKE ? OR CONCAT(c.contest_id,c.problem_index) LIKE ?)";args.add("%"+keyword.trim()+"%");args.add("%"+keyword.trim()+"%");}
         if(minimum!=null) {where+=" AND c.rating>=?";args.add(minimum);}if(maximum!=null) {where+=" AND c.rating<=?";args.add(maximum);}
+        if(importedOnly!=null) {where+=importedOnly?" AND EXISTS":" AND NOT EXISTS";where+=" (SELECT 1 FROM problem lp WHERE lp.problem_id=CONCAT('CF-',c.contest_id,c.problem_index) AND lp.gid IS NULL AND (lp.is_group=0 OR lp.is_group IS NULL))";}
         long total=jdbc.queryForObject("SELECT COUNT(*) FROM remote_catalog_problem c"+where,Long.class,args.toArray());args.add((page-1)*30);
         List<Map<String,Object>> rows=jdbc.queryForList("SELECT c.*,i.state AS import_state,i.problem_id AS local_id,i.last_error AS import_error,i.catalog_hash,en.content_hash AS statement_hash,zh.source_hash AS translation_source_hash FROM remote_catalog_problem c LEFT JOIN remote_problem_import i ON i.problem_key=c.problem_key LEFT JOIN remote_statement_current sc ON sc.problem_key=c.problem_key LEFT JOIN remote_statement_version en ON en.id=sc.version_id LEFT JOIN remote_statement_version zh ON zh.id=sc.translation_version_id"+where+" ORDER BY c.contest_id DESC,c.problem_index LIMIT 30 OFFSET ?",args.toArray());
         List<Map<String,Object>> views=new ArrayList<>();

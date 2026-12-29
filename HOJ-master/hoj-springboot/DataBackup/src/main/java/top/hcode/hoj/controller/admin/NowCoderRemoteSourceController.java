@@ -20,7 +20,7 @@ public class NowCoderRemoteSourceController {
     private CommonResult<Map<String,Object>> call(Supplier<Map<String,Object>> action){try{return CommonResult.successResponse(action.get());}catch(ObjectiveException e){return CommonResult.errorResponse(e.getMessage(),e.getStatus());}}
     private String key(String key){NowCoderStatementClient.ref(key);return key;}
     @GetMapping("") @RequiresAuthentication @RequiresRoles(value={"root","admin","problem_admin"},logical=Logical.OR)
-    public CommonResult<Map<String,Object>> list(@RequestParam(defaultValue="1") int page,@RequestParam(required=false) String keyword,@RequestParam(required=false) Integer ratingMin,@RequestParam(required=false) Integer ratingMax){return call(()->catalogue.list(page,keyword,ratingMin,ratingMax));}
+    public CommonResult<Map<String,Object>> list(@RequestParam(defaultValue="1") int page,@RequestParam(required=false) String keyword,@RequestParam(required=false) Integer ratingMin,@RequestParam(required=false) Integer ratingMax,@RequestParam(required=false) Boolean importedOnly){return call(()->catalogue.list(page,keyword,ratingMin,ratingMax,importedOnly));}
     @PostMapping("/sync") @RequiresAuthentication @RequiresRoles(value={"root","admin","problem_admin"},logical=Logical.OR)
     public CommonResult<Map<String,Object>> sync(){return call(catalogue::requestSync);}
     @PostMapping("/imports") @RequiresAuthentication @RequiresRoles(value={"root","admin","problem_admin"},logical=Logical.OR)

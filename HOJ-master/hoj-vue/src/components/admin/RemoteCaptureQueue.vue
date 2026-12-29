@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-button icon="el-icon-collection" title="审核 CDUTETC Kit 浏览器扩展实时推送的 CF / AtCoder / QOJ 单题题面" @click="open">CDUTETC Kit 网页采集队列</el-button>
+    <el-button size="small" icon="el-icon-collection" title="审核 CDUTETC Kit 浏览器扩展实时推送的 CF / AtCoder / QOJ 单题题面" @click="open">CDUTETC Kit 采集队列</el-button>
     <el-dialog title="CDUTETC Kit 网页采集队列" :visible.sync="visible" append-to-body width="min(92vw, 860px)">
       <div v-loading="loading">
         <div class="capture-queue-actions">

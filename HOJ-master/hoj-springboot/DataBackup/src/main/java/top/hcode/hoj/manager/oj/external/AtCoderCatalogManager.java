@@ -110,10 +110,14 @@ public class AtCoderCatalogManager {
         });return status();
     }
     public Map<String,Object> list(int page,String keyword,Integer minimum,Integer maximum){
+        return list(page, keyword, minimum, maximum, null);
+    }
+    public Map<String,Object> list(int page,String keyword,Integer minimum,Integer maximum,Boolean importedOnly){
         if(page<1 || page>10000 || keyword!=null && keyword.length()>100 || minimum!=null && minimum<0 || maximum!=null && maximum<0 || minimum!=null && maximum!=null && minimum>maximum)throw new ObjectiveException(400,"目录筛选条件无效");
         String where=" WHERE c.available=1";List<Object> args=new ArrayList<>();
         if(keyword!=null && !keyword.trim().isEmpty()){where+=" AND (c.title LIKE ? OR c.task_id LIKE ? OR c.contest_id LIKE ?)";for(int n=0;n<3;n++)args.add("%"+keyword.trim()+"%");}
         if(minimum!=null){where+=" AND c.estimated_difficulty>=?";args.add(minimum);}if(maximum!=null){where+=" AND c.estimated_difficulty<=?";args.add(maximum);}
+        if(importedOnly!=null){where+=importedOnly?" AND EXISTS":" AND NOT EXISTS";where+=" (SELECT 1 FROM problem lp WHERE lp.problem_id=CONCAT('AC-',c.task_id))";}
         long total=jdbc.queryForObject("SELECT COUNT(*) FROM external_atcoder_problem c"+where,Long.class,args.toArray());args.add((page-1)*30);
         List<Map<String,Object>> rows=jdbc.queryForList("SELECT c.*,i.state AS import_state,i.last_error AS import_error,i.catalog_hash,en.content_hash AS statement_hash,zh.source_hash AS translation_source_hash FROM external_atcoder_problem c LEFT JOIN remote_problem_import i ON i.problem_key=c.problem_key LEFT JOIN remote_statement_current sc ON sc.problem_key=c.problem_key LEFT JOIN remote_statement_version en ON en.id=sc.version_id LEFT JOIN remote_statement_version zh ON zh.id=sc.translation_version_id"+where+" ORDER BY c.contest_id DESC,c.problem_index,c.task_id LIMIT 30 OFFSET ?",args.toArray());
         List<Map<String,Object>> records=new ArrayList<>();for(Map<String,Object> row:rows){
