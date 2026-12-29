@@ -6,6 +6,9 @@ services:
     build:
       context: ${HOJ_RAG_SOURCE_DIR:-../../AlgoYu-RAG}
       dockerfile: Dockerfile.hoj
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
     user: "0:0"
     command: ["python", "scripts/init_hoj_identity.py", "/identity/service.key", "--uid", "10001"]
     volumes:

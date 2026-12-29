@@ -3,8 +3,13 @@ FROM node:22-bookworm-slim AS builder
 WORKDIR /build
 
 # 先安装依赖，源码变化时可以复用这一层缓存
+ARG NPM_REGISTRY=""
 COPY hoj-vue/package.json hoj-vue/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN if [ -n "${NPM_REGISTRY}" ]; then \
+        npm ci --no-audit --no-fund --registry="${NPM_REGISTRY}"; \
+    else \
+        npm ci --no-audit --no-fund; \
+    fi
 
 COPY hoj-vue/ ./
 

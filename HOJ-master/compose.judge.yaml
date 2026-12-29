@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: hoj-deploy/judgeserver.Dockerfile
+      args:
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
     restart: unless-stopped
     privileged: true
     shm_size: 512mb
