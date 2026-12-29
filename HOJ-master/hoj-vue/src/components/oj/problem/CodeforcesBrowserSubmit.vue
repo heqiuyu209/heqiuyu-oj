@@ -41,7 +41,7 @@ const states = {
 };
 const errors = {
   LOGIN_REQUIRED: '请先在浏览器登录 Codeforces。',
-  ACCOUNT_MISMATCH: '请在 CF 登录与 HOJ 绑定的账号。',
+  ACCOUNT_MISMATCH: '请在 CF 登录与 CDUTETC OJ 绑定的账号。',
   SOURCE_UNAVAILABLE: '无法打开 CF 提交页。',
   SOURCE_ACCOUNT_UNREADABLE: '无法确认当前 CF 登录账号，请查看原站页面。',
   SOURCE_FORM_UNAVAILABLE: 'CF 提交表单未就绪，请查看原站页面。',
@@ -53,13 +53,13 @@ const errors = {
   RECEIPT_UNKNOWN: '提交待核对，可同步 CF 记录。',
   RECEIPT_MISMATCH: 'CF 记录与本次提交信息不一致。',
   RESULT_UNAVAILABLE: '暂时无法同步 CF 判定。',
-  ACCOUNT_CHANGED: 'HOJ 绑定的 CF 账号已变更。',
-  PROBLEM_CHANGED: 'HOJ 题库里的 CF 题号已变更。',
+  ACCOUNT_CHANGED: 'CDUTETC OJ 绑定的 CF 账号已变更。',
+  PROBLEM_CHANGED: 'CDUTETC OJ 题库里的 CF 题号已变更。',
 };
 const pending = ['QUEUED', 'CLAIMED', 'SENT', 'VERIFYING'];
 const channel = 'hoj-codeforces-submit-v1';
 const bridgeErrors = {
-  HOJ_NOT_CONNECTED: '请在 CDUTETC Kit 设置中连接当前 HOJ 站点。',
+  HOJ_NOT_CONNECTED: '请在 CDUTETC Kit 设置中连接当前 CDUTETC OJ 站点。',
   USER_CLICK_REQUIRED: 'CDUTETC Kit 没有收到本次点击，请重新点击提交。',
   INTENT_EXPIRED: '本次连接已超时。',
   INVALID_TASK: 'CDUTETC Kit 无法读取本次任务。',

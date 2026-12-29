@@ -24,7 +24,7 @@
       </template>
     </div>
     <p v-if="info && info.cfContestId && !active" class="vp-entry-feedback">
-      {{ accountId ? '在 CF 开始虚拟参赛。首条提交可查询后，HOJ 会按 CF 的开赛时间计时。' : '在账号设置验证 CF 账号后可同步源站 VP。' }}
+      {{ accountId ? '在 CF 开始虚拟参赛。首条提交可查询后，CDUTETC OJ 会按 CF 的开赛时间计时。' : '在账号设置验证 CF 账号后可同步源站 VP。' }}
     </p>
     <p v-if="error" class="vp-entry-feedback vp-entry-error" role="status">{{ error }}</p>
   </section>

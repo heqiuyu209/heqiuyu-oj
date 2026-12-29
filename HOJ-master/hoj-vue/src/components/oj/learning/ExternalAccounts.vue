@@ -5,7 +5,7 @@
     <div v-if="owner" class="external-guide" aria-label="绑定与授权步骤">
       <div class="guide-step"><strong>1. 关联账号（免密码）</strong><span>选择平台填用户名（牛客填主页数字 ID）</span></div>
       <div class="guide-step"><strong>2. 校验码验归属（无需 Token）</strong><span>把校验码临时放进源站资料即可自动同步刷题与 Rating，验完立刻可恢复原资料（一次性有效）</span></div>
-      <div class="guide-step"><strong>3. 会话授权（可选）</strong><span>可跳过：平时直接去原站提交即可自动同步；仅在 HOJ 站内代交代码时才需粘贴登录 Cookie</span></div>
+      <div class="guide-step"><strong>3. 会话授权（可选）</strong><span>可跳过：平时直接去原站提交即可自动同步；仅在 CDUTETC OJ 站内代交代码时才需粘贴登录 Cookie</span></div>
     </div>
     <template v-if="snapshot">
       <div class="external-totals" aria-label="去重后的通过题数"><span>本站公开练习 <strong>{{ snapshot.summary.localSolved }}</strong></span><span>已验证外部来源 <strong>{{ snapshot.summary.externalSolved }}</strong></span><span class="unique-total">合计去重 <strong>{{ snapshot.summary.uniqueSolved }}</strong> 题</span><small>合并 {{ snapshot.summary.duplicatesRemoved }} 条重复记录{{ snapshot.summary.complete ? '' : '，外部历史仍在补全' }}</small></div>

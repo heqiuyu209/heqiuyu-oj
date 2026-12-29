@@ -68,7 +68,7 @@ const LIMIT = 4 * 1024 * 1024;
 const STATUSES = { REUSE: '复用题库', READY: '题面就绪', MISSING: '待采集', BLOCKED: '需检查题库' };
 const OPEN_SOURCE = '请打开上方的「CF 整场题面」，等题面显示后再点采集。';
 const CAPTURE_ERRORS = {
-  HOJ_NOT_CONNECTED: '请先在 CDUTETC Kit 连接当前 HOJ 站点。',
+  HOJ_NOT_CONNECTED: '请先在 CDUTETC Kit 连接当前 CDUTETC OJ 站点。',
   EXTENSION_UNAVAILABLE: 'CDUTETC Kit 后台暂未就绪。重新加载本地扩展后，请刷新这页。',
   SOURCE_UNAVAILABLE: 'Codeforces 未显示整场题面。' + OPEN_SOURCE,
   STATEMENT_TOO_LARGE: '整场题面超过 4 MiB。',

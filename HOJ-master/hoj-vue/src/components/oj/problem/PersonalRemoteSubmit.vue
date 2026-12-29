@@ -23,7 +23,7 @@
       />
       <div v-else class="remote-tools">
         <a :href="codeforcesPracticeUrl" target="_blank" rel="noopener noreferrer" class="el-button el-button--default el-button--small">去 CF 提交 <i class="el-icon-top-right" aria-hidden="true" /></a>
-        <el-button type="text" size="small" @click="login">登录 HOJ</el-button>
+        <el-button type="text" size="small" @click="login">登录 CDUTETC OJ</el-button>
       </div>
     </div>
     <div v-else-if="sourceSubmitUrl" class="remote-browser">

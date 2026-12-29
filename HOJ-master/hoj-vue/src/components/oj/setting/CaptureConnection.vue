@@ -9,10 +9,10 @@
       <p v-if="bridgeDetail" class="capture-bridge-detail">{{ bridgeDetail }}</p>
       <p class="capture-bridge-langs">支持 CF 远程提交语言：C++ 17/20/23、Python 3、PyPy 3、Java</p>
     </div>
-    <p>生成采集密钥后，将完整密钥粘贴到 CDUTETC Kit 扩展的「设置 → 连接 HOJ」，扩展会识别本站地址。</p>
+    <p>生成采集密钥后，将完整密钥粘贴到 CDUTETC Kit 扩展的「设置 → 连接 CDUTETC OJ」，扩展会识别本站地址。</p>
     <p v-if="expiresAt">密钥有效期至 {{ new Date(expiresAt).toLocaleString() }}</p>
     <p v-if="error" role="alert" class="capture-connection-error">{{ error }}</p>
-    <el-input v-if="key" :value="key" readonly aria-label="HOJ 题面采集密钥">
+    <el-input v-if="key" :value="key" readonly aria-label="CDUTETC OJ 题面采集密钥">
       <el-button slot="append" @click="copy">复制</el-button>
     </el-input>
     <div class="capture-connection-actions">
@@ -63,7 +63,7 @@ export default {
           : '本地桥接正常，可在题目页、比赛页和 VP 中使用远程提交。';
       }
       if (this.ext.state === 'ORIGIN_NOT_CONNECTED') {
-        return '请在下方生成并复制采集密钥，粘贴到 CDUTETC Kit 设置「连接 HOJ」后刷新本页。';
+        return '请在下方生成并复制采集密钥，粘贴到 CDUTETC Kit 设置「连接 CDUTETC OJ」后刷新本页。';
       }
       if (this.ext.state === 'HTTP_ORIGIN_UNSUPPORTED') {
         return `当前为非本地 HTTP 地址（${this.ext.origin}），浏览器扩展仅支持 HTTPS 域名或 localhost / 127.0.0.1 桥接。`;

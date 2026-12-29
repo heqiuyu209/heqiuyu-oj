@@ -4,7 +4,7 @@
       type="info"
       :closable="false"
       show-icon
-      title="将 HOJ 作为标准 MCP Server 接入外部 Codex / DeepSeek Harness / Claude Code"
+      title="将 CDUTETC OJ 作为标准 MCP Server 接入外部 Codex / DeepSeek Harness / Claude Code"
       description="所有学生侧 MCP 调用在服务端强制执行比赛熔断（参赛期间自动返回 403）。令牌仅在数据库保存 SHA-256 哈希，明文只在签发瞬间展示一次。"
       class="mcp-intro"
     />
