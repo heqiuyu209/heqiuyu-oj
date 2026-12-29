@@ -3,6 +3,7 @@ package top.hcode.hoj.manager.oj.external;
 import org.junit.jupiter.api.Test;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.pojo.dto.RemoteStatementDTO.Content;
+import top.hcode.hoj.utils.Constants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,6 +28,8 @@ public class QojStatementClientTest {
 
         assertEquals("qoj:problem:1234", ProblemIdentity.local(1L, "QOJ-1234", true));
         assertEquals("qoj:contest:1800:problem:9401", ProblemIdentity.local(2L, "QOJ-1800-9401", true));
+        assertTrue(Constants.RemoteOJ.isRemoteOJ("QOJ"));
+        assertEquals(Constants.RemoteOJ.QOJ, Constants.RemoteOJ.getRemoteOJ("QOJ"));
     }
 
     @Test

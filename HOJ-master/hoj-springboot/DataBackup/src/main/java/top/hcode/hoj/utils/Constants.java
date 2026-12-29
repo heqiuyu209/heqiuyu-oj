@@ -86,7 +86,8 @@ public class Constants {
         POJ("POJ"),
         SPOJ("SPOJ"),
         ATCODER("AC"),
-        LIBRE("LIBRE");
+        LIBRE("LIBRE"),
+        QOJ("QOJ");
 
         private final String name;
 
