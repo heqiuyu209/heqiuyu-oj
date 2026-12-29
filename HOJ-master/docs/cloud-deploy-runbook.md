@@ -22,7 +22,12 @@
 
 ## 2. 独立中台服务对接方式（低耦合高内聚）
 
-`heqiuyu-oj` 核心底座与 `AlgoYu-RAG` 检索中台完全解耦，未来计划拆分的风控监考中台、学情数据中台也遵循同一契约原则（独立仓库、独立镜像、独立数据库或卷，仅通过签名 HTTP / Token 协议通信）。
+`heqiuyu-oj` 核心底座与 `AlgoYu` 系列独立中台完全解耦，各中台均遵循「独立仓库、独立镜像、独立存储、签名 HTTP / Token 契约」原则，未启用时主站可降级独立运行。
+
+- **`AlgoYu-RAG`（Python）**：离线多模态知识检索中台（已独立仓库）。
+- **`AlgoYu-Judge`（Go + `go-judge`）**：规划拆分的分布式租约调度与 OJ / AI 双模沙箱评测中台。
+- **`AlgoYu-Guard`（Go + Redis Lua + `tree-sitter`）**：规划拆分的实时业务安全、动态规则与反作弊风控中台。
+- **`AlgoYu-Data`（Python + CDC + DuckDB / ClickHouse）**：规划拆分的四层数仓、指标字典与学情画像数据中台。
 
 ### 2.1 方式一：完全独立部署（推荐中台化方式）
 

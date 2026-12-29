@@ -50,11 +50,11 @@
 
 ### 模块解耦与中台化边界
 
-- **知识检索中台（`AlgoYu-RAG`）**：独立仓库与独立镜像，不共享业务数据库或大模型密钥。HOJ 仅通过 `HOJ_RAG_URL` 与 `HMAC-SHA256` 签名 HTTP 契约调用；未启用时核心 OJ 仍可独立部署运行。
-- **判题沙箱集群（`JudgeServer`）**：特权编译与运行环境独立于业务机，支持单机内网模式或双机/多机私网水平扩展。
-- **外部智能体协议桥（`hoj-mcp`）**：独立 Python MCP Server，通过 `/api/mcp-bridge/*` 与 `SHA-256` 哈希令牌对接 Codex 或 DeepSeek Harness。
-- **风控与监考服务边界**：L1/L2 监考心跳取证、赛中四层 AI 熔断（`AiAccessGuard`）与外站身份核验集中收口，具备后续拆分为独立风控中台项目的清晰接口边界。
-- **学情与运营数据服务边界**：94 节点能力证据、`learning_claim` 错因记忆、CBM 题面约束遥测与 `ops-metrics` 大屏指标独立建模，支持按需演进为独立数据中台。
+- **知识检索中台（`AlgoYu-RAG` · Python）**：独立仓库与独立镜像，不共享业务数据库或大模型密钥。HOJ 仅通过 `HOJ_RAG_URL` 与 `HMAC-SHA256` 签名 HTTP 契约调用；未启用时核心 OJ 仍可独立部署运行。
+- **算力评测与沙箱中台（`AlgoYu-Judge` · Go + `go-judge`）**：规划独立演进方向，替代现有直连业务库的 `JudgeServer`，提供 Redis Stream 租约调度、CAS 测试点缓存与 OJ / AI Code Interpreter 双模代码沙箱。
+- **安全风控与反作弊中台（`AlgoYu-Guard` · Go + Redis Lua + `tree-sitter`）**：规划独立演进方向，统一收口黑白灰名单、滑动窗口实时特征、动态规则引擎（支持影子模式）、工单审理与多语言 AST 代码查重。
+- **学情与运营数据中台（`AlgoYu-Data` · Python + CDC + DuckDB / ClickHouse）**：规划独立演进方向，承担无侵入增量采集、`ODS -> DWD -> DWS -> ADS` 四层数仓、统一指标字典、血缘追踪与用户画像服务。
+- **周边协同生态**：浏览器协同扩展 `HOJKit`、赛时外榜与滚榜工具箱 `CDUTETC_ACM_TOOLkit`、QQ 群事务与答疑机器人 `CDUTETC_ACM_BOT`，以及外部智能体协议桥 `hoj-mcp`（基于 `/api/mcp-bridge/*` 与 `SHA-256` 令牌）。
 
 ---
 
