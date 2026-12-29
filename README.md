@@ -28,7 +28,8 @@
 </p>
 
 <p>
-  专题文档：<a href="./HOJ-master/hoj-deploy/README.md">部署与热更新</a> ·
+  专题文档：<a href="./HOJ-master/docs/cloud-deploy-runbook.md">云端单机与双机部署</a> ·
+  <a href="./HOJ-master/hoj-deploy/README.md">本地开发与热更新</a> ·
   <a href="./HOJ-master/hoj-mcp/README.md">MCP 接入</a> ·
   <a href="./HOJ-master/hoj-vue/README.md">前端说明</a> ·
   <a href="./HOJ-master/sqlAndsetting/README.md">数据库迁移</a> ·
@@ -41,37 +42,19 @@
 
 ## 系统架构
 
-系统分为客户端协同、业务后端与隔离计算三层。赛中与虚拟参赛（VP）的 AI 禁用策略、资料版本可见性与方法级 Shiro 权限均在服务端强制校验。
+系统采用「高内聚核心底座 + 低耦合独立中台」设计。核心 OJ 可在无任何外部中台时独立运行；知识检索、判题算力与外部智能体均通过标准协议按需接入，赛中与虚拟参赛（VP）的 AI 禁用策略、资料版本可见性与方法级 Shiro 权限均在服务端强制校验。
 
-```mermaid
-flowchart LR
-  subgraph Client["客户端与外部协同"]
-    VUE["hoj-vue (Nginx :8080)"]
-    KIT["HOJKit (Chrome MV3 监考与 CF/VP 桥接)"]
-    MCP["hoj-mcp (Codex / DeepSeek MCP Server)"]
-  end
+<p align="center">
+  <img src="./HOJ-master/docs/assets/architecture.svg" width="880" alt="CDUTETC Online Judge 核心业务底座与独立中台架构图" />
+</p>
 
-  subgraph Core["业务后端与安全围栏"]
-    API["DataBackup (Spring Boot + Shiro 方法级鉴权)"]
-    GUARD["AiAccessGuard (赛中与 VP 四层 403 熔断)"]
-    LEARN["学习与训练引擎 (94 节点技能树 / 双链复盘 / TRD / CBM)"]
-    API --> GUARD
-    API --> LEARN
-  end
+### 模块解耦与中台化边界
 
-  subgraph Infra["隔离计算与持久化"]
-    JUDGE["JudgeServer (20 语言沙箱 / SPJ / 交互判题)"]
-    RAG["hoj-rag (AlgoYu-RAG :8097 HMAC 签名检索与转写)"]
-    DB["MySQL 8.0 + Redis + Nacos (161 表 / 127.0.0.1 端口收敛)"]
-  end
-
-  VUE --> API
-  KIT --> API
-  MCP --> GUARD
-  API --> JUDGE
-  API --> RAG
-  API --> DB
-```
+- **知识检索中台（`AlgoYu-RAG`）**：独立仓库与独立镜像，不共享业务数据库或大模型密钥。HOJ 仅通过 `HOJ_RAG_URL` 与 `HMAC-SHA256` 签名 HTTP 契约调用；未启用时核心 OJ 仍可独立部署运行。
+- **判题沙箱集群（`JudgeServer`）**：特权编译与运行环境独立于业务机，支持单机内网模式或双机/多机私网水平扩展。
+- **外部智能体协议桥（`hoj-mcp`）**：独立 Python MCP Server，通过 `/api/mcp-bridge/*` 与 `SHA-256` 哈希令牌对接 Codex 或 DeepSeek Harness。
+- **风控与监考服务边界**：L1/L2 监考心跳取证、赛中四层 AI 熔断（`AiAccessGuard`）与外站身份核验集中收口，具备后续拆分为独立风控中台项目的清晰接口边界。
+- **学情与运营数据服务边界**：94 节点能力证据、`learning_claim` 错因记忆、CBM 题面约束遥测与 `ops-metrics` 大屏指标独立建模，支持按需演进为独立数据中台。
 
 ---
 

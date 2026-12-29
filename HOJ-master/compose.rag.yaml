@@ -2,9 +2,9 @@
 # Model weights stay outside the build context and are mounted read-only.
 services:
   hoj-rag-identity:
-    image: hoj-rag:local
+    image: ${HOJ_RAG_IMAGE:-hoj-rag:local}
     build:
-      context: ${HOJ_RAG_SOURCE_DIR:?Set HOJ_RAG_SOURCE_DIR to the RAG repository}
+      context: ${HOJ_RAG_SOURCE_DIR:-../../AlgoYu-RAG}
       dockerfile: Dockerfile.hoj
     user: "0:0"
     command: ["python", "scripts/init_hoj_identity.py", "/identity/service.key", "--uid", "10001"]
@@ -12,7 +12,7 @@ services:
       - hoj-local-rag-identity:/identity
     restart: "no"
   hoj-rag:
-    image: hoj-rag:local
+    image: ${HOJ_RAG_IMAGE:-hoj-rag:local}
     init: true
     environment:
       HOJ_RAG_DATA: /data

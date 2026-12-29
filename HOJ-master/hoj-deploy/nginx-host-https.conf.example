@@ -1,0 +1,61 @@
+# Host-level Nginx reverse proxy example for HTTPS access to HOJ (127.0.0.1:8080).
+# Replace oj.example.edu and certificate paths with your own domain and TLS files.
+
+server {
+    listen 80;
+    server_name oj.example.edu;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name oj.example.edu;
+
+    ssl_certificate     /etc/letsencrypt/live/oj.example.edu/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/oj.example.edu/privkey.pem;
+
+    client_max_body_size 512m;
+
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Keep AI streaming responses unbuffered so SSE tokens flush immediately.
+    location ~ ^/api/(ai/chat|admin/data-screen/ai-analyze)/stream$ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    # Admin video upload / URL import routes.
+    location ~ ^/api/admin/knowledge/video-imports(/url)?$ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        client_max_body_size 1024m;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    # Admin PDF upload and OCR re-extraction routes.
+    location ~ "^/api/admin/knowledge/documents/(pdf|[0-9a-f]{32}/pdf-versions|[0-9a-f]{32}/versions/[0-9]+/reextract)$" {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        client_max_body_size 128m;
+        proxy_read_timeout 32m;
+        proxy_send_timeout 32m;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_read_timeout 240s;
+        proxy_send_timeout 240s;
+    }
+}

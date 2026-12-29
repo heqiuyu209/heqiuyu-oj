@@ -193,6 +193,7 @@ def main():
     parser.add_argument("--backend-container", default="hoj-master-hoj-backend-1")
     parser.add_argument("--database", default="hoj")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--skip-rag", action="store_true", help="Skip restoring RAG vector volume (for OJ-only deployments without hoj-rag)")
     parser.add_argument("--skip-video-media", action="store_true")
     parser.add_argument("--skip-testcases", action="store_true")
     parser.add_argument("--skip-files", action="store_true")
@@ -213,7 +214,8 @@ def main():
         return
 
     mysql_exec(args.mysql_container, args.database, payloads["mysql_knowledge.sql"])
-    restore_rag_volume(args.rag_container, payloads["rag_data.tar.gz"], not args.skip_rag_restart)
+    if not args.skip_rag:
+        restore_rag_volume(args.rag_container, payloads["rag_data.tar.gz"], not args.skip_rag_restart)
     if "knowledge_media.tar.gz" in payloads and not args.skip_video_media:
         restore_container_dir(args.backend_container, "/hoj/knowledge-media", payloads["knowledge_media.tar.gz"])
     if "problem_testcases.tar.gz" in payloads and not args.skip_testcases:

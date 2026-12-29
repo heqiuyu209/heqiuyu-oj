@@ -1,0 +1,33 @@
+# Single-host cloud overlay. Combine after compose.yaml and compose.cloud.yaml.
+services:
+  hoj-backend:
+    environment:
+      MYSQL_PUBLIC_HOST: hoj-mysql
+  hoj-judgeserver:
+    profiles: !reset []
+    restart: unless-stopped
+    privileged: true
+    shm_size: 512mb
+    entrypoint: !override ["bash", "./check_nacos.sh"]
+    environment: !override
+      TZ: Asia/Shanghai
+      NACOS_URL: hoj-nacos:8848
+      NACOS_USERNAME: hoj_service
+      NACOS_PASSWORD: ${HOJ_NACOS_PASSWORD:?Generate app.env}
+      JUDGE_SERVER_IP: "-1"
+      JUDGE_SERVER_PORT: "8088"
+      JUDGE_SERVER_NAME: cloud-single-judge-1
+      MAX_TASK_NUM: "${HOJ_JUDGE_TASKS:-2}"
+      PARALLEL_TASK: "${HOJ_JUDGE_TASKS:-2}"
+      REMOTE_JUDGE_OPEN: "false"
+      HOJ_PERSONAL_REMOTE_ENABLED: "false"
+      SPRING_REDIS_HOST: hoj-redis
+      SPRING_REDIS_PORT: "6379"
+      SPRING_REDIS_PASSWORD: ${HOJ_REDIS_PASSWORD:?Generate app.env}
+      JAVA_OPTS: "-Xms128m -Xmx512m"
+    volumes: !override
+      - hoj-local-testcases:/judge/test_case
+      - hoj-local-judge-run:/judge/run
+      - hoj-local-judge-spj:/judge/spj
+      - hoj-local-judge-interactive:/judge/interactive
+      - hoj-local-judge-logs:/judge/log
