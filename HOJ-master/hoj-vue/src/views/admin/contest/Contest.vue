@@ -712,7 +712,7 @@ export default {
         autoRealRank: true,
         auth: 0,
         openPrint: false,
-        rankShowName: "username",
+        rankShowName: "realname",
         openAccountLimit: false,
         allowEndSubmit: true,
         upsolveDays: 7,

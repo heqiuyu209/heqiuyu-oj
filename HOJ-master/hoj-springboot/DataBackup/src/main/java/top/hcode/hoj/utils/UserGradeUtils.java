@@ -6,7 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class UserGradeUtils {
-    private static final Pattern STUDENT_NUMBER_PATTERN = Pattern.compile("^[12]([0-9]{2})[0-9]{7}$");
+    private static final Pattern STUDENT_NUMBER_PATTERN = Pattern.compile("^[12]([0-9]{2})[0-9]{7,8}$");
     private static final Pattern GRADE_TEXT_PATTERN = Pattern.compile("^(?:20)?([0-9]{2})级?$");
     public static final int MIN_GRADE = 2000;
     public static final int MAX_GRADE = 2099;

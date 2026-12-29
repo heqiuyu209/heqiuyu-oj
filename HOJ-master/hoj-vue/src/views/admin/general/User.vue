@@ -534,7 +534,7 @@
           </el-col>
           <el-col :span="24">
             <el-form-item :label="$t('m.Student_Number')" prop="number">
-              <el-input v-model="selectUser.number" size="small" placeholder="10 位学号可自动识别年级"></el-input>
+              <el-input v-model="selectUser.number" size="small" placeholder="10~11 位学号可自动识别年级"></el-input>
             </el-form-item>
           </el-col>
           <el-col :span="24">

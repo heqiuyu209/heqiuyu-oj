@@ -41,8 +41,12 @@ class UserGradeAndFollowTest {
     void parsesAndValidatesTenDigitStudentNumber() throws Exception {
         assertEquals(Integer.valueOf(2024), UserGradeUtils.parseGradeFromNumber("1240010001"));
         assertEquals(Integer.valueOf(2025), UserGradeUtils.parseGradeFromNumber("2250030215"));
+        assertEquals(Integer.valueOf(2026), UserGradeUtils.parseGradeFromNumber("12600050518"));
+        assertEquals(Integer.valueOf(2025), UserGradeUtils.parseGradeFromNumber("12500050316"));
+        assertEquals(Integer.valueOf(2023), UserGradeUtils.parseGradeFromNumber("12300070201"));
         assertNull(UserGradeUtils.parseGradeFromNumber("3240010001"));
         assertEquals(Integer.valueOf(2024), UserGradeUtils.resolveAndValidateGrade(null, "1240010001"));
+        assertEquals(Integer.valueOf(2026), UserGradeUtils.resolveAndValidateGrade(null, "12600050518"));
         assertEquals(Integer.valueOf(2024), UserGradeUtils.resolveAndValidateGrade(2024, "1240010001"));
         assertEquals(Integer.valueOf(2025), UserGradeUtils.parseGradeText("25级"));
         assertThrows(StatusFailException.class, () -> UserGradeUtils.resolveAndValidateGrade(2025, "1240010001"));
