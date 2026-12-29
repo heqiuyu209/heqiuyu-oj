@@ -198,6 +198,9 @@ export const REMOTE_OJ = [
   },{
     name:"LIBREOJ",
     key: "LIBRE"
+  },{
+    name:"QOJ",
+    key: "QOJ"
   }
 ]
 

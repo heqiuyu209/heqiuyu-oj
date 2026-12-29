@@ -33,15 +33,16 @@ public class RemoteStatementManager {
     private Timestamp time(){return new Timestamp(now());}
     private <T>T tx(Supplier<T> action){return new TransactionTemplate(transactions).execute(status->action.get());}
     private Map<String,Object> actor(){List<Map<String,Object>> rows=jdbc.queryForList("SELECT uuid,username FROM user_info WHERE uuid=? AND status=0",uid());if(rows.isEmpty())throw new ObjectiveException(403,"当前账号不可用");return rows.get(0);}
-    static boolean nowcoder(String key){if(key!=null && key.startsWith("nowcoder:")){NowCoderStatementClient.ref(key);return true;}return false;}
+    static boolean qoj(String key){if(key!=null && key.startsWith("qoj:")){QojStatementClient.parseKey(key);return true;}return false;}
+    static boolean nowcoder(String key){if(qoj(key))return false;if(key!=null && key.startsWith("nowcoder:")){NowCoderStatementClient.ref(key);return true;}return false;}
     private String sourceLanguage(String key){return nowcoder(key)?"zh-CN":"en";}
-    static boolean atcoder(String key){if(nowcoder(key))return false;if(key!=null && key.startsWith("atcoder:task:")){try{if(key.equals(ProblemIdentity.atcoder(key.substring(13))))return true;}catch(IllegalArgumentException ignored){}throw new ObjectiveException(400,"题源编号无效");}CodeforcesStatementClient.sourceUrl(key);return false;}
-    private String table(String key){return nowcoder(key)?"remote_nowcoder_problem":atcoder(key)?"external_atcoder_problem":"remote_catalog_problem";}
-    private String display(String key){return nowcoder(key)?NowCoderStatementClient.ref(key).problem:atcoder(key)?"AC-"+key.substring(13):CodeforcesStatementClient.displayId(key);}
-    private String sourceUrl(String key){if(nowcoder(key))return NowCoderStatementClient.sourceUrl(key);if(!atcoder(key))return CodeforcesStatementClient.sourceUrl(key);Map<String,Object> row=jdbc.queryForMap("SELECT contest_id,task_id FROM external_atcoder_problem WHERE problem_key=?",key);return AtCoderStatementClient.sourceUrl((String)row.get("contest_id"),(String)row.get("task_id"));}
+    static boolean atcoder(String key){if(qoj(key) || nowcoder(key))return false;if(key!=null && key.startsWith("atcoder:task:")){try{if(key.equals(ProblemIdentity.atcoder(key.substring(13))))return true;}catch(IllegalArgumentException ignored){}throw new ObjectiveException(400,"题源编号无效");}CodeforcesStatementClient.sourceUrl(key);return false;}
+    private String table(String key){return qoj(key)?"remote_qoj_problem":nowcoder(key)?"remote_nowcoder_problem":atcoder(key)?"external_atcoder_problem":"remote_catalog_problem";}
+    private String display(String key){return qoj(key)?QojStatementClient.displayId(key):nowcoder(key)?NowCoderStatementClient.ref(key).problem:atcoder(key)?"AC-"+key.substring(13):CodeforcesStatementClient.displayId(key);}
+    private String sourceUrl(String key){if(qoj(key))return QojStatementClient.sourceUrl(key);if(nowcoder(key))return NowCoderStatementClient.sourceUrl(key);if(!atcoder(key))return CodeforcesStatementClient.sourceUrl(key);Map<String,Object> row=jdbc.queryForMap("SELECT contest_id,task_id FROM external_atcoder_problem WHERE problem_key=?",key);return AtCoderStatementClient.sourceUrl((String)row.get("contest_id"),(String)row.get("task_id"));}
     private void lockCatalogue(String key){jdbc.queryForList("SELECT problem_key FROM "+table(key)+" WHERE problem_key=? FOR UPDATE",key);}
     public Map<String,Object> atcoderSource(Map<String,Object> job){Map<String,Object> row=catalogue((String)job.get("problem_key"));job.put("fetch_catalog_hash",row.get("content_hash"));return row;}
-    private Map<String,Object> catalogue(String key){boolean at=atcoder(key) || nowcoder(key);List<Map<String,Object>> rows=jdbc.queryForList("SELECT *"+(at?",NULL AS rating,'[]' AS tags_json":"")+" FROM "+table(key)+" WHERE problem_key=? AND available=1",key);if(rows.isEmpty())throw new ObjectiveException(404,"题目不在当前公开目录中");return rows.get(0);}
+    private Map<String,Object> catalogue(String key){boolean at=qoj(key) || atcoder(key) || nowcoder(key);List<Map<String,Object>> rows=jdbc.queryForList("SELECT *"+(at?",NULL AS rating,'[]' AS tags_json":"")+" FROM "+table(key)+" WHERE problem_key=? AND available=1",key);if(rows.isEmpty())throw new ObjectiveException(404,"题目不在当前公开目录中");return rows.get(0);}
     private Map<String,Object> local(String key){String display=display(key);List<Map<String,Object>> rows=jdbc.queryForList("SELECT id,author,is_remote,is_group,gid FROM problem WHERE problem_id=?",display);return rows.isEmpty()?null:rows.get(0);}
     private void editable(String key,Map<String,Object> actor){Map<String,Object> p=local(key);if(p!=null && (!ExternalAccountManager.flag(p.get("is_remote")) || ExternalAccountManager.flag(p.get("is_group")) || p.get("gid")!=null))throw new ObjectiveException(409,"该题号已被其他题目使用");if(p!=null && !privileged() && !Objects.equals(actor.get("username"),p.get("author")))throw new ObjectiveException(403,"只能维护本人导入的题目");}
     public Map<String,Object> request(String key){
@@ -97,7 +98,7 @@ public class RemoteStatementManager {
         if(org.jsoup.Jsoup.parse(result.getDescription()).text().trim().isEmpty())throw new ObjectiveException(400,"题干清理后为空，请填写有效内容");
         return result;
     }
-    private String clean(String value,String key){return nowcoder(key)?NowCoderStatementClient.clean(value):atcoder(key)?AtCoderStatementClient.clean(value):CodeforcesStatementClient.clean(value);}
+    private String clean(String value,String key){return qoj(key)?QojStatementClient.clean(value):nowcoder(key)?NowCoderStatementClient.clean(value):atcoder(key)?AtCoderStatementClient.clean(value):CodeforcesStatementClient.clean(value);}
     private String write(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}}
     private Map<String,Object> current(String key){List<Map<String,Object>> rows=jdbc.queryForList("SELECT v.* FROM remote_statement_current c JOIN remote_statement_version v ON v.id=c.version_id WHERE c.problem_key=?",key);return rows.isEmpty()?null:rows.get(0);}
     private long version(String key,String language,String body,String sourceHash,String origin,String actor){String hash=RemoteCatalogManager.hash(body);jdbc.update("INSERT IGNORE INTO remote_statement_version(problem_key,language,content_hash,source_hash,content_json,origin,review_status,created_by,created_at) VALUES(?,?,?,?,?,?,'APPROVED',?,?)",key,language,hash,sourceHash,body,origin,actor,time());return jdbc.queryForObject("SELECT id FROM remote_statement_version WHERE problem_key=? AND language=? AND content_hash=? AND source_hash=?",Long.class,key,language,hash,sourceHash);}
@@ -122,23 +123,23 @@ public class RemoteStatementManager {
 
     private void publishSource(String key,Content content,String origin,String actor,String author,int auth,Map<String,Object> catalogue){
         Map<String,Object> previous="SOURCE".equals(origin)?current(key):null;
-        boolean at=atcoder(key),nc=nowcoder(key),gym=CodeforcesStatementClient.isGym(key);
-        String oj=nc?"NC":at?"AC":gym?"GYM":"CF";
+        boolean qoj=qoj(key),at=atcoder(key),nc=nowcoder(key),gym=!qoj && !at && !nc && CodeforcesStatementClient.isGym(key);
+        String oj=qoj?"QOJ":nc?"NC":at?"AC":gym?"GYM":"CF";
         String body=write(content),hash=RemoteCatalogManager.hash(body);long version=version(key,sourceLanguage(key),body,hash,origin,actor);
         jdbc.update("INSERT INTO remote_statement_current(problem_key,version_id) VALUES(?,?) ON DUPLICATE KEY UPDATE version_id=VALUES(version_id)",key,version);
         Map<String,Object> existing=local(key);long pid;
         if(existing==null){
-            boolean localEditor=nc || at && jdbc.queryForObject("SELECT COUNT(*) FROM language WHERE oj='AC'",Integer.class)==0;
+            boolean localEditor=qoj || nc || at && jdbc.queryForObject("SELECT COUNT(*) FROM language WHERE oj='AC'",Integer.class)==0;
             String languageOj=localEditor?"ME":gym?"CF":oj;
             if(jdbc.queryForObject("SELECT COUNT(*) FROM language WHERE oj=?",Integer.class,languageOj)==0)throw new ObjectiveException(400,"尚未配置 "+(localEditor?"本站编辑器":languageOj+" 远程")+"语言，请先在系统中配置");
-            String sourceName=nc?"牛客":at?"AtCoder":gym?"Codeforces Gym":"Codeforces";
+            String sourceName=qoj?"QOJ":nc?"牛客":at?"AtCoder":gym?"Codeforces Gym":"Codeforces";
             Problem p=new Problem().setProblemId(display(key)).setTitle(content.getTitle()).setAuthor(author).setType(0).setJudgeMode("default").setJudgeCaseMode("default").setAuth(auth).setIsRemote(true).setIsGroup(false).setOpenCaseResult(true).setIsRemoveEndBlank(false).setDifficulty(1).setRating((Integer)catalogue.get("rating")).setTimeLimit(content.getTimeLimit()).setMemoryLimit(content.getMemoryLimit()).setDescription(content.getDescription()).setInput(content.getInput()).setOutput(content.getOutput()).setHint(content.getHint()).setExamples(content.getExamples()).setSource("<a href=\""+sourceUrl(key)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+sourceName+"</a>");
             List<Tag> tags=new ArrayList<>();
             String tagsJson=(String)catalogue.get("tags_json");
             if(tagsJson!=null) {
                 try{for(com.fasterxml.jackson.databind.JsonNode tag:json.readTree(tagsJson))tags.add(new Tag().setName(tag.asText()));}catch(Exception e){throw new IllegalStateException(e);}
             }
-            Constants.RemoteOJ remoteOJ=nc?null:at?Constants.RemoteOJ.ATCODER:gym?Constants.RemoteOJ.GYM:Constants.RemoteOJ.CODEFORCES;
+            Constants.RemoteOJ remoteOJ=(qoj || nc)?null:at?Constants.RemoteOJ.ATCODER:gym?Constants.RemoteOJ.GYM:Constants.RemoteOJ.CODEFORCES;
             ProblemStrategy.RemoteProblemInfo info=new ProblemStrategy.RemoteProblemInfo().setProblem(p).setTagList(tags).setRemoteOJ(remoteOJ);
             Problem saved=localEditor?remoteProblems.adminAddOtherOJProblem(info,oj,true):remoteProblems.adminAddOtherOJProblem(info,oj);if(saved==null)throw new ObjectiveException(500,"题目入库失败");pid=saved.getId();
         }else{
@@ -194,7 +195,7 @@ public class RemoteStatementManager {
             }return null;});return adminView(key);
     }
     private Map<String,Object> view(String key){
-        Map<String,Object> source=current(key),result=new LinkedHashMap<>();result.put("problemKey",key);result.put("sourceUrl",sourceUrl(key));result.put("platform",nowcoder(key)?"NOWCODER":atcoder(key)?"ATCODER":"CODEFORCES");result.put("sourceLanguage",source==null?sourceLanguage(key):source.get("language"));result.put("translationLanguage",nowcoder(key)?"en":"zh-CN");result.put("source",source==null?null:versionView(source));
+        Map<String,Object> source=current(key),result=new LinkedHashMap<>();result.put("problemKey",key);result.put("sourceUrl",sourceUrl(key));result.put("platform",qoj(key)?"QOJ":nowcoder(key)?"NOWCODER":atcoder(key)?"ATCODER":"CODEFORCES");result.put("sourceLanguage",source==null?sourceLanguage(key):source.get("language"));result.put("translationLanguage",nowcoder(key)?"en":"zh-CN");result.put("source",source==null?null:versionView(source));
         List<Map<String,Object>> chinese=jdbc.queryForList("SELECT v.* FROM remote_statement_current c JOIN remote_statement_version v ON v.id=c.translation_version_id WHERE c.problem_key=? AND v.review_status='APPROVED'",key);
         Map<String,Object> candidate=chinese.isEmpty()?null:chinese.get(0);boolean stale=candidate!=null && (source==null || !Objects.equals(candidate.get("source_hash"),source.get("content_hash")));
         result.put("translation",candidate==null?null:versionView(candidate));result.put("translationStale",stale);return result;

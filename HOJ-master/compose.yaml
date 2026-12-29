@@ -164,6 +164,7 @@ services:
       - ./sqlAndsetting/ai-policy.sql:/docker-entrypoint-initdb.d/40-ai-policy.sql:ro
       - ./sqlAndsetting/cf-vp-browser-submit.sql:/docker-entrypoint-initdb.d/41-cf-vp-browser-submit.sql:ro
       - ./sqlAndsetting/cf-browser-submit-lang.sql:/docker-entrypoint-initdb.d/42-cf-browser-submit-lang.sql:ro
+      - ./sqlAndsetting/qoj-sources.sql:/docker-entrypoint-initdb.d/43-qoj-sources.sql:ro
     healthcheck:
       test:
         - CMD-SHELL

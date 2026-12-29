@@ -27,6 +27,14 @@ public final class ProblemIdentity {
         if(taskId==null || !taskId.matches("[A-Za-z0-9_-]{1,80}")) throw new IllegalArgumentException("Invalid AtCoder task ID");
         return "atcoder:task:"+taskId;
     }
+    public static String qoj(long problemId) {
+        if(problemId <= 0) throw new IllegalArgumentException("Invalid QOJ problem ID");
+        return "qoj:problem:" + problemId;
+    }
+    public static String qojContest(long contestId, long problemId) {
+        if(contestId <= 0 || problemId <= 0) throw new IllegalArgumentException("Invalid QOJ contest/problem ID");
+        return "qoj:contest:" + contestId + ":problem:" + problemId;
+    }
     public static String codeforces(JsonNode problem) {
         String index = problem.path("index").asText("");
         if (!index.matches("[A-Za-z0-9]{1,16}")) throw new IllegalArgumentException("Invalid problem index");
@@ -46,6 +54,14 @@ public final class ProblemIdentity {
         }
         if(remote && displayId!=null && displayId.startsWith("AC-")) {
             try { return atcoder(displayId.substring(3)); } catch(IllegalArgumentException ignored) { /* Unknown formats stay local. */ }
+        }
+        if(remote && displayId!=null && displayId.startsWith("QOJ-")) {
+            String rest = displayId.substring(4);
+            try {
+                if(rest.matches("[1-9][0-9]{0,11}")) return qoj(Long.parseLong(rest));
+                Matcher qm = Pattern.compile("([1-9][0-9]{0,11})-([1-9][0-9]{0,11})").matcher(rest);
+                if(qm.matches()) return qojContest(Long.parseLong(qm.group(1)), Long.parseLong(qm.group(2)));
+            } catch(IllegalArgumentException ignored) { /* Unknown formats stay local. */ }
         }
         Matcher match = LOCAL_CF.matcher(displayId == null ? "" : displayId);
         if (remote && match.matches()) {

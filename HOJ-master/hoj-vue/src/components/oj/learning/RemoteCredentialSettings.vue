@@ -57,6 +57,12 @@ const PLATFORM_COOKIE_SPECS = {
     optional: ['csrf_token', 'NOWCODERUID', 'NOWCODERCLINETID', 'acw_tc'],
     example: 't=你的值; csrf_token=你的值',
   },
+  QOJ: {
+    host: 'qoj.ac',
+    required: ['UOJSESSID'],
+    optional: ['cf_clearance', '__cf_bm'],
+    example: 'UOJSESSID=你的值',
+  },
 };
 
 export default {
@@ -67,8 +73,8 @@ export default {
     actor() { return this.$store.getters.isAuthenticated ? this.$store.getters.userInfo.uid || '' : ''; },
     ownershipVerified() { return this.account.ownershipVerified === undefined ? !!this.account.verified : !!this.account.ownershipVerified; },
     context() { return [this.actor, this.account.id, this.account.platform, this.account.handle, this.ownershipVerified].join(':'); },
-    platformName() { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客' })[this.account.platform] || this.account.platform; },
-    loginUrl() { return this.account.platform === 'NOWCODER' ? 'https://ac.nowcoder.com/login' : this.account.platform === 'ATCODER' ? 'https://atcoder.jp/login?lang=en' : 'https://codeforces.com/enter?locale=en'; },
+    platformName() { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客', QOJ: 'QOJ' })[this.account.platform] || this.account.platform; },
+    loginUrl() { return this.account.platform === 'QOJ' ? 'https://qoj.ac/login' : this.account.platform === 'NOWCODER' ? 'https://ac.nowcoder.com/login' : this.account.platform === 'ATCODER' ? 'https://atcoder.jp/login?lang=en' : 'https://codeforces.com/enter?locale=en'; },
     platformSpec() { return PLATFORM_COOKIE_SPECS[this.account.platform] || PLATFORM_COOKIE_SPECS.CODEFORCES; },
     cookieCheck() {
       if (!this.cookieHeader) return { text: '', ready: false };

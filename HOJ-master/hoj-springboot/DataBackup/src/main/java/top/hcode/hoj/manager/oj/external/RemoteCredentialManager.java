@@ -31,14 +31,14 @@ public class RemoteCredentialManager {
         if(rows.isEmpty()) throw new ObjectiveException(404,"账号关联不存在或不可访问");return rows.get(0);
     }
     private void verified(Map<String,Object> account) {
-        if(!Arrays.asList("CODEFORCES","ATCODER","NOWCODER").contains(account.get("platform")))throw new ObjectiveException(400,"该平台暂不支持个人提交凭据");
+        if(!Arrays.asList("CODEFORCES","ATCODER","NOWCODER","QOJ").contains(account.get("platform")))throw new ObjectiveException(400,"该平台暂不支持个人提交凭据");
         if(account.get("verified_identity")==null || !account.get("verified_identity").equals(account.get("handle_key")))throw new ObjectiveException(403,"请先验证该平台账号归属");
     }
     private Map<String,Object> credential(long id) {List<Map<String,Object>> rows=jdbc.queryForList("SELECT * FROM remote_user_credential WHERE account_id=?",id);return rows.isEmpty()?null:rows.get(0);}
     private Map<String,Object> view(Map<String,Object> account,Map<String,Object> saved) {
         boolean configured=saved!=null && saved.get("credential_ciphertext")!=null;
         boolean session=configured && ((String)saved.get("credential_ciphertext")).startsWith("s1:");
-        boolean supported=Arrays.asList("CODEFORCES","ATCODER","NOWCODER").contains(account.get("platform"));
+        boolean supported=Arrays.asList("CODEFORCES","ATCODER","NOWCODER","QOJ").contains(account.get("platform"));
         Map<String,Object> result=new LinkedHashMap<>();result.put("accountId",account.get("id"));result.put("platform",account.get("platform"));result.put("handle",account.get("handle"));result.put("configured",configured);result.put("version",saved==null?0:saved.get("credential_version"));result.put("updatedAt",saved==null?null:saved.get("updated_at"));result.put("ownershipVerified",Objects.equals(account.get("verified_identity"),account.get("handle_key")));
         result.put("submissionSupported",supported);result.put("submissionAvailable",supported && submissionEnabled && session && Objects.equals(account.get("verified_identity"),account.get("handle_key")));
         result.put("credentialType",configured?(session?"BROWSER_SESSION":"LEGACY_PASSWORD"):null);

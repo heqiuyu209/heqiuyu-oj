@@ -1,15 +1,19 @@
 <template>
   <section class="remote-sources" v-loading="loading">
     <header class="remote-heading">
-      <div><h2>{{ sourceName }} 题目目录</h2><p>{{ platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p></div>
+      <div><h2>{{ sourceName }} 题目目录</h2><p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 HOJKit 采集；支持一键把比赛题目批量导入为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p></div>
       <div class="remote-actions">
         <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
+        <template v-if="platform === 'qoj'">
+          <el-button icon="el-icon-plus" type="primary" @click="qojRegisterVisible = true">登记 QOJ 题目</el-button>
+          <el-button icon="el-icon-trophy" @click="qojTrainingVisible = true">导入 QOJ 比赛为训练</el-button>
+        </template>
         <RemoteCaptureQueue :key="'capture:' + identity" @imported="load(false)" />
         <el-button icon="el-icon-plus" title="按题号导入 HDU / POJ / GYM / SPOJ / LibreOJ 等远程 OJ 题目" @click="manualRemoteVisible = true">按题号手动添加</el-button>
-        <el-button :loading="syncing" :disabled="status.state === 'RUNNING'" icon="el-icon-refresh" @click="sync">更新目录</el-button>
+        <el-button v-if="platform !== 'qoj'" :loading="syncing" :disabled="status.state === 'RUNNING'" icon="el-icon-refresh" @click="sync">更新目录</el-button>
       </div>
     </header>
-    <el-radio-group class="platform-switch" :value="platform" @input="changePlatform" aria-label="题目来源"><el-radio-button label="codeforces">Codeforces</el-radio-button><el-radio-button label="atcoder">AtCoder</el-radio-button><el-radio-button label="nowcoder">牛客 ACM</el-radio-button></el-radio-group>
+    <el-radio-group class="platform-switch" :value="platform" @input="changePlatform" aria-label="题目来源"><el-radio-button label="codeforces">Codeforces</el-radio-button><el-radio-button label="atcoder">AtCoder</el-radio-button><el-radio-button label="nowcoder">牛客 ACM</el-radio-button><el-radio-button label="qoj">QOJ</el-radio-button></el-radio-group>
     <div class="catalogue-status" aria-live="polite">
       <span>{{ stateText(status.state) }}</span><span>上次更新：{{ time(status.lastSuccessAt) }}</span><span>目录 {{ status.total || 0 }} 题</span>
       <span v-if="status.lastSuccessAt">新增 {{ status.added || 0 }} · 变更 {{ status.changed || 0 }} · 移出 {{ status.removed || 0 }}</span>
@@ -44,7 +48,7 @@
       </template></el-table-column>
       <el-table-column label="操作" min-width="290"><template slot-scope="scope">
         <div class="remote-actions">
-          <el-button size="small" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
+          <el-button v-if="platform !== 'qoj'" size="small" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
           <el-button size="small" :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row)">{{ editorLabel(scope.row) }}</el-button>
           <el-button v-if="scope.row.localId" size="small" type="primary" plain :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row, true)">{{ scope.row.hasTranslation ? '查看译文' : '去翻译' }}</el-button>
           <a v-if="scope.row.importError && scope.row.sourceUrl" :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a>
@@ -77,6 +81,11 @@
             :disabled="saving || policySaving"
             @parsed="applyCodeforcesHtml"
           />
+          <div v-if="platform === 'qoj' && language === sourceLanguage" class="qoj-html-import" style="margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)">
+            <p class="remote-notice" style="margin:0 0 8px">在浏览器打开 QOJ 题目页，右键「查看网页源代码」复制整页或题面 HTML 粘贴到下方即可自动提取标题、时空限制、题意与样例。</p>
+            <el-input v-model="qojHtmlText" type="textarea" :rows="4" placeholder="粘贴 QOJ 页面 HTML..." :disabled="saving || qojPreviewing" />
+            <el-button size="small" style="margin-top:8px" :loading="qojPreviewing" :disabled="!qojHtmlText.trim() || saving" @click="previewQojHtml">解析并填入编辑器</el-button>
+          </div>
           <remote-translation-draft v-if="detail.source && language === translationLanguage" :key="identity + ':' + target.problemKey + ':' + language + ':' + detail.source.contentHash" ref="translationDraft" :problem-key="target.problemKey" :source-hash="detail.source.contentHash" :target-language="translationLanguage === 'zh' ? 'zh-CN' : 'en'" :disabled="saving || policySaving || applyingTranslation" @draft="hasTranslationDraft = $event" @apply="applyTranslation" />
           <el-form ref="remoteForm" label-position="top" class="remote-form" :disabled="saving">
             <el-form-item label="标题" required><el-input v-model="form.title" maxlength="255" /></el-form-item>
@@ -90,6 +99,37 @@
         </template>
       </div>
       <span slot="footer"><el-button :disabled="saving" @click="closeEditor">关闭</el-button><el-button type="primary" :loading="saving" :disabled="!form || opening || policySaving || applyingTranslation" @click="save">{{ language === sourceLanguage ? '保存原文' : '核对并保存译文' }}</el-button></span>
+    </el-dialog>
+    <el-dialog title="登记 QOJ 题目" width="440px" :visible.sync="qojRegisterVisible" append-to-body :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="QOJ 题号或链接" required>
+          <el-input v-model="qojRegisterForm.input" size="small" placeholder="例如 1234 或 https://qoj.ac/problem/1234" />
+        </el-form-item>
+        <el-form-item label="标题（可选，导入 HTML 时会自动更新）">
+          <el-input v-model="qojRegisterForm.title" size="small" placeholder="留空默认使用 QOJ-题号" />
+        </el-form-item>
+      </el-form>
+      <span slot="footer">
+        <el-button size="small" @click="qojRegisterVisible = false">取消</el-button>
+        <el-button type="primary" size="small" :loading="qojRegisterLoading" @click="submitQojRegister">登记</el-button>
+      </span>
+    </el-dialog>
+    <el-dialog title="导入 QOJ 比赛为公开训练" width="480px" :visible.sync="qojTrainingVisible" append-to-body :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="训练名称" required>
+          <el-input v-model="qojTrainingForm.title" size="small" placeholder="例如 The 3rd Universal Cup Stage 1" />
+        </el-form-item>
+        <el-form-item label="QOJ 比赛 ID（可选）">
+          <el-input v-model="qojTrainingForm.contestId" size="small" placeholder="例如 1800" />
+        </el-form-item>
+        <el-form-item label="题目列表（每行一个题号或链接，支持逗号分隔）" required>
+          <el-input v-model="qojTrainingForm.problemsText" type="textarea" :rows="5" placeholder="https://qoj.ac/contest/1800/problem/9401&#10;9402&#10;9403" />
+        </el-form-item>
+      </el-form>
+      <span slot="footer">
+        <el-button size="small" @click="qojTrainingVisible = false">取消</el-button>
+        <el-button type="primary" size="small" :loading="qojTrainingLoading" @click="submitQojTraining">导入训练</el-button>
+      </span>
     </el-dialog>
     <el-dialog :title="$t('m.Add_Rmote_OJ_Problem')" width="380px" :visible.sync="manualRemoteVisible" append-to-body :close-on-click-modal="false">
       <el-form label-position="top">
@@ -121,11 +161,11 @@ import RemoteCaptureQueue from '@/components/admin/RemoteCaptureQueue';
 import { REMOTE_OJ } from '@/common/constants';
 export default {
   name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, CodeforcesCposImport, RemoteCaptureQueue }, mixins: [authoringGuard],
-  data: () => ({ manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
+  data: () => ({ qojRegisterVisible: false, qojRegisterLoading: false, qojRegisterForm: { input: '', title: '' }, qojTrainingVisible: false, qojTrainingLoading: false, qojTrainingForm: { title: '', contestId: '', problemsText: '' }, qojHtmlText: '', qojPreviewing: false, manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
   computed: {
     sourceLanguage() { return this.platform === 'nowcoder' ? 'zh' : 'en'; },
     translationLanguage() { return this.sourceLanguage === 'zh' ? 'en' : 'zh'; },
-    sourceName() { return this.platform === 'nowcoder' ? '牛客 ACM' : this.platform === 'atcoder' ? 'AtCoder' : 'Codeforces'; },
+    sourceName() { return this.platform === 'qoj' ? 'QOJ' : this.platform === 'nowcoder' ? '牛客 ACM' : this.platform === 'atcoder' ? 'AtCoder' : 'Codeforces'; },
     difficultyLabel() { return this.platform === 'nowcoder' ? '来源 Rating' : this.platform === 'atcoder' ? '难度估计' : 'Rating'; },
     identity() { return [this.$store.getters.userInfo.uid, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
     authoringState() { return this.visible && this.form ? { key: this.target.problemKey, language: this.language, form: this.form, translationDraft: this.hasTranslationDraft } : null; },
@@ -140,7 +180,7 @@ export default {
     },
     difficulty(row) { return this.platform === 'nowcoder' ? row.sourceRating : this.platform === 'atcoder' ? row.estimatedDifficulty : row.rating; },
     async changePlatform(platform) {
-      if (!['codeforces', 'atcoder', 'nowcoder'].includes(platform) || platform === this.platform || !await this.discard()) return;
+      if (!['codeforces', 'atcoder', 'nowcoder', 'qoj'].includes(platform) || platform === this.platform || !await this.discard()) return;
       this.epoch++; this.listEpoch++; this.visible = false; this.form = this.detail = this.target = null;
       this.platform = platform; this.records = []; this.total = 0; this.status = {}; this.page = 1;
       this.keyword = ''; this.ratingMin = this.ratingMax = undefined; this.filters = {}; this.busy = {}; this.sourceId = ''; this.applyingTranslation = this.hasTranslationDraft = false; this.discovering = this.policySaving = this.syncing = this.opening = this.saving = false;
@@ -167,6 +207,42 @@ export default {
       catch (_) {} finally { if (this.current(epoch, identity)) this.discovering = false; }
     },
     async request(row) { const epoch = this.epoch, identity = this.identity; this.$set(this.busy, row.problemKey, true); try { await api.remoteImport(row.problemKey); if (this.current(epoch, identity)) { this.$message.success('题面获取已排队'); this.load(); } } catch (_) {} finally { if (this.current(epoch, identity)) this.$delete(this.busy, row.problemKey); } },
+    submitQojRegister() {
+      const input = (this.qojRegisterForm.input || '').trim();
+      if (!input) { this.$message.warning('请输入 QOJ 题号或链接'); return; }
+      this.qojRegisterLoading = true;
+      api.qojRegister({ input, title: (this.qojRegisterForm.title || '').trim() }).then(() => {
+        this.qojRegisterVisible = false;
+        this.qojRegisterForm = { input: '', title: '' };
+        this.$message.success('QOJ 题目已登记');
+        this.load(false);
+      }).catch(() => {}).finally(() => { this.qojRegisterLoading = false; });
+    },
+    submitQojTraining() {
+      const title = (this.qojTrainingForm.title || '').trim();
+      const problems = (this.qojTrainingForm.problemsText || '').split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+      if (!title || !problems.length) { this.$message.warning('请填写训练名称和至少一道题目'); return; }
+      this.qojTrainingLoading = true;
+      api.qojImportTraining({ title, contestId: this.qojTrainingForm.contestId || null, problems }).then(res => {
+        const data = (res.data && res.data.data) || {};
+        this.qojTrainingVisible = false;
+        this.qojTrainingForm = { title: '', contestId: '', problemsText: '' };
+        this.$message.success('已导入 QOJ 训练（' + (data.importedCount || problems.length) + ' 题）');
+        this.load(false);
+      }).catch(() => {}).finally(() => { this.qojTrainingLoading = false; });
+    },
+    previewQojHtml() {
+      if (!this.target || !this.qojHtmlText.trim()) return;
+      this.qojPreviewing = true;
+      api.qojPreviewHtml({ problemKey: this.target.problemKey, html: this.qojHtmlText }).then(res => {
+        const data = (res.data && res.data.data) || {};
+        if (data.content) {
+          this.fillForm(data.content);
+          this.qojHtmlText = '';
+          this.$message.success('已解析 QOJ 题面，请核对后保存');
+        }
+      }).catch(() => {}).finally(() => { this.qojPreviewing = false; });
+    },
     addManualRemoteProblem() {
       const pid = (this.manualRemoteProblemId || '').trim();
       if (!pid) { this.$message.warning('请输入题号'); return; }

@@ -48,7 +48,7 @@
         <details v-if="account.attempted !== null" class="source-details"><summary>知识方向与最近评级赛 <span><template v-if="account.individualStatusVerified !== false && account.platform === 'CODEFORCES'">{{ value(account.individualSolved) }} 道个人通过题 · </template>{{ value(account.ratedContests) }} 场评级赛</span></summary><div class="source-depth"><div class="source-coverage"><h3>个人通过的知识方向</h3><p v-if="account.coverageAvailable === false" class="source-notice">来源未提供可靠的算法分类，暂不绘制知识方向分布。</p><div v-for="axis in account.coverage" :key="axis.code"><span>{{ axis.name }}</span><meter min="0" :max="coverageMaximum(account)" :value="axis.solved">{{ axis.solved }}</meter><strong>{{ axis.solved }}</strong></div></div><div class="source-history"><h3>最近评级赛</h3><p v-if="!account.ratingHistory.length">暂无公开评级记录</p><ol v-else><li v-for="event in account.ratingHistory" :key="event.contestId"><a :href="event.contestUrl || 'https://codeforces.com/contest/' + event.contestId" target="_blank" rel="noopener noreferrer">{{ event.title }}</a><span>第 {{ event.contestRank }} 名 · {{ event.newRating }} <small>{{ event.newRating - event.oldRating >= 0 ? '+' : '' }}{{ event.newRating - event.oldRating }}</small></span></li></ol></div></div></details>
       </article>
     </template>
-    <form v-if="owner" class="external-link" @submit.prevent="link"><label for="cf-account-handle">添加外部账号</label><div><select v-model="platform" aria-label="账号平台" :disabled="!!busy"><option value="CODEFORCES">Codeforces</option><option value="ATCODER">AtCoder</option><option value="NOWCODER">牛客</option></select><el-input id="cf-account-handle" v-model="handle" :placeholder="handlePlaceholder" :maxlength="platform === 'NOWCODER' ? 12 : platform === 'ATCODER' ? 32 : 64" :disabled="!!busy" /><el-button native-type="submit" type="primary" :loading="busy === 'link'" :disabled="!!busy || !handle.trim() || !snapshot">关联账号</el-button></div><small>读取公开资料，无需密码。先验证归属，再计入公开统计；每人最多关联 5 个账号。</small></form>
+    <form v-if="owner" class="external-link" @submit.prevent="link"><label for="cf-account-handle">添加外部账号</label><div><select v-model="platform" aria-label="账号平台" :disabled="!!busy"><option value="CODEFORCES">Codeforces</option><option value="ATCODER">AtCoder</option><option value="NOWCODER">牛客</option><option value="QOJ">QOJ</option></select><el-input id="cf-account-handle" v-model="handle" :placeholder="handlePlaceholder" :maxlength="platform === 'NOWCODER' ? 12 : platform === 'ATCODER' ? 32 : 64" :disabled="!!busy" /><el-button native-type="submit" type="primary" :loading="busy === 'link'" :disabled="!!busy || !handle.trim() || !snapshot">关联账号</el-button></div><small>读取公开资料，无需密码。先验证归属，再计入公开统计；每人最多关联 5 个账号。</small></form>
     <p class="external-method">按明确来源编号及已核对的目录映射合并题目，相似标题不会自动合并。比赛、团队题及套卷的站内记录不在此统计；外部账号总题数可包含团队通过，能力分布的 CF 视图只使用个人提交。P75 为相应通过样本难度的第 75 百分位，样本不足时不据此判断能力，记录不代表无提示独立完成。各平台的评级、难度分别展示，不直接换算或相加。</p>
   </section>
 </template>
@@ -64,7 +64,7 @@ export default {
   props: { uid: { type: String, required: true } },
   data: () => ({ snapshot: null, loading: false, error: '', busy: '', handle: '', platform: 'CODEFORCES', generation: 0, timer: null, disposed: false }),
   computed: {
-    handlePlaceholder() { return this.platform === 'NOWCODER' ? '牛客主页中的数字用户 ID' : this.platform === 'ATCODER' ? 'AtCoder 用户名，如 chokudai' : 'CF 用户名，如 tourist'; },
+    handlePlaceholder() { return this.platform === 'QOJ' ? 'QOJ 用户名，如 jiangly' : this.platform === 'NOWCODER' ? '牛客主页中的数字用户 ID' : this.platform === 'ATCODER' ? 'AtCoder 用户名，如 chokudai' : 'CF 用户名，如 tourist'; },
     actor() { return this.$store.getters.isAuthenticated ? this.$store.getters.userInfo.uid || '' : ''; },
     owner() { return !!this.actor && this.actor === this.uid; },
     context() { return this.uid + ':' + this.actor + ':' + this.$store.getters.authEpoch; },
@@ -73,8 +73,8 @@ export default {
   beforeDestroy() { this.disposed = true; this.generation++; clearTimeout(this.timer); },
   methods: {
     value(value) { return value === null || value === undefined ? '—' : value; },
-    platformName(platform) { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客' })[platform] || platform; },
-    ratingLabel(platform) { return ({ CODEFORCES: 'CF Rating', ATCODER: '算法 Rating', NOWCODER: '牛客 Rating' })[platform] || 'Rating'; },
+    platformName(platform) { return ({ CODEFORCES: 'Codeforces', ATCODER: 'AtCoder', NOWCODER: '牛客', QOJ: 'QOJ' })[platform] || platform; },
+    ratingLabel(platform) { return ({ CODEFORCES: 'CF Rating', ATCODER: '算法 Rating', NOWCODER: '牛客 Rating', QOJ: 'QOJ Rating' })[platform] || 'Rating'; },
     proofField(platform) { return platform === 'NOWCODER' ? '牛客个人资料的公开简介中' : 'AtCoder Settings → General Settings → Affiliation（所属）字段'; },
     async copyProof(code) {
       try { await this.$copyText(code); this.$message.success('已复制校验码'); }

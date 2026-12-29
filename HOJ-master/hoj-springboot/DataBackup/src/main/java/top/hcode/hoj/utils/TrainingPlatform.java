@@ -10,7 +10,8 @@ public enum TrainingPlatform {
     HOJ("专题训练"),
     CODEFORCES("Codeforces 比赛"),
     ATCODER("AtCoder 比赛"),
-    NOWCODER("牛客比赛");
+    NOWCODER("牛客比赛"),
+    QOJ("QOJ 比赛");
 
     private final String label;
 

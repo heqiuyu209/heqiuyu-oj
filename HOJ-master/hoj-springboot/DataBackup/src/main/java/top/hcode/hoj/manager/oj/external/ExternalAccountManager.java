@@ -53,10 +53,11 @@ public class ExternalAccountManager {
     public Map<String,Object> publicView(String user) { return snapshot(user,false); }
     public Map<String,Object> link(String platform,String handle) {
         String actor=uid(); active(actor);
-        if(!Arrays.asList("CODEFORCES","ATCODER","NOWCODER").contains(platform)) throw new ObjectiveException(400,"请选择支持的外部平台");
+        if(!Arrays.asList("CODEFORCES","ATCODER","NOWCODER","QOJ").contains(platform)) throw new ObjectiveException(400,"请选择支持的外部平台");
         String name=handle==null?"":handle.trim();
         if("NOWCODER".equals(platform)) NowCoderDataClient.handle(name);
         else if("ATCODER".equals(platform)) AtCoderDataClient.handle(name);
+        else if("QOJ".equals(platform)) { if(!name.matches("[A-Za-z0-9_.-]{1,64}")) throw new ObjectiveException(400,"QOJ 用户名格式无效"); }
         else if(!name.matches("[A-Za-z0-9_.-]{1,64}")) throw new ObjectiveException(400,"CF 用户名格式无效");
         try {
             tx(() -> {
@@ -197,6 +198,7 @@ public class ExternalAccountManager {
         boolean context=tx(() -> {
             Map<String,Object> account=owned(id,true);
             if(verification && (account.get("proof_code")==null || ((Timestamp)account.get("proof_expires_at")).getTime()<=now())) throw new ObjectiveException(400,"校验码已失效，请重新生成");
+            if("QOJ".equals(account.get("platform"))) throw new ObjectiveException(400,"QOJ 开启 Cloudflare 验证，不支持服务端自动拉取；请联系教练一键核验归属或使用会话授权提交");
             if(now()-((Timestamp)account.get("last_requested_at")).getTime()<60000) throw new ObjectiveException(429,"每个账号每分钟可请求同步一次，请稍后重试");
             jdbc.update("UPDATE external_account SET last_requested_at=? WHERE id=?",time(),id);
             boolean full=!flag(account.get("history_complete")) || account.get("last_full_at")==null || now()-((Timestamp)account.get("last_full_at")).getTime()>=86400000L;
@@ -214,7 +216,7 @@ public class ExternalAccountManager {
     /** A short transaction leases work. No network request holds a database lock. */
     public Map<String,Object> claim() {
         return tx(() -> {
-            List<Map<String,Object>> jobs=jdbc.queryForList("SELECT j.*,a.platform,a.handle,a.handle_key,a.history_complete,a.last_full_at FROM external_sync_job j JOIN external_account a ON a.id=j.account_id JOIN user_info u ON u.uuid=a.uid WHERE u.status=0 AND j.next_run_at<=? AND (j.lease_until IS NULL OR j.lease_until<=?) ORDER BY j.next_run_at,j.account_id LIMIT 1 FOR UPDATE",time(),time());
+            List<Map<String,Object>> jobs=jdbc.queryForList("SELECT j.*,a.platform,a.handle,a.handle_key,a.history_complete,a.last_full_at FROM external_sync_job j JOIN external_account a ON a.id=j.account_id JOIN user_info u ON u.uuid=a.uid WHERE u.status=0 AND a.platform<>'QOJ' AND j.next_run_at<=? AND (j.lease_until IS NULL OR j.lease_until<=?) ORDER BY j.next_run_at,j.account_id LIMIT 1 FOR UPDATE",time(),time());
             if(jobs.isEmpty()) return null;
             Map<String,Object> job=jobs.get(0);long id=number(job.get("account_id"));
             if("DONE".equals(job.get("stage"))) {
@@ -385,7 +387,7 @@ public class ExternalAccountManager {
             local.add(key);
         }
         for(Map<String,Object> account:accounts) {
-            boolean isAtCoder="ATCODER".equals(account.get("platform")),isNowCoder="NOWCODER".equals(account.get("platform")),accountScope=isAtCoder||isNowCoder;
+            boolean isQoj="QOJ".equals(account.get("platform")),isAtCoder="ATCODER".equals(account.get("platform")),isNowCoder="NOWCODER".equals(account.get("platform")),accountScope=isQoj||isAtCoder||isNowCoder;
             long id=number(account.get("id"));List<Map<String,Object>> evidence=jdbc.queryForList("SELECT s.problem_key,p.rating,p.tags_json,MAX(CASE WHEN s.verdict='OK' THEN 1 ELSE 0 END) AS solved,MAX(CASE WHEN s.verdict='OK' AND s.individual=1 THEN 1 ELSE 0 END) AS solo FROM external_submission s JOIN external_problem p ON p.problem_key=s.problem_key WHERE s.account_id=? GROUP BY s.problem_key,p.rating,p.tags_json",id);
             long solved=0,soloSolved=0;List<Integer> ratings=new ArrayList<>();boolean verified=account.get("verified_identity")!=null;
             Map<String,Integer> coverage=new LinkedHashMap<>();catalog.groups().keySet().forEach(code -> coverage.put(code,0));
@@ -402,10 +404,10 @@ public class ExternalAccountManager {
             }
             Collections.sort(ratings);Map<String,Object> view=new LinkedHashMap<>();
             for(String field:Arrays.asList("id","platform","handle","rating","max_rating","rated_contests","verified_at","profile_synced_at","history_complete","last_success_at","next_run_at")) view.put(camel(field),account.get(field));
-            view.put("verified",verified);view.put("profileUrl",(isNowCoder?"https://ac.nowcoder.com/acm/contest/profile/":isAtCoder?"https://atcoder.jp/users/":"https://codeforces.com/profile/")+account.get("handle"));
-            view.put("identityContinuity",isNowCoder?"NUMERIC_USER_ID":isAtCoder?"HANDLE_ONLY":"REGISTRATION_TIME");
+            view.put("verified",verified);view.put("profileUrl",(isQoj?"https://qoj.ac/user/profile/":isNowCoder?"https://ac.nowcoder.com/acm/contest/profile/":isAtCoder?"https://atcoder.jp/users/":"https://codeforces.com/profile/")+account.get("handle"));
+            view.put("identityContinuity",isQoj?"ADMIN_VERIFIED":isNowCoder?"NUMERIC_USER_ID":isAtCoder?"HANDLE_ONLY":"REGISTRATION_TIME");
             view.put("representativeScope",accountScope?"ACCOUNT_ACCEPTED":"INDIVIDUAL_ACCEPTED");view.put("individualStatusVerified",!accountScope);
-            view.put("dataSource",isNowCoder?"NOWCODER_OFFICIAL_PUBLIC_CODING":isAtCoder?"ATCODER_OFFICIAL_AND_ATCODER_PROBLEMS":"CODEFORCES_OFFICIAL");view.put("difficultySource",isNowCoder?"UNAVAILABLE":isAtCoder?"ATCODER_PROBLEMS_ESTIMATE":"CODEFORCES_OFFICIAL");
+            view.put("dataSource",isQoj?"QOJ_MANUAL_OR_EXTENSION":isNowCoder?"NOWCODER_OFFICIAL_PUBLIC_CODING":isAtCoder?"ATCODER_OFFICIAL_AND_ATCODER_PROBLEMS":"CODEFORCES_OFFICIAL");view.put("difficultySource",(isQoj||isNowCoder)?"UNAVAILABLE":isAtCoder?"ATCODER_PROBLEMS_ESTIMATE":"CODEFORCES_OFFICIAL");
             view.put("historyComplete",flag(account.get("history_complete")));
             view.put("syncState",account.get("lease_until")!=null && ((Timestamp)account.get("lease_until")).getTime()>now()?"RUNNING":number(account.get("failures"))>0?"BACKOFF":"DONE".equals(account.get("stage"))?"IDLE":"QUEUED");
             boolean available=flag(account.get("history_complete")) || !evidence.isEmpty();

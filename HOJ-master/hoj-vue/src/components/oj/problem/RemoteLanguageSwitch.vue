@@ -7,7 +7,7 @@
         <el-radio-button v-if="sourceCode !== 'zh'" :label="sourceCode">English</el-radio-button>
         <el-radio-button v-if="detail.translation" :label="translationCode">{{ translationCode === 'zh' ? '中文' : 'English' }}</el-radio-button>
       </el-radio-group>
-      <a v-if="showSourceLink" :href="detail.sourceUrl" target="_blank" rel="noopener noreferrer">{{ detail.platform === 'NOWCODER' ? '牛客原题' : detail.platform === 'ATCODER' ? 'AtCoder' : 'Codeforces' }} <i class="el-icon-top-right" /></a>
+      <a v-if="showSourceLink" :href="detail.sourceUrl" target="_blank" rel="noopener noreferrer">{{ detail.platform === 'QOJ' ? 'QOJ 原题' : detail.platform === 'NOWCODER' ? '牛客原题' : detail.platform === 'ATCODER' ? 'AtCoder' : 'Codeforces' }} <i class="el-icon-top-right" /></a>
     </div>
     <p v-if="language !== 'local'">{{ language === sourceCode ? (detail.source.origin === 'SOURCE' ? '源站原文' : '管理员录入的原文') : '管理员核对的译文' }} · 原文版本 {{ detail.source.contentHash.slice(0, 10) }}</p>
     <p v-if="detail.translationStale && sourceCode !== 'zh'">原文已更新，译文核对中。可查看题库题面或原文。</p>

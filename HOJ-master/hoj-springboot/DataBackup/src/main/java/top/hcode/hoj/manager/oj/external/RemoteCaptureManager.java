@@ -130,9 +130,16 @@ public class RemoteCaptureManager {
         if (!uploadSlots.tryAcquire()) throw new ObjectiveException(429, "题面采集繁忙，稍后再次打开题面即可重试");
         try {
             String html = readHtml(request);
-            Content parsed = source.atcoderContest == null ? codeforces.preview(html, source.key, source.pageUrl)
+            Content parsed = source.qoj ? QojStatementClient.preview(html, source.key)
+                    : source.atcoderContest == null ? codeforces.preview(html, source.key, source.pageUrl)
                     : atcoder.parse(html, source.atcoderContest, id);
             Content content = statements.normalize(parsed, source.key);
+            if (source.qoj) {
+                QojStatementClient.ParsedRef ref = QojStatementClient.parseKey(source.key);
+                String hash = RemoteCatalogManager.hash(content.getTitle() + "|[]|" + ref.sourceUrl);
+                jdbc.update("INSERT IGNORE INTO remote_qoj_problem(problem_key,qoj_problem_id,contest_id,title,tags_json,source_url,content_hash,revision,available) "
+                        + "VALUES(?,?,?,?,'[]',?,?,1,1)", ref.problemKey, ref.problemId, ref.contestId, content.getTitle(), ref.sourceUrl, hash);
+            }
             String body = serialize(content);
             return tx(() -> {
                 if (!enabled(true)) return state("DISABLED");
@@ -276,7 +283,7 @@ public class RemoteCaptureManager {
     }
 
     private void checkCatalogue(Source source) {
-        if (CodeforcesStatementClient.isGym(source.key)) return;
+        if (source.qoj || CodeforcesStatementClient.isGym(source.key)) return;
         boolean available = source.atcoderContest == null
                 ? exists("SELECT 1 FROM remote_catalog_problem WHERE problem_key=? AND available=1", source.key)
                 : exists("SELECT 1 FROM external_atcoder_problem WHERE problem_key=? AND contest_id=? AND available=1",
@@ -360,7 +367,7 @@ public class RemoteCaptureManager {
             if (key != null) {
                 String displayId = CodeforcesStatementClient.displayId(key);
                 if (displayId.endsWith("-" + id)) {
-                    return new Source(key, displayId, CodeforcesStatementClient.sourceUrl(key), url, null);
+                    return new Source(key, displayId, CodeforcesStatementClient.sourceUrl(key), url, null, false);
                 }
             }
         }
@@ -368,8 +375,12 @@ public class RemoteCaptureManager {
             Matcher match = ATCODER_PATH.matcher(page.getRawPath());
             if (match.matches() && match.group(2).equals(id)) {
                 String contest = match.group(1);
-                return new Source(ProblemIdentity.atcoder(id), "AC-" + id, AtCoderStatementClient.sourceUrl(contest, id), url, contest);
+                return new Source(ProblemIdentity.atcoder(id), "AC-" + id, AtCoderStatementClient.sourceUrl(contest, id), url, contest, false);
             }
+        }
+        if ("qoj".equals(platform) && "qoj.ac".equals(page.getHost())) {
+            QojStatementClient.ParsedRef ref = QojStatementClient.parseKeyFromInput(url);
+            return new Source(ref.problemKey, ref.displayId, ref.sourceUrl, url, null, true);
         }
         throw invalidSource();
     }
@@ -384,13 +395,15 @@ public class RemoteCaptureManager {
         private final String sourceUrl;
         private final String pageUrl;
         private final String atcoderContest;
+        private final boolean qoj;
 
-        private Source(String key, String displayId, String sourceUrl, String pageUrl, String atcoderContest) {
+        private Source(String key, String displayId, String sourceUrl, String pageUrl, String atcoderContest, boolean qoj) {
             this.key = key;
             this.displayId = displayId;
             this.sourceUrl = sourceUrl;
             this.pageUrl = pageUrl;
             this.atcoderContest = atcoderContest;
+            this.qoj = qoj;
         }
     }
 }
