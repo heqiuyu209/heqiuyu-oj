@@ -68,8 +68,8 @@ const LIMIT = 4 * 1024 * 1024;
 const STATUSES = { REUSE: '复用题库', READY: '题面就绪', MISSING: '待采集', BLOCKED: '需检查题库' };
 const OPEN_SOURCE = '请打开上方的「CF 整场题面」，等题面显示后再点采集。';
 const CAPTURE_ERRORS = {
-  HOJ_NOT_CONNECTED: '请先在 HOJKit 连接当前 HOJ 站点。',
-  EXTENSION_UNAVAILABLE: 'HOJKit 后台暂未就绪。重新加载本地扩展后，请刷新这页。',
+  HOJ_NOT_CONNECTED: '请先在 CDUTETC Kit 连接当前 HOJ 站点。',
+  EXTENSION_UNAVAILABLE: 'CDUTETC Kit 后台暂未就绪。重新加载本地扩展后，请刷新这页。',
   SOURCE_UNAVAILABLE: 'Codeforces 未显示整场题面。' + OPEN_SOURCE,
   STATEMENT_TOO_LARGE: '整场题面超过 4 MiB。',
   USER_CLICK_REQUIRED: '请重新点击「采集并创建草稿」。',
@@ -110,13 +110,13 @@ function readWithExtension(id, onReceived) {
       finish();
       const result = payload.result;
       if (result && result.ok && typeof result.html === 'string') resolve(result.html);
-      else reject(new Error(CAPTURE_ERRORS[result?.reason] || 'HOJKit 无法采集整场题面，请更新扩展并刷新训练管理页。'));
+      else reject(new Error(CAPTURE_ERRORS[result?.reason] || 'CDUTETC Kit 无法采集整场题面，请更新扩展并刷新训练管理页。'));
     };
     const timeout = setTimeout(() => {
       finish();
       reject(new Error(received
-        ? 'HOJKit 已响应，但题面读取超时。' + OPEN_SOURCE
-        : '当前页未收到 HOJKit 响应。请在浏览器扩展管理中重新加载本地 HOJKit，再刷新这页。'));
+        ? 'CDUTETC Kit 已响应，但题面读取超时。' + OPEN_SOURCE
+        : '当前页未收到 CDUTETC Kit 响应。请在浏览器扩展管理中重新加载本地 CDUTETC Kit，再刷新这页。'));
     }, 22000);
     window.addEventListener('message', receive);
     window.postMessage({ channel: CHANNEL, direction: 'page', nonce, contestId: id, reportProgress: true }, origin);
@@ -191,10 +191,10 @@ export default {
     },
     importRound() {
       const id = this.preview.contestId;
-      return this.work(this.preview.ready ? '正在创建训练草稿' : '正在连接 HOJKit', async () => {
+      return this.work(this.preview.ready ? '正在创建训练草稿' : '正在连接 CDUTETC Kit', async () => {
         if (!this.preview.ready) {
           const html = await readWithExtension(id, () => {
-            this.progress = 'HOJKit 已响应，正在读取 Codeforces 题面';
+            this.progress = 'CDUTETC Kit 已响应，正在读取 Codeforces 题面';
           });
           await this.fetchPreview(id, html);
         }

@@ -98,7 +98,7 @@ export default {
         { key: 'Account', icon: 'el-icon-lock', label: this.$t('m.Account_Setting'), desc: '修改密码与绑定邮箱' },
         { key: 'UserInfo', icon: 'el-icon-user', label: this.$t('m.UserInfo_Setting'), desc: '头像、昵称与个人简介' },
         { key: 'Platforms', icon: 'el-icon-connection', label: '跨平台账号关联', desc: 'CF / AtCoder / 牛客同步' },
-        { key: 'Capture', icon: 'el-icon-collection', label: '浏览器题面采集', desc: 'HOJKit 插件连接与授权' },
+        { key: 'Capture', icon: 'el-icon-collection', label: '浏览器题面采集', desc: 'CDUTETC Kit 插件连接与授权' },
         { key: 'Mcp', icon: 'el-icon-cpu', label: 'MCP / 外部 Agent', desc: 'Codex 与 DeepSeek Harness 令牌' },
         { key: 'Shortcuts', icon: 'el-icon-key', label: '快捷键设置', desc: '草稿画板与操作习惯' },
       ];

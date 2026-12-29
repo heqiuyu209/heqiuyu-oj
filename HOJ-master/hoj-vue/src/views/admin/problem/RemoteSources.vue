@@ -1,7 +1,7 @@
 <template>
   <section class="remote-sources" v-loading="loading">
     <header class="remote-heading">
-      <div><h2>{{ sourceName }} 题目目录</h2><p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 HOJKit 采集；支持一键把比赛题目批量导入为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p></div>
+      <div><h2>{{ sourceName }} 题目目录</h2><p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 CDUTETC Kit 采集；支持一键把比赛题目批量导入为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p></div>
       <div class="remote-actions">
         <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
         <template v-if="platform === 'qoj'">

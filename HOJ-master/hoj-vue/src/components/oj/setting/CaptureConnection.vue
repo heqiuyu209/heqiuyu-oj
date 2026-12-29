@@ -3,13 +3,13 @@
     <div class="capture-bridge-status" role="status" aria-live="polite">
       <div class="capture-bridge-head">
         <el-tag v-if="ext" size="small" :type="bridgeTagType">{{ bridgeTitle }}</el-tag>
-        <el-tag v-else size="small" type="info">正在检测 HOJKit…</el-tag>
-        <el-button size="mini" :loading="probing" @click="checkExtension">重新检测 HOJKit</el-button>
+        <el-tag v-else size="small" type="info">正在检测 CDUTETC Kit…</el-tag>
+        <el-button size="mini" :loading="probing" @click="checkExtension">重新检测 CDUTETC Kit</el-button>
       </div>
       <p v-if="bridgeDetail" class="capture-bridge-detail">{{ bridgeDetail }}</p>
       <p class="capture-bridge-langs">支持 CF 远程提交语言：C++ 17/20/23、Python 3、PyPy 3、Java</p>
     </div>
-    <p>生成采集密钥后，将完整密钥粘贴到 HOJKit 扩展的「设置 → 连接 HOJ」，扩展会识别本站地址。</p>
+    <p>生成采集密钥后，将完整密钥粘贴到 CDUTETC Kit 扩展的「设置 → 连接 HOJ」，扩展会识别本站地址。</p>
     <p v-if="expiresAt">密钥有效期至 {{ new Date(expiresAt).toLocaleString() }}</p>
     <p v-if="error" role="alert" class="capture-connection-error">{{ error }}</p>
     <el-input v-if="key" :value="key" readonly aria-label="HOJ 题面采集密钥">
@@ -50,10 +50,10 @@ export default {
     },
     bridgeTitle() {
       if (!this.ext) return '检测中';
-      if (this.ext.state === 'READY') return `HOJKit v${this.ext.version} 已在线 · 本站桥接就绪`;
-      if (this.ext.state === 'ORIGIN_NOT_CONNECTED') return `HOJKit v${this.ext.version} 已在线 · 尚未连接本站`;
+      if (this.ext.state === 'READY') return `CDUTETC Kit v${this.ext.version} 已在线 · 本站桥接就绪`;
+      if (this.ext.state === 'ORIGIN_NOT_CONNECTED') return `CDUTETC Kit v${this.ext.version} 已在线 · 尚未连接本站`;
       if (this.ext.state === 'HTTP_ORIGIN_UNSUPPORTED') return '当前 HTTP 地址不支持扩展桥接';
-      return '未收到 HOJKit 桥接响应';
+      return '未收到 CDUTETC Kit 桥接响应';
     },
     bridgeDetail() {
       if (!this.ext) return '';
@@ -63,15 +63,15 @@ export default {
           : '本地桥接正常，可在题目页、比赛页和 VP 中使用远程提交。';
       }
       if (this.ext.state === 'ORIGIN_NOT_CONNECTED') {
-        return '请在下方生成并复制采集密钥，粘贴到 HOJKit 设置「连接 HOJ」后刷新本页。';
+        return '请在下方生成并复制采集密钥，粘贴到 CDUTETC Kit 设置「连接 HOJ」后刷新本页。';
       }
       if (this.ext.state === 'HTTP_ORIGIN_UNSUPPORTED') {
         return `当前为非本地 HTTP 地址（${this.ext.origin}），浏览器扩展仅支持 HTTPS 域名或 localhost / 127.0.0.1 桥接。`;
       }
       if (this.ext.isHttps) {
-        return '请确认已安装并启用 HOJKit，在扩展设置中粘贴密钥后点击「Enable Codeforces bridge」授予当前 HTTPS 域名权限，再刷新本页。';
+        return '请确认已安装并启用 CDUTETC Kit，在扩展设置中粘贴密钥后点击「Enable Codeforces bridge」授予当前 HTTPS 域名权限，再刷新本页。';
       }
-      return '请确认已在浏览器安装并启用 HOJKit 扩展，加载完成后刷新本页。';
+      return '请确认已在浏览器安装并启用 CDUTETC Kit 扩展，加载完成后刷新本页。';
     },
   },
   mounted() {

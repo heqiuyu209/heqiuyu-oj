@@ -279,7 +279,7 @@
               <el-radio-group v-model="contest.proctorMode" size="small">
                 <el-radio-button :label="0">关闭 (L0)</el-radio-button>
                 <el-radio-button :label="1">网页行为取证 (L1)</el-radio-button>
-                <el-radio-button :label="2">HOJKit 插件强监考 (L2)</el-radio-button>
+                <el-radio-button :label="2">CDUTETC Kit 插件强监考 (L2)</el-radio-button>
               </el-radio-group>
             </el-form-item>
           </el-col>
@@ -299,7 +299,7 @@
             <el-form-item label="远程题目提交方式（赛中可随时修改热生效）">
               <el-checkbox-group v-model="remoteSubmitList" size="small">
                 <el-checkbox label="SYNC">外站提交 + 记录同步（CF 兜底推荐）</el-checkbox>
-                <el-checkbox label="PLUGIN">HOJKit 插件个人提交（CF 首选，串联 L2 监考）</el-checkbox>
+                <el-checkbox label="PLUGIN">CDUTETC Kit 插件个人提交（CF 首选，串联 L2 监考）</el-checkbox>
                 <el-checkbox label="COOKIE">服务端个人 Cookie（AC / 牛客 / GYM）</el-checkbox>
                 <el-checkbox label="PUBLIC">公共账号池（需全站开关开启）</el-checkbox>
               </el-checkbox-group>

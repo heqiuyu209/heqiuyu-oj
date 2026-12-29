@@ -2,20 +2,20 @@
   <div class="cf-browser-submit">
     <el-button type="primary" size="small" data-hoj-cf-submit :loading="busy" :disabled="disabled || reading || !code.trim() || active && !canRetry"
       :title="account.handle ? '使用 CF 账号 ' + account.handle : undefined"
-      @click="submit">{{ canRetry ? '重新连接 HOJKit' : '远程提交' }}</el-button>
+      @click="submit">{{ canRetry ? '重新连接 CDUTETC Kit' : '远程提交' }}</el-button>
     <el-tooltip v-if="bridge && bridge.state === 'READY'" effect="dark" content="当前站点桥接正常，支持 C++17/20/23 · Python 3 · PyPy 3 · Java" placement="top">
-      <span class="cf-bridge-pill is-ready">HOJKit v{{ bridge.version }} 就绪</span>
+      <span class="cf-bridge-pill is-ready">CDUTETC Kit v{{ bridge.version }} 就绪</span>
     </el-tooltip>
     <span v-else-if="bridge && bridge.state === 'ORIGIN_NOT_CONNECTED'" class="cf-bridge-hint is-warn">
-      HOJKit v{{ bridge.version }} 未连接本站
+      CDUTETC Kit v{{ bridge.version }} 未连接本站
       <router-link :to="{ name: 'Setting' }">去设置连接</router-link>
       <button type="button" class="cf-bridge-recheck" @click="checkBridge">重检</button>
     </span>
     <span v-else-if="bridge && bridge.state === 'HTTP_ORIGIN_UNSUPPORTED'" class="cf-bridge-hint is-warn">
-      非本地 HTTP 访问无法注入 HOJKit 桥接，请改用 HTTPS 域名访问
+      非本地 HTTP 访问无法注入 CDUTETC Kit 桥接，请改用 HTTPS 域名访问
     </span>
     <span v-else-if="bridge && bridge.state === 'UNREACHABLE'" class="cf-bridge-hint">
-      未检测到 HOJKit（需启用扩展；HTTPS 站点需在扩展设置开启桥接权限后刷新）
+      未检测到 CDUTETC Kit（需启用扩展；HTTPS 站点需在扩展设置开启桥接权限后刷新）
       <button type="button" class="cf-bridge-recheck" @click="checkBridge">重检</button>
     </span>
     <span v-if="message" class="cf-submit-message" role="alert">{{ message }}</span>
@@ -35,7 +35,7 @@ import { errorMessage, requestId, responseData } from '@/common/objective';
 import { isSupportedCfBrowserLanguage, probeHojkitStatus } from '@/common/hojkitBridge';
 
 const states = {
-  QUEUED: '等待 HOJKit 接收任务', CLAIMED: '正在准备 CF 提交',
+  QUEUED: '等待 CDUTETC Kit 接收任务', CLAIMED: '正在准备 CF 提交',
   SENT: '正在确认 CF 是否收到代码', VERIFYING: '已取得 CF 提交编号，正在核对判定',
   COMPLETED: 'CF 判题完成',
 };
@@ -47,7 +47,7 @@ const errors = {
   SOURCE_FORM_UNAVAILABLE: 'CF 提交表单未就绪，请查看原站页面。',
   SOURCE_HISTORY_UNAVAILABLE: '暂时无法读取 CF 提交记录。',
   LANGUAGE_UNAVAILABLE: 'CF 提交页不支持当前所选语言版本。',
-  BRIDGE_FAILED: 'HOJKit 无法准备这次提交。',
+  BRIDGE_FAILED: 'CDUTETC Kit 无法准备这次提交。',
   HOJ_ACCESS_CHANGED: '公开评测已关闭或题目已变化，本次提交已停止。',
   EXPIRED: '这次提交准备超时。',
   RECEIPT_UNKNOWN: '提交待核对，可同步 CF 记录。',
@@ -59,12 +59,12 @@ const errors = {
 const pending = ['QUEUED', 'CLAIMED', 'SENT', 'VERIFYING'];
 const channel = 'hoj-codeforces-submit-v1';
 const bridgeErrors = {
-  HOJ_NOT_CONNECTED: '请在 HOJKit 设置中连接当前 HOJ 站点。',
-  USER_CLICK_REQUIRED: 'HOJKit 没有收到本次点击，请重新点击提交。',
+  HOJ_NOT_CONNECTED: '请在 CDUTETC Kit 设置中连接当前 HOJ 站点。',
+  USER_CLICK_REQUIRED: 'CDUTETC Kit 没有收到本次点击，请重新点击提交。',
   INTENT_EXPIRED: '本次连接已超时。',
-  INVALID_TASK: 'HOJKit 无法读取本次任务。',
-  CLAIM_FAILED: 'HOJKit 暂未确认本次任务。',
-  CLAIM_IN_PROGRESS: 'HOJKit 正在接收本次任务。',
+  INVALID_TASK: 'CDUTETC Kit 无法读取本次任务。',
+  CLAIM_FAILED: 'CDUTETC Kit 暂未确认本次任务。',
+  CLAIM_IN_PROGRESS: 'CDUTETC Kit 正在接收本次任务。',
 };
 
 function askExtension(action, data = {}) {
@@ -198,7 +198,7 @@ export default {
         return;
       }
       attempt.retry = true;
-      this.message = ((ack && bridgeErrors[ack.reason]) || 'HOJKit 暂未响应。') + '可重新连接本次任务。';
+      this.message = ((ack && bridgeErrors[ack.reason]) || 'CDUTETC Kit 暂未响应。') + '可重新连接本次任务。';
       await this.readHandoff(attempt.id);
     },
     async readHandoff(id) {
@@ -219,11 +219,11 @@ export default {
         if (!extension || !extension.ok || !extension.permit) {
           this.checkBridge();
           this.message = (extension && bridgeErrors[extension.reason]) ||
-            'HOJKit 暂未响应。请重新加载扩展，再刷新题页。';
+            'CDUTETC Kit 暂未响应。请重新加载扩展，再刷新题页。';
           return;
         }
         if (extension.submitMode !== 'background') {
-          this.message = '当前 HOJKit 不支持后台提交。请更新扩展，再刷新题页。';
+          this.message = '当前 CDUTETC Kit 不支持后台提交。请更新扩展，再刷新题页。';
           return;
         }
         this.checkBridge();

@@ -16,7 +16,7 @@
         :loading="binding"
         @click="initSession(true)"
       >
-        连接 HOJKit 插件
+        连接 CDUTETC Kit 插件
       </el-button>
     </div>
   </div>
@@ -65,9 +65,9 @@ export default {
     statusMessage() {
       if (this.proctorMode === 2) {
         if (this.extConnected) {
-          return 'HOJKit 监考心跳正常（全程保持插件开启，切勿中途关闭）';
+          return 'CDUTETC Kit 监考心跳正常（全程保持插件开启，切勿中途关闭）';
         }
-        return this.extError || '本场要求开启 HOJKit 浏览器插件监考，未连接前无法看题或交题';
+        return this.extError || '本场要求开启 CDUTETC Kit 浏览器插件监考，未连接前无法看题或交题';
       }
       return this.allowLocalIde
         ? '已开启防作弊审计（允许本地 IDE 编码）'
@@ -130,7 +130,7 @@ export default {
         if (this.proctorMode === 2 && data.claimToken) {
           this.sendBindToExtension(data.claimToken, data.aiDomains || [], data.searchDomains || []);
         } else if (manual && this.proctorMode === 2 && !this.extConnected) {
-          this.extError = '未能建立监考绑定，请确认已安装并启用 HOJKit 插件';
+          this.extError = '未能建立监考绑定，请确认已安装并启用 CDUTETC Kit 插件';
         }
       } catch (e) {
         if (manual) this.extError = '初始化监考会话失败，请稍后重试';
@@ -173,7 +173,7 @@ export default {
           this.extError = '';
         } else {
           this.extConnected = false;
-          this.extError = msg.error || 'HOJKit 插件绑定监考失败，请检查插件连接设置';
+          this.extError = msg.error || 'CDUTETC Kit 插件绑定监考失败，请检查插件连接设置';
         }
       } else if (msg.action === 'heartbeat-status') {
         this.extConnected = !!msg.ok;
