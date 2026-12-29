@@ -131,7 +131,10 @@
       <el-row :gutter="30" justify="space-around">
         <el-col :md="10" :xs="24">
           <el-form-item :label="$t('m.RealName')">
-            <el-input v-model="formProfile.realname" :maxlength="50" />
+            <el-input v-model="formProfile.realname" :maxlength="50" :disabled="isRealnameLocked" placeholder="请输入真实姓名（绑定后不可自行修改）" />
+            <div style="font-size: 12px; color: #8c98a4; line-height: 1.4; margin-top: 4px;">
+              {{ isRealnameLocked ? '真实姓名已绑定，如需更正请联系管理员' : '请填写真实姓名，保存绑定后不可自行修改' }}
+            </div>
           </el-form-item>
           <el-form-item :label="$t('m.Nickname')">
             <el-input v-model="formProfile.nickname" :maxlength="20" />
@@ -140,7 +143,7 @@
             <el-input v-model="formProfile.school" :maxlength="50" />
           </el-form-item>
           <el-form-item :label="$t('m.Student_Number')">
-            <el-input v-model="formProfile.number" :maxlength="20" placeholder="10 位学号可自动识别年级" />
+            <el-input v-model="formProfile.number" :maxlength="20" placeholder="选填；10~11 位学号可自动识别年级" />
           </el-form-item>
           <el-form-item label="入学年级">
             <el-input-number
@@ -234,6 +237,7 @@ export default {
         outputType: 'png',
       },
 
+      savedRealname: '',
       formProfile: {
         realname: '',
         username: '',
@@ -251,11 +255,17 @@ export default {
   },
   mounted() {
     let profile = this.$store.getters.userInfo;
+    this.savedRealname = (profile.realname || '').trim();
     Object.keys(this.formProfile).forEach((element) => {
       if (profile[element] !== undefined) {
         this.formProfile[element] = profile[element];
       }
     });
+  },
+  computed: {
+    isRealnameLocked() {
+      return Boolean(this.savedRealname && this.savedRealname.trim());
+    },
   },
   methods: {
     checkFileType(file) {
@@ -356,6 +366,10 @@ export default {
         (res) => {
           myMessage.success(this.$i18n.t('m.Update_Successfully'));
           this.$store.dispatch('setUserInfo', res.data.data);
+          if (res.data.data && res.data.data.realname) {
+            this.savedRealname = String(res.data.data.realname).trim();
+            this.formProfile.realname = this.savedRealname;
+          }
           this.loadingSaveBtn = false;
         },
         (_) => {

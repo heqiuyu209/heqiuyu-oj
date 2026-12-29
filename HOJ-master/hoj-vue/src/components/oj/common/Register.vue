@@ -11,6 +11,17 @@
         ></el-input>
       </el-form-item>
 
+      <el-form-item prop="realname">
+        <el-input
+          v-model="registerForm.realname"
+          prefix-icon="el-icon-postcard"
+          placeholder="真实姓名（必填，绑定后不可自行修改）"
+          maxlength="50"
+          @keyup.enter.native="handleRegister"
+          width="100%"
+        ></el-input>
+      </el-form-item>
+
       <el-form-item prop="password">
         <el-input
           v-model="registerForm.password"
@@ -114,6 +125,16 @@ export default {
       }
       callback();
     };
+    const CheckRealname = (rule, value, callback) => {
+      const trimmed = (value || '').trim();
+      if (!trimmed) {
+        callback(new Error('请填写真实姓名'));
+      } else if (trimmed.length < 2 || trimmed.length > 50) {
+        callback(new Error('真实姓名长度需在 2~50 个字符之间'));
+      } else {
+        callback();
+      }
+    };
     return {
       btnRegisterLoading: false,
       btnEmailLoading: false,
@@ -121,6 +142,7 @@ export default {
       countdownTimer: null,
       registerForm: {
         username: '',
+        realname: '',
         password: '',
         passwordAgain: '',
         email: '',
@@ -128,6 +150,9 @@ export default {
       },
       sendEmailError: false,
       rules: {
+        realname: [
+          { required: true, validator: CheckRealname, trigger: 'blur' },
+        ],
         username: [
           {
             required: true,
@@ -268,6 +293,7 @@ export default {
         if (valid) {
           const _this = this;
           let formData = Object.assign({}, this.registerForm);
+          formData.realname = (formData.realname || '').trim();
           delete formData['passwordAgain'];
           this.btnRegisterLoading = true;
           api.register(formData).then(

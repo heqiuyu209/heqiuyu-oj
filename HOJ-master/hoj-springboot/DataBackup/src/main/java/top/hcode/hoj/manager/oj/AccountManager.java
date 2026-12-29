@@ -4,6 +4,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.lang.Validator;
 import cn.hutool.core.util.RandomUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SecureUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -483,11 +484,29 @@ public class AccountManager {
 
         // 获取当前登录的用户
         AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
+        UserInfo existing = userInfoEntityService.getById(userRolesVo.getUid());
+        String existingRealname = existing == null ? "" : StrUtil.trimToEmpty(existing.getRealname());
+        String incomingRealname = StrUtil.trimToEmpty(userInfoVo.getRealname());
+        String finalRealname;
+        if (!existingRealname.isEmpty()) {
+            if (!incomingRealname.isEmpty() && !existingRealname.equals(incomingRealname)) {
+                throw new StatusFailException("真实姓名已绑定，如需修改请联系管理员");
+            }
+            finalRealname = existingRealname;
+        } else {
+            if (incomingRealname.isEmpty()) {
+                throw new StatusFailException("请先填写真实姓名（绑定后不可自行修改）");
+            }
+            if (incomingRealname.length() < 2 || incomingRealname.length() > 50) {
+                throw new StatusFailException("真实姓名长度需在 2~50 个字符之间");
+            }
+            finalRealname = incomingRealname;
+        }
 
         UpdateWrapper<UserInfo> updateWrapper = new UpdateWrapper<>();
         updateWrapper.eq("uuid", userRolesVo.getUid())
                 .set("cf_username", userInfoVo.getCfUsername())
-                .set("realname", userInfoVo.getRealname())
+                .set("realname", finalRealname)
                 .set("nickname", userInfoVo.getNickname())
                 .set("signature", userInfoVo.getSignature())
                 .set("blog", userInfoVo.getBlog())

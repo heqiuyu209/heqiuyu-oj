@@ -245,11 +245,20 @@ public class PassportManager {
             throw new StatusFailException("用户名长度不能超过20位!");
         }
 
+        String realname = StrUtil.trimToEmpty(registerDto.getRealname());
+        if (realname.isEmpty()) {
+            throw new StatusFailException("真实姓名不能为空");
+        }
+        if (realname.length() < 2 || realname.length() > 50) {
+            throw new StatusFailException("真实姓名长度需在 2~50 个字符之间");
+        }
+
         String uuid = IdUtil.simpleUUID();
         //为新用户设置uuid
         registerDto.setUuid(uuid);
         registerDto.setPassword(SecureUtil.md5(registerDto.getPassword().trim())); // 将密码MD5加密写入数据库
         registerDto.setUsername(registerDto.getUsername().trim());
+        registerDto.setRealname(realname);
         registerDto.setEmail(email);
 
         //往user_info表插入数据
