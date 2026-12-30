@@ -91,7 +91,7 @@ public class RemoteCaptureManager {
         String uploader = authenticate(key);
         if (!enabled(false)) return state("DISABLED");
         Source source = identify(platform, id, url);
-        if (inProblemBank(source.displayId)) return state("EXISTS");
+        if (hasPublishedStatement(source.key, source.displayId)) return state("EXISTS");
         if (exists("SELECT 1 FROM remote_capture_queue WHERE problem_key=? AND state='READY'", source.key)) {
             return state("QUEUED");
         }
@@ -105,7 +105,7 @@ public class RemoteCaptureManager {
             jdbc.update(RESERVATION, source.key, source.displayId, source.sourceUrl, uploader, lease);
             Map<String, Object> row = jdbc.queryForMap("SELECT state, lease_token FROM remote_capture_queue WHERE problem_key=?", source.key);
             if (lease.equals(row.get("lease_token"))) {
-                if (inProblemBank(source.displayId)) {
+                if (hasPublishedStatement(source.key, source.displayId)) {
                     jdbc.update("DELETE FROM remote_capture_queue WHERE problem_key=?", source.key);
                     return state("EXISTS");
                 }
@@ -122,7 +122,7 @@ public class RemoteCaptureManager {
         String uploader = authenticate(key);
         if (!enabled(false)) return state("DISABLED");
         Source source = identify(platform, id, url);
-        if (inProblemBank(source.displayId)) return state("EXISTS");
+        if (hasPublishedStatement(source.key, source.displayId)) return state("EXISTS");
         if (exists("SELECT 1 FROM remote_capture_queue WHERE problem_key=? AND state='READY'", source.key)) {
             return state("QUEUED");
         }
@@ -278,8 +278,11 @@ public class RemoteCaptureManager {
                 + (lock ? " FOR SHARE" : ""), Boolean.class));
     }
 
-    private boolean inProblemBank(String id) {
-        return exists("SELECT 1 FROM problem WHERE problem_id=? LIMIT 1", id);
+    boolean hasPublishedStatement(String problemKey, String displayId) {
+        if (exists("SELECT 1 FROM remote_statement_current WHERE problem_key=? LIMIT 1", problemKey)) {
+            return true;
+        }
+        return exists("SELECT 1 FROM problem WHERE problem_id=? AND is_remote=0 LIMIT 1", displayId);
     }
 
     private void checkCatalogue(Source source) {

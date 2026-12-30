@@ -122,7 +122,9 @@ public class RemoteStatementManager {
     }
 
     private void publishSource(String key,Content content,String origin,String actor,String author,int auth,Map<String,Object> catalogue){
-        Map<String,Object> previous="SOURCE".equals(origin)?current(key):null;
+        Map<String,Object> existingCurrent=current(key);
+        boolean hadStatement=existingCurrent!=null;
+        Map<String,Object> previous="SOURCE".equals(origin)?existingCurrent:null;
         boolean qoj=qoj(key),at=atcoder(key),nc=nowcoder(key),gym=!qoj && !at && !nc && CodeforcesStatementClient.isGym(key);
         String oj=qoj?"QOJ":nc?"NC":at?"AC":gym?"GYM":"CF";
         String body=write(content),hash=RemoteCatalogManager.hash(body);long version=version(key,sourceLanguage(key),body,hash,origin,actor);
@@ -144,7 +146,16 @@ public class RemoteStatementManager {
             Problem saved=localEditor?remoteProblems.adminAddOtherOJProblem(info,oj,true):remoteProblems.adminAddOtherOJProblem(info,oj);if(saved==null)throw new ObjectiveException(500,"题目入库失败");pid=saved.getId();
         }else{
             pid=ExternalAccountManager.number(existing.get("id"));
-            if(previous!=null && !Objects.equals(previous.get("content_hash"),hash))refreshLibraryCopy(existing,previous,content);
+            if(!hadStatement && ExternalAccountManager.flag(existing.get("is_remote"))
+                    && !ExternalAccountManager.flag(existing.get("is_group")) && existing.get("gid")==null){
+                jdbc.update(
+                        "UPDATE problem SET title=?,description=?,input=?,output=?,hint=?,examples=?,time_limit=?,memory_limit=?,gmt_modified=? WHERE id=?",
+                        content.getTitle(),content.getDescription(),content.getInput(),content.getOutput(),
+                        content.getHint(),content.getExamples(),content.getTimeLimit(),content.getMemoryLimit(),
+                        time(),pid);
+            }else if(previous!=null && !Objects.equals(previous.get("content_hash"),hash)){
+                refreshLibraryCopy(existing,previous,content);
+            }
         }
         boolean fromSource="SOURCE".equals(origin);
         jdbc.update("INSERT INTO remote_problem_import(problem_key,requested_by,requested_author,state,last_requested_at,problem_id,imported_hash,catalog_hash,auto_refresh,last_checked_at,last_success_at,next_run_at) VALUES(?,?,?,'DONE',?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE state='DONE',auto_refresh=CASE WHEN ? THEN COALESCE(auto_refresh,1) ELSE 0 END,lease_token=NULL,lease_until=NULL,failures=0,last_error=NULL,problem_id=VALUES(problem_id),imported_hash=VALUES(imported_hash),catalog_hash=VALUES(catalog_hash),last_checked_at=CASE WHEN ? THEN VALUES(last_checked_at) ELSE last_checked_at END,last_success_at=CASE WHEN ? THEN VALUES(last_success_at) ELSE last_success_at END",
@@ -171,7 +182,7 @@ public class RemoteStatementManager {
             if (!gym) lockCatalogue(key);
             Map<String, Object> operator = actor();
             Map<String, Object> catalogue = gym ? Collections.emptyMap() : catalogue(key);
-            if (local(key) != null) return false;
+            if (current(key) != null) return false;
             publishSource(key, normalize(content, key), "MANUAL",
                     (String) operator.get("uuid"), (String) operator.get("username"), publish ? 1 : 2, catalogue);
             return true;
