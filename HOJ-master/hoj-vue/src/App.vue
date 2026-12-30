@@ -4,6 +4,7 @@
     <div v-if="!isAdminView" class="full-height flex-column">
       <NavBar></NavBar>
       <AiAssistant @dock-change="aiDockOpen = $event" />
+      <WeeklyHonorModal />
       <div id="oj-content" :class="{ 'ai-dock-open': aiDockOpen }">
         <transition name="el-zoom-in-bottom">
           <router-view></router-view>
@@ -131,6 +132,7 @@ import AiAssistant from '@/components/oj/ai/AiAssistant';
 import { BRAND } from '@/common/brand';
 import { applyAppearance, syncAppearanceRoute } from '@/common/appearance';
 import NavBar from "@/components/oj/common/NavBar";
+import WeeklyHonorModal from "@/components/oj/common/WeeklyHonorModal";
 import { mapActions, mapState, mapGetters } from "vuex";
 import { LOGO, MOTTO } from "@/common/logo";
 import storage from "@/common/storage";
@@ -141,6 +143,7 @@ export default {
   components: {
     NavBar,
     AiAssistant,
+    WeeklyHonorModal,
   },
   data() {
     return {

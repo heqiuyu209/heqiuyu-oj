@@ -70,7 +70,7 @@ class HonorSystemTest {
         jdbc.execute("CREATE TABLE judge(pid BIGINT,uid VARCHAR(32),status INT,cid BIGINT,gid BIGINT,paper_run_id BIGINT,submit_time DATETIME)");
         jdbc.execute("CREATE TABLE site_rating_profile(uid VARCHAR(32) NOT NULL,type VARCHAR(12) NOT NULL,rating INT NOT NULL,PRIMARY KEY(uid,type))");
         jdbc.execute("CREATE TABLE site_rating_history(uid VARCHAR(32) NOT NULL,type VARCHAR(12) NOT NULL,occurred_at DATETIME NOT NULL,delta INT NOT NULL)");
-        jdbc.execute("CREATE TABLE user_algorithm_title(id BIGINT AUTO_INCREMENT PRIMARY KEY,uid VARCHAR(32) NOT NULL,group_code VARCHAR(64) NOT NULL,rank_no INT,solved INT,title VARCHAR(128) NOT NULL,school VARCHAR(200),badge_type VARCHAR(24),badge_color VARCHAR(32),UNIQUE(uid,group_code))");
+        jdbc.execute("CREATE TABLE user_algorithm_title(id BIGINT AUTO_INCREMENT PRIMARY KEY,uid VARCHAR(32) NOT NULL,group_code VARCHAR(64) NOT NULL,rank_no INT,solved INT,title VARCHAR(128) NOT NULL,school VARCHAR(200),badge_type VARCHAR(24),badge_color VARCHAR(32),gmt_modified DATETIME DEFAULT CURRENT_TIMESTAMP,UNIQUE(uid,group_code))");
         jdbc.execute("CREATE TABLE honor_system_config(id INT PRIMARY KEY,config_json CLOB NOT NULL,updated_by VARCHAR(64),gmt_modified DATETIME DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE user_honor_preference(uid VARCHAR(32) PRIMARY KEY,display_mode VARCHAR(16) NOT NULL DEFAULT 'AUTO',selected_key VARCHAR(64),gmt_modified DATETIME DEFAULT CURRENT_TIMESTAMP)");
 
@@ -206,6 +206,8 @@ class HonorSystemTest {
         Map<String, Object> u1 = rankManager.displayTitleOf("u1");
         assertEquals("理工DP图论双冠王", u1.get("title"));
         assertEquals("CHAMPION", u1.get("badgeType"));
+        assertNotNull(u1.get("snapshotVersion"));
+        assertFalse(String.valueOf(u1.get("snapshotVersion")).isEmpty());
 
         Map<String, Object> u3 = rankManager.displayTitleOf("u3");
         assertNotNull(u3);

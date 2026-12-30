@@ -93,30 +93,42 @@
               align="left"
             >
               <template v-slot="{ row }">
-                <avatar
-                  :username="row.username"
-                  :inline="true"
-                  :size="25"
-                  color="#FFF"
-                  :src="row.avatar"
-                  class="user-avatar"
-                ></avatar>
-                <a
-                  @click="goUserHome(row.username, row.uid)"
-                  class="home-user-link"
-                >{{ row.username }}</a>
-                <span
-                  style="margin-left:2px"
-                  v-if="row.titleName"
-                >
-                  <el-tag
-                    effect="dark"
-                    size="small"
-                    :color="row.titleColor"
-                  >
-                    {{ row.titleName }}
-                  </el-tag>
-                </span>
+                <div class="home-rank-user">
+                  <avatar
+                    :username="row.username"
+                    :inline="true"
+                    :size="25"
+                    color="#FFF"
+                    :src="row.avatar"
+                    class="user-avatar"
+                  ></avatar>
+                  <div class="home-rank-user-meta">
+                    <div class="home-rank-name-row">
+                      <a
+                        @click="goUserHome(row.username, row.uid)"
+                        class="home-user-link"
+                      >{{ row.username }}</a>
+                      <span
+                        style="margin-left:2px"
+                        v-if="row.titleName"
+                      >
+                        <el-tag
+                          effect="dark"
+                          size="small"
+                          :color="row.titleColor"
+                        >
+                          {{ row.titleName }}
+                        </el-tag>
+                      </span>
+                    </div>
+                    <UserTitleBadge
+                      v-if="honorMap[row.uid] || honorByUsername[row.username]"
+                      :badge="honorMap[row.uid] || honorByUsername[row.username]"
+                      size="xs"
+                      class="home-rank-badge"
+                    />
+                  </div>
+                </div>
               </template>
             </vxe-table-column>
             <vxe-table-column
@@ -276,6 +288,8 @@ import {
 import { mapState, mapGetters } from "vuex";
 import Avatar from "vue-avatar";
 import myMessage from "@/common/message";
+import UserTitleBadge from "@/components/oj/common/UserTitleBadge";
+import { fetchUserHonors } from "@/common/userHonorCache";
 const Announcements = () => import("@/components/oj/common/Announcements.vue");
 const SubmissionStatistic = () =>
   import("@/components/oj/home/SubmissionStatistic.vue");
@@ -288,12 +302,15 @@ export default {
     SubmissionStatistic,
     StudyResumeCard,
     Avatar,
+    UserTitleBadge,
   },
   data() {
     return {
       interval: 5000,
       recentUpdatedProblems: [],
       recentUserACRecord: [],
+      honorMap: {},
+      honorByUsername: {},
       CONTEST_STATUS_REVERSE: {},
       CONTEST_TYPE_REVERSE: {},
       contests: [],
@@ -395,8 +412,18 @@ export default {
       this.loading.recent7ACRankLoading = true;
       api.getRecent7ACRank().then(
         (res) => {
-          this.recentUserACRecord = res.data.data;
+          this.recentUserACRecord = res.data.data || [];
           this.loading.recent7ACRankLoading = false;
+          const uids = this.recentUserACRecord.map((r) => r && r.uid).filter(Boolean);
+          const usernames = this.recentUserACRecord
+            .filter((r) => r && !r.uid && r.username)
+            .map((r) => r.username);
+          if (uids.length || usernames.length) {
+            fetchUserHonors({ uids, usernames }).then(({ byUid, byUsername }) => {
+              this.honorMap = Object.assign({}, this.honorMap, byUid);
+              this.honorByUsername = Object.assign({}, this.honorByUsername, byUsername);
+            });
+          }
         },
         (err) => {
           this.loading.recent7ACRankLoading = false;
@@ -794,5 +821,35 @@ span.rank-tag {
 /deep/.el-image {
   height: 100%;
   width: 100%;
+}
+.home-rank-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.home-rank-user .user-avatar {
+  flex-shrink: 0;
+  margin-right: 0 !important;
+}
+.home-rank-user-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 2px;
+}
+.home-rank-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+}
+.home-rank-badge {
+  margin-left: 0 !important;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

@@ -462,7 +462,7 @@ public class UserTitleRankManager {
             return null;
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT group_code, rank_no, solved, title, school, badge_type, badge_color " +
+                "SELECT group_code, rank_no, solved, title, school, badge_type, badge_color, gmt_modified " +
                 "FROM user_algorithm_title WHERE uid = ?", uid);
         if (rows.isEmpty()) {
             return null;
@@ -526,9 +526,14 @@ public class UserTitleRankManager {
         int rating = loadUserRating(uid);
         int score = honorConfig.computeScore(totalSolved, rating, groups.size(), config);
         Map<String, Object> tier = honorConfig.resolveTier(score, config);
+        Object modifiedAt = primaryRow.get("gmt_modified");
+        String snapshotVersion = modifiedAt != null
+                ? String.valueOf(timestampOf(modifiedAt))
+                : score + ":" + totalSolved;
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("uid", uid);
+        result.put("snapshotVersion", snapshotVersion);
         result.put("school", primaryRow.get("school"));
         result.put("displayMode", displayMode);
         result.put("selectedKey", selectedKey);
