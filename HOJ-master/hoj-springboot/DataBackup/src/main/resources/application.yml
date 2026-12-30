@@ -26,3 +26,13 @@ check-language-config:
       name: PHP
       isSpj: false
       description: PHP 7.2.24
+
+hoj:
+  guard:
+    enabled: ${HOJ_GUARD_ENABLED:false}
+    base-url: ${HOJ_GUARD_BASE_URL:http://guard-gateway:8080}
+    key-id: ${HOJ_GUARD_KEY_ID:}
+    key-secret: ${HOJ_GUARD_KEY_SECRET:}
+    tenant-id: ${HOJ_GUARD_TENANT_ID:hoj-local}
+    submit-timeout-ms: ${HOJ_GUARD_SUBMIT_TIMEOUT_MS:60}
+    ai-timeout-ms: ${HOJ_GUARD_AI_TIMEOUT_MS:80}

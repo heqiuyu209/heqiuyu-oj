@@ -112,6 +112,9 @@ public class JudgeManager {
     @Autowired(required = false)
     private top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator remoteSubmitPolicyValidator;
 
+    @Autowired(required = false)
+    private top.hcode.hoj.manager.oj.guard.AlgoYuGuardClient algoYuGuardClient;
+
     /**
      * @MethodName submitProblemJudge
      * @Description 核心方法 判题通过openfeign调用判题系统服务
@@ -147,6 +150,19 @@ public class JudgeManager {
             throw new StatusForbiddenException("本站已关闭公共账号远程判题池，请使用个人账号同步或 HOJKit 插件提交");
         }
 
+        HttpServletRequest request = ((ServletRequestAttributes) (RequestContextHolder.currentRequestAttributes())).getRequest();
+        String clientIp = IpUtils.getUserIpAddr(request);
+        if (algoYuGuardClient != null) {
+            algoYuGuardClient.checkSubmit(
+                    userRolesVo.getUid(),
+                    clientIp,
+                    judgeDto.getPid(),
+                    judgeDto.getCid(),
+                    isContestSubmission,
+                    judgeDto.getLanguage(),
+                    judgeDto.getCode());
+        }
+
         SwitchConfig switchConfig = nacosSwitchConfig.getSwitchConfig();
         if (!isContestSubmission && switchConfig.getDefaultSubmitInterval() > 0) { // 非比赛提交有限制限制
             String lockKey = Constants.Account.SUBMIT_NON_CONTEST_LOCK.getCode() + userRolesVo.getUid();
@@ -155,7 +171,6 @@ public class JudgeManager {
             }
         }
 
-        HttpServletRequest request = ((ServletRequestAttributes) (RequestContextHolder.currentRequestAttributes())).getRequest();
         // 将提交先写入数据库，准备调用判题服务器
         Judge judge = new Judge();
         judge.setShare(false) // 默认设置代码为单独自己可见
@@ -169,7 +184,7 @@ public class JudgeManager {
                 .setStatus(Constants.Judge.STATUS_PENDING.getStatus()) // 开始进入判题队列
                 .setSubmitTime(new Date())
                 .setVersion(0)
-                .setIp(IpUtils.getUserIpAddr(request));
+                .setIp(clientIp);
 
         // 如果比赛id不等于0，则说明为比赛提交
         if (virtual) {

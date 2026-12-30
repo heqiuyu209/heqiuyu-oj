@@ -16,6 +16,7 @@ public class AiAccessGuard {
     @Autowired(required = false) private top.hcode.hoj.manager.oj.ContestProctorManager proctorManager;
     @Autowired(required = false) private AiTraceService traceService;
     @Autowired(required = false) private AiPolicyRegistry policyRegistry;
+    @Autowired(required = false) private top.hcode.hoj.manager.oj.guard.AlgoYuGuardClient algoYuGuardClient;
     protected long now() { return System.currentTimeMillis(); }
     private void deny(String uid, String ruleCode, String errorCode) {
         if (traceService != null) {
@@ -65,7 +66,19 @@ public class AiAccessGuard {
     }
     public void requireChat(String uid) {
         requireActiveUser(uid);
-        if (contestBlocked(uid)) {
+        boolean contestActive = contestBlocked(uid);
+        if (algoYuGuardClient != null) {
+            try {
+                algoYuGuardClient.checkAiChatOnce(uid, contestActive);
+            } catch (ObjectiveException e) {
+                if (contestActive && proctorManager != null) {
+                    proctorManager.recordInternalAiAttempt(uid, "AI_CHAT");
+                }
+                deny(uid, contestActive ? "CONTEST_GUARD_BLOCK" : "GUARD_BLOCK", "HTTP_" + e.getStatus());
+                throw e;
+            }
+        }
+        if (contestActive) {
             if (proctorManager != null) proctorManager.recordInternalAiAttempt(uid, "AI_CHAT");
             deny(uid, "CONTEST_ACTIVE", "HTTP_403");
             throw new ObjectiveException(403, "你正在参赛，所有 AI 助教入口暂时停用，比赛结束后恢复");

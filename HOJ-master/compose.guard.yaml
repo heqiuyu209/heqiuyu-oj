@@ -1,0 +1,18 @@
+networks:
+  algoyu-guard:
+    external: true
+    name: algoyu-guard_default
+
+services:
+  hoj-backend:
+    networks:
+      - default
+      - algoyu-guard
+    environment:
+      HOJ_GUARD_ENABLED: "${HOJ_GUARD_ENABLED:-true}"
+      HOJ_GUARD_BASE_URL: "${HOJ_GUARD_BASE_URL:-http://guard-gateway:8080}"
+      HOJ_GUARD_KEY_ID: "${HOJ_GUARD_KEY_ID:-oj-caller-dev-k1}"
+      HOJ_GUARD_KEY_SECRET: "${HOJ_GUARD_KEY_SECRET:-dev-caller-secret-change-in-prod-2026}"
+      HOJ_GUARD_TENANT_ID: "${HOJ_GUARD_TENANT_ID:-hoj-local}"
+      HOJ_GUARD_SUBMIT_TIMEOUT_MS: "${HOJ_GUARD_SUBMIT_TIMEOUT_MS:-60}"
+      HOJ_GUARD_AI_TIMEOUT_MS: "${HOJ_GUARD_AI_TIMEOUT_MS:-80}"
