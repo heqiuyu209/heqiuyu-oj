@@ -452,6 +452,7 @@ public class RemoteContestImportManager {
 
         Timestamp now = new Timestamp(System.currentTimeMillis());
         List<Long> localPids = new ArrayList<>();
+        List<String> problemIds = new ArrayList<>();
         List<String> displayIds = new ArrayList<>();
         List<String> titles = new ArrayList<>();
         List<String> queueFetchKeys = new ArrayList<>();
@@ -465,6 +466,7 @@ public class RemoteContestImportManager {
                 String sourceUrl = p.get("sourceUrl") instanceof String ? (String) p.get("sourceUrl") : defaultSourceUrl(source, resolvedKey, problemIdStr);
                 Long pid = ensureProblem(source, problemIdStr, pTitle, author, sourceUrl, now);
                 localPids.add(pid);
+                problemIds.add(problemIdStr);
                 displayIds.add(displayId);
                 titles.add(pTitle);
                 if ("ATCODER".equals(source) && pKey != null && !Boolean.TRUE.equals(p.get("localExists"))) {
@@ -578,7 +580,7 @@ public class RemoteContestImportManager {
                     "SELECT id FROM training WHERE title=? ORDER BY id DESC LIMIT 1", Long.class, title);
             List<TrainingProblem> links = new ArrayList<>();
             for (int i = 0; i < localPids.size(); i++) {
-                links.add(new TrainingProblem().setTid(tid).setPid(localPids.get(i)).setDisplayId(displayIds.get(i)));
+                links.add(new TrainingProblem().setTid(tid).setPid(localPids.get(i)).setDisplayId(problemIds.get(i)));
             }
             if (!links.isEmpty()) {
                 trainingProblems.saveBatch(links);
