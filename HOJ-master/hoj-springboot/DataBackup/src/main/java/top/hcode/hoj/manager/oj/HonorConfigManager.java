@@ -82,7 +82,7 @@ public class HonorConfigManager {
 
         cfg.put("scorePerSolved", 15);
         cfg.put("scorePerGroup", 25);
-        cfg.put("ratingBase", 1200);
+        cfg.put("ratingBase", 1400);
         cfg.put("championColor", "#d93025");
         cfg.put("weeklyBadgesEnabled", Boolean.TRUE);
         cfg.put("streakDaysThreshold", 7);
@@ -229,7 +229,7 @@ public class HonorConfigManager {
 
         result.put("scorePerSolved", parseNonNegativeInt(raw != null ? raw.get("scorePerSolved") : null, 15));
         result.put("scorePerGroup", parseNonNegativeInt(raw != null ? raw.get("scorePerGroup") : null, 25));
-        result.put("ratingBase", parseNonNegativeInt(raw != null ? raw.get("ratingBase") : null, 1200));
+        result.put("ratingBase", parseNonNegativeInt(raw != null ? raw.get("ratingBase") : null, 1400));
 
         String championColor = raw != null ? trimToEmpty(raw.get("championColor")) : "";
         if (championColor.isEmpty()) {
@@ -335,7 +335,7 @@ public class HonorConfigManager {
     public int computeScore(int totalSolved, int rating, int activeGroups, Map<String, Object> config) {
         int perSolved = intOf(config.get("scorePerSolved"), 15);
         int perGroup = intOf(config.get("scorePerGroup"), 25);
-        int ratingBase = intOf(config.get("ratingBase"), 1200);
+        int ratingBase = intOf(config.get("ratingBase"), 1400);
         int ratingBonus = Math.max(0, rating - ratingBase);
         return Math.max(0, totalSolved) * perSolved + ratingBonus + Math.max(0, activeGroups) * perGroup;
     }

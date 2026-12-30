@@ -167,6 +167,8 @@ class HonorSystemTest {
     @Test
     void tierLadderMatchesThresholdsAndProgress() {
         Map<String, Object> cfg = configManager.getConfig();
+        assertEquals(0, configManager.computeScore(0, 1400, 0, cfg));
+        assertEquals(150, configManager.computeScore(0, 1550, 0, cfg));
         assertEquals("青铜", configManager.resolveTier(0, cfg).get("name"));
         assertEquals("白银", configManager.resolveTier(100, cfg).get("name"));
         assertEquals("黄金", configManager.resolveTier(300, cfg).get("name"));

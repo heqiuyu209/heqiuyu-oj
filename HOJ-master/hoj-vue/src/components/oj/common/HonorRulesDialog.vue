@@ -21,7 +21,7 @@
 
       <section class="rules-section">
         <h4>综合段位阶梯</h4>
-        <p class="rules-note">{{ rules.formula || '综合分 = 独立过题数 × 15 + max(0, 比赛 Rating - 1200) + 覆盖方向数 × 25' }}</p>
+        <p class="rules-note">{{ rules.formula || '综合分 = 独立过题数 × 15 + max(0, 比赛 Rating - 1400) + 覆盖方向数 × 25' }}</p>
         <div class="tier-list">
           <div v-for="tier in (rules.tiers || [])" :key="tier.code" class="tier-row">
             <UserTitleBadge :title-text="tier.name" badge-type="TIER" :badge-color="tier.color" size="md" />
