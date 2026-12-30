@@ -91,7 +91,6 @@ public class AdminContestController {
     @PutMapping("")
     @RequiresAuthentication
     @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
-    @Transactional(rollbackFor = Exception.class)
     public CommonResult<Void> updateContest(@RequestBody AdminContestVO adminContestVo) {
 
         return adminContestService.updateContest(adminContestVo);

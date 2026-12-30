@@ -130,7 +130,7 @@ public class AdminContestManager {
         contestValidator.validateContest(adminContestVo);
         normalizeMixed(adminContestVo);
 
-        validateRated(null, adminContestVo);
+        validateRated(null, adminContestVo, false);
 
         Contest contest = BeanUtil.copyProperties(adminContestVo, Contest.class, "starAccount");
         JSONObject accountJson = new JSONObject();
@@ -182,13 +182,10 @@ public class AdminContestManager {
         contestValidator.validateContest(adminContestVo);
         normalizeMixed(adminContestVo);
         Contest persisted = mixed.contest(adminContestVo.getId(), true);
-        validateRated(persisted, adminContestVo);
-
-        // 获取当前登录的用户
-        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-        // 是否为超级管理员
         boolean isRoot = SecurityUtils.getSubject().hasRole("root");
-        // 只有超级管理员和比赛拥有者才能操作
+        validateRated(persisted, adminContestVo, isRoot);
+
+        AccountProfile userRolesVo = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
         if (!isRoot && !userRolesVo.getUid().equals(persisted.getUid())) {
             throw new StatusForbiddenException("对不起，你无权限操作！");
         }
@@ -229,16 +226,31 @@ public class AdminContestManager {
         dto.getMixed().setScoreRule("Recent".equals(dto.getOiRankScoreType()) ? "LAST" : "BEST");
     }
 
-    private void validateRated(Contest previous, AdminContestVO dto) throws StatusFailException {
+    void validateRated(Contest previous, AdminContestVO dto, boolean isRoot) throws StatusFailException {
         if (dto.getRated() == null) dto.setRated(previous != null && Boolean.TRUE.equals(previous.getRated()));
         if (Boolean.TRUE.equals(dto.getRated()) && (dto.getGid() != null || !Objects.equals(dto.getAuth(), 0)))
             throw new StatusFailException("计入站内rating的比赛须为主站公开赛");
-        if (previous != null && previous.getStartTime().getTime() <= System.currentTimeMillis()
-                && (Boolean.TRUE.equals(previous.getRated()) != Boolean.TRUE.equals(dto.getRated())
-                || Boolean.TRUE.equals(previous.getRated()) && (!Objects.equals(previous.getStartTime(), dto.getStartTime())
-                || !Objects.equals(previous.getEndTime(), dto.getEndTime()) || !Objects.equals(previous.getType(), dto.getType())
-                || !Objects.equals(previous.getOiRankScoreType(), dto.getOiRankScoreType()) || !Objects.equals(previous.getAuth(), dto.getAuth()))))
-            throw new StatusFailException("比赛开始后不能更改rating开关、赛制、计分方式或起止时间");
+        if (previous == null || previous.getStartTime() == null) return;
+        long now = System.currentTimeMillis();
+        if (previous.getStartTime().getTime() > now) return;
+        if (Boolean.TRUE.equals(previous.getRated()) != Boolean.TRUE.equals(dto.getRated())
+                || (Boolean.TRUE.equals(previous.getRated()) && (!Objects.equals(previous.getStartTime(), dto.getStartTime())
+                || !Objects.equals(previous.getType(), dto.getType())
+                || !Objects.equals(previous.getOiRankScoreType(), dto.getOiRankScoreType())
+                || !Objects.equals(previous.getAuth(), dto.getAuth())))) {
+            throw new StatusFailException("比赛开始后不能更改rating开关、赛制、计分方式或开始时间");
+        }
+        if (Boolean.TRUE.equals(previous.getRated()) && !Objects.equals(previous.getEndTime(), dto.getEndTime())) {
+            if (previous.getEndTime() == null || now >= previous.getEndTime().getTime()) {
+                throw new StatusFailException("已结束的rating比赛不能更改结束时间");
+            }
+            if (!isRoot) {
+                throw new StatusFailException("仅超级管理员可在比赛进行中延长rating比赛结束时间");
+            }
+            if (dto.getEndTime() == null || dto.getEndTime().getTime() <= previous.getEndTime().getTime()) {
+                throw new StatusFailException("rating比赛进行中只能向后延长结束时间，不能提前结束");
+            }
+        }
     }
 
     public void changeContestVisible(Long cid, String uid, Boolean visible) throws StatusFailException, StatusForbiddenException {
