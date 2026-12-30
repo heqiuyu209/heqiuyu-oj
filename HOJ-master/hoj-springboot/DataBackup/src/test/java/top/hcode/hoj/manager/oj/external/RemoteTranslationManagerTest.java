@@ -50,4 +50,31 @@ class RemoteTranslationManagerTest {
         when(assistant.generateTranslation(anyList(),anyString(),any())).thenReturn(Collections.singletonMap("content","{\"title\":\"truncated"));
         assertThrows(ObjectiveException.class,()->manager.generate(dto("cf:contest:4:A")));verify(statements,never()).save(any(),anyBoolean());
     }
+    @Test void retriesOnceWithCorrectionWhenFirstDraftFailsValidation(){
+        when(assistant.generateTranslation(anyList(),eq(hash),any())).thenAnswer(new org.mockito.stubbing.Answer<Map<String,Object>>() {
+            int calls = 0;
+            @Override
+            public Map<String,Object> answer(org.mockito.invocation.InvocationOnMock call) throws Exception {
+                calls++;
+                List<Map<String,String>> msgs = (List<Map<String,String>>) call.getArgument(0);
+                if (calls == 1) {
+                    ObjectNode bad = (ObjectNode) json.readTree(msgs.get(1).get("content"));
+                    bad.put("description", bad.path("description").asText() + " 42");
+                    Map<String,Object> out = new LinkedHashMap<>();
+                    out.put("content", bad.toString());
+                    out.put("model", "flash-model");
+                    return out;
+                }
+                assertEquals(4, msgs.size());
+                assertEquals("assistant", msgs.get(2).get("role"));
+                assertTrue(msgs.get(3).get("content").contains("新增了数字或公式"));
+                return generated(msgs);
+            }
+        });
+        Map<String,Object> result = manager.generate(dto("cf:contest:4:A"));
+        assertEquals(2, result.get("attempts"));
+        assertEquals(true, result.get("draft"));
+        verify(assistant, times(2)).generateTranslation(anyList(), eq(hash), any());
+        verify(statements, never()).save(any(), anyBoolean());
+    }
 }

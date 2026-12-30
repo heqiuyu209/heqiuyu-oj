@@ -55,7 +55,34 @@ class StatementTranslationProjectionTest {
         }
         assertThrows(ObjectiveException.class,()->projection.apply("{\"title\":\"first\",\"title\":\"second\"}"));assertThrows(ObjectiveException.class,()->projection.apply(identity(projection)+" {}"));assertThrows(ObjectiveException.class,()->projection.apply("not json"));
         assertDoesNotThrow(()->projection.apply("```json\n"+identity(projection)+"\n```"));
+        assertDoesNotThrow(()->projection.apply("```\n"+identity(projection)+"\n```"));
         ObjectNode unclosed=identity(projection);unclosed.put("description","$"+unclosed.path("description").asText());assertThrows(ObjectiveException.class,()->projection.apply(unclosed.toString()));
+    }
+    @Test void inlineFormulaAndNumberReorderingWithinSameParagraphIsAllowed() throws Exception {
+        StatementTranslationProjection projection=new StatementTranslationProjection(original(),json);
+        String field=projection.material().get("description");
+        List<String> tags=markers(field);
+        String swapped=field.replace(tags.get(1),"SWAP_INLINE").replace(tags.get(2),tags.get(1)).replace("SWAP_INLINE",tags.get(2));
+        ObjectNode reply=identity(projection);
+        reply.put("description",swapped);
+        String rendered=projection.apply(reply.toString()).getDescription();
+        assertTrue(rendered.contains("<var>n</var>"));
+        assertTrue(rendered.contains("$x <b>+ 1</b>$"));
+        assertTrue(rendered.indexOf("$x <b>+ 1</b>$") < rendered.indexOf("<var>n</var>"));
+    }
+    @Test void inlineMarkerMovedAcrossParagraphBoundaryIsRejected() throws Exception {
+        StatementTranslationProjection projection=new StatementTranslationProjection(original(),json);
+        String field=projection.material().get("description");
+        List<String> tags=markers(field);
+        String varMarker=tags.get(1);
+        int closeP=field.indexOf(tags.get(4));
+        assertTrue(closeP > 0);
+        String moved=field.replace(varMarker,"");
+        int newCloseP=moved.indexOf(tags.get(4));
+        moved=moved.substring(0,newCloseP+tags.get(4).length())+varMarker+moved.substring(newCloseP+tags.get(4).length());
+        ObjectNode reply=identity(projection);
+        reply.put("description",moved);
+        assertThrows(ObjectiveException.class,()->projection.apply(reply.toString()));
     }
     @Test void allSupportedMathDelimitersAndScientificDataRemainLiteral() throws Exception {
         Content source=original();source.setDescription("<p>Given \\(a+b\\), \\[c+d\\], $$e+f$$, $$$g+h$$$ and 1.2e-9.</p>");
