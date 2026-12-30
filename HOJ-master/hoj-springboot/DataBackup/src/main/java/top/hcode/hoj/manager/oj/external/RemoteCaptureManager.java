@@ -270,7 +270,7 @@ public class RemoteCaptureManager {
                     (rs, row) -> rs.getString(1), RemoteCatalogManager.hash(key));
             if (!users.isEmpty()) return users.get(0);
         }
-        throw new ObjectiveException(401, "HOJ 题面采集密钥无效或已过期");
+        throw new ObjectiveException(401, "CDUTETC OJ 题面采集密钥无效或已过期");
     }
 
     private boolean enabled(boolean lock) {

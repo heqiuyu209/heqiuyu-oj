@@ -82,7 +82,7 @@ public class RemoteSubmitPolicyValidator {
 
     public void requireAllowed(String method, Long cid, Long tid) {
         if (PUBLIC.equals(method) && !isPublicPoolEnabled()) {
-            throw new ObjectiveException(403, "本站已关闭公共账号远程判题池，请使用个人账号同步或 HOJKit 插件提交");
+            throw new ObjectiveException(403, "本站已关闭公共账号远程判题池，请使用个人账号同步或 CDUTETC Kit 插件提交");
         }
         Set<String> allowed = resolveAllowedByIds(cid, tid);
         if (!allowed.contains(method)) {
@@ -119,7 +119,7 @@ public class RemoteSubmitPolicyValidator {
 
     private static String labelOf(String method) {
         if (SYNC.equals(method)) return "外站提交后同步记录";
-        if (PLUGIN.equals(method)) return "HOJKit 插件个人提交";
+        if (PLUGIN.equals(method)) return "CDUTETC Kit 插件个人提交";
         if (COOKIE.equals(method)) return "服务端个人 Cookie 提交";
         if (PUBLIC.equals(method)) return "公共账号池提交";
         return method;

@@ -275,7 +275,7 @@ public class ContestProctorManager {
         if (!isRunning(contest)) return;
         if (isContestAdmin(contest, uid)) return;
         if (!isHeartbeatAlive(contest.getId(), uid)) {
-            throw new StatusForbiddenException("本场比赛已开启 L2 插件监考，请先开启并连接 HOJKit 浏览器插件监考模式后再" + actionLabel + "！");
+            throw new StatusForbiddenException("本场比赛已开启 L2 插件监考，请先开启并连接 CDUTETC Kit 浏览器插件监考模式后再" + actionLabel + "！");
         }
     }
 

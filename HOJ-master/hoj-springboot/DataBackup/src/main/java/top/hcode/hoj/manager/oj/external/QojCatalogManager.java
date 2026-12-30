@@ -213,7 +213,7 @@ public class QojCatalogManager {
                     pid = ExternalAccountManager.number(existing.get(0).get("id"));
                 } else {
                     String descHtml = "<p>本题来源：<a href=\"" + ref.sourceUrl + "\" target=\"_blank\" rel=\"noopener noreferrer\">"
-                            + ref.sourceUrl + "</a>。由于 QOJ 开启 Cloudflare 人机验证，可在后台「远程题目 → QOJ」粘贴题面 HTML 或通过 HOJKit 采集补全原文与译文。</p>";
+                            + ref.sourceUrl + "</a>。由于 QOJ 开启 Cloudflare 人机验证，可在后台「远程题目 → QOJ」粘贴题面 HTML 或通过 CDUTETC Kit 采集补全原文与译文。</p>";
                     Timestamp now = new Timestamp(System.currentTimeMillis());
                     jdbc.update(
                             "INSERT INTO problem(problem_id,title,author,type,judge_mode,judge_case_mode,auth,is_remote,is_group,open_case_result,is_remove_end_blank,difficulty,time_limit,memory_limit,description,source,gmt_create,gmt_modified) "
