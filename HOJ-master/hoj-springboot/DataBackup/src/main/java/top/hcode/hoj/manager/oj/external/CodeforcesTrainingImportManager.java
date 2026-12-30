@@ -298,7 +298,7 @@ public class CodeforcesTrainingImportManager {
     }
 
     @Getter
-    private static class Round {
+    static class Round {
         private final int id;
         private final String name;
         private final long startTimeSeconds;

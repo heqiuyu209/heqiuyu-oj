@@ -45,6 +45,9 @@ public class ContestCalculateRankManager {
     @Autowired
     private GroupMemberEntityService groupMemberEntityService;
 
+    @Autowired(required = false)
+    private top.hcode.hoj.manager.oj.external.ContestGhostBoardManager contestGhostBoardManager;
+
     public List<ACMContestRankVO> calcACMRank(boolean isOpenSealRank,
                                               boolean removeStar,
                                               Contest contest,
@@ -111,6 +114,10 @@ public class ContestCalculateRankManager {
         List<ACMContestRankVO> orderResultList;
         Long minSealRankTime = null;
         Long maxSealRankTime = null;
+        boolean hasGhost = contestGhostBoardManager != null && contestGhostBoardManager.hasGhostBoard(contest.getId());
+        if (hasGhost && contest.getEndTime() != null && System.currentTimeMillis() < contest.getEndTime().getTime()) {
+            useCache = false;
+        }
         if (useCache) {
             String key = null;
             if (isContainsAfterContestJudge) {
@@ -142,7 +149,10 @@ public class ContestCalculateRankManager {
         boolean isNeedSetAward = contest.getAwardType() != null && contest.getAwardType() > 0;
         if (removeStar) {
             // 如果选择了移除打星队伍，同时该用户属于打星队伍，则将其移除
-            orderResultList.removeIf(acmContestRankVo -> starAccountMap.containsKey(acmContestRankVo.getUsername()));
+            orderResultList.removeIf(acmContestRankVo ->
+                    starAccountMap.containsKey(acmContestRankVo.getUsername())
+                            || (Boolean.TRUE.equals(acmContestRankVo.getIsGhost())
+                            && Integer.valueOf(-1).equals(acmContestRankVo.getRank())));
             if (isNeedSetAward) {
                 awardConfigVoList = getContestAwardConfigList(contest.getAwardConfig(), contest.getAwardType(), orderResultList.size());
             }
@@ -171,7 +181,9 @@ public class ContestCalculateRankManager {
         ContestAwardConfigVO configVo = null;
         for (int i = 0; i < len; i++) {
             ACMContestRankVO currentACMRankVo = orderResultList.get(i);
-            if (!removeStar && starAccountMap.containsKey(currentACMRankVo.getUsername())) {
+            if (!removeStar && (starAccountMap.containsKey(currentACMRankVo.getUsername())
+                    || (Boolean.TRUE.equals(currentACMRankVo.getIsGhost())
+                    && Integer.valueOf(-1).equals(currentACMRankVo.getRank())))) {
                 // 打星队伍排名为-1
                 currentACMRankVo.setRank(-1);
                 currentACMRankVo.setIsWinAward(false);
@@ -369,6 +381,25 @@ public class ContestCalculateRankManager {
             ACMContestRankVo.getSubmissionInfo().put(contestRecord.getDisplayId(), problemSubmissionInfo);
         }
 
+        if (contestGhostBoardManager != null && contestGhostBoardManager.hasGhostBoard(contest.getId())) {
+            long maxElapsed;
+            long nowMs = System.currentTimeMillis();
+            if (contest.getStartTime() == null || nowMs < contest.getStartTime().getTime()) {
+                maxElapsed = -1L;
+            } else if (contest.getEndTime() != null && nowMs >= contest.getEndTime().getTime()) {
+                maxElapsed = contest.getDuration() != null ? contest.getDuration()
+                        : (contest.getEndTime().getTime() - contest.getStartTime().getTime()) / 1000L;
+            } else {
+                maxElapsed = (nowMs - contest.getStartTime().getTime()) / 1000L;
+                if (Boolean.TRUE.equals(isOpenSealRank) && minSealRankTime != null && maxElapsed > minSealRankTime) {
+                    maxElapsed = minSealRankTime;
+                }
+            }
+            if (maxElapsed >= 0) {
+                result.addAll(contestGhostBoardManager.acmRankRows(contest.getId(), maxElapsed, false));
+            }
+        }
+
         List<ACMContestRankVO> orderResultList = result.stream().sorted(Comparator.comparing(ACMContestRankVO::getAc, Comparator.reverseOrder()) // 先以总ac数降序
                 .thenComparing(ACMContestRankVO::getTotalTime) //再以总耗时升序
         ).collect(Collectors.toList());
@@ -426,7 +457,8 @@ public class ContestCalculateRankManager {
         boolean isNeedSetAward = contest.getAwardType() != null && contest.getAwardType() > 0;
         if (removeStar) {
             // 如果选择了移除打星队伍，同时该用户属于打星队伍，则将其移除
-            orderResultList.removeIf(acmContestRankVo -> starAccountMap.containsKey(acmContestRankVo.getUsername()));
+            orderResultList.removeIf(acmContestRankVo ->
+                    starAccountMap.containsKey(acmContestRankVo.getUsername()));
             if (isNeedSetAward) {
                 awardConfigVoList = getContestAwardConfigList(contest.getAwardConfig(), contest.getAwardType(), orderResultList.size());
             }

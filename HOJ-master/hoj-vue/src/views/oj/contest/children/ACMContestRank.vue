@@ -66,6 +66,13 @@
                 ></el-switch>
               </p>
               <p>
+                <span>含正式赛榜</span>
+                <el-switch
+                  v-model="includeGhost"
+                  @change="getContestRankData(1)"
+                ></el-switch>
+              </p>
+              <p>
                 <span>{{ $t('m.Auto_Refresh') }}(10s)</span>
                 <el-switch
                   :disabled="refreshDisabled"
@@ -190,11 +197,15 @@
                 </span>
               </el-tooltip>
               <span class="contest-rank-user-info">
-                <a @click="getUserHomeByUsername(row.uid, row.username)">
+                <a @click="!row.isGhost && getUserHomeByUsername(row.uid, row.username)">
                   <span
                     class="contest-username"
                     :title="row.rankShowName"
                   >
+                    <span
+                      class="contest-rank-flag"
+                      v-if="row.isGhost"
+                    >正式赛</span>
                     <span
                       class="contest-rank-flag"
                       v-if="row.uid == userInfo.uid"
@@ -262,11 +273,15 @@
                 </span>
               </el-tooltip>
               <span class="contest-rank-user-info">
-                <a @click="getUserHomeByUsername(row.uid, row.username)">
+                <a @click="!row.isGhost && getUserHomeByUsername(row.uid, row.username)">
                   <span
                     class="contest-username"
                     :title="row.rankShowName"
                   >
+                    <span
+                      class="contest-rank-flag"
+                      v-if="row.isGhost"
+                    >正式赛</span>
                     <span
                       class="contest-rank-flag"
                       v-if="row.uid == userInfo.uid"

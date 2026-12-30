@@ -11,6 +11,7 @@ export default {
     return {
       rankRequestGeneration: 0,
       showRatingPrediction: true,
+      includeGhost: true,
       ratingPrediction: null,
       ratingPredictLoading: false,
       ratingPredictGeneration: 0,
@@ -35,6 +36,7 @@ export default {
         concernedList:this.concernedList,
         keyword: this.keyword == null? null: this.keyword.trim(),
         containsEnd: this.isContainsAfterContestJudge,
+        includeGhost: this.includeGhost !== false,
       }
       const current = () => generation === this.rankRequestGeneration && String(this.$route.params.contestID) === String(data.cid)
       return api.getContestRank(data).then(res => {

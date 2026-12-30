@@ -605,7 +605,8 @@ public class ContestManager {
                     currentPage,
                     limit,
                     contestRankDto.getKeyword(),
-                    showUpsolve);
+                    showUpsolve,
+                    !Boolean.FALSE.equals(contestRankDto.getIncludeGhost()));
 
         } else {
             // OI比赛

@@ -69,6 +69,8 @@ public class ProgrammingVirtualManager {
     private final ProblemEntityService problems;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private top.hcode.hoj.manager.oj.external.RemoteSubmitPolicyValidator remoteSubmitPolicyValidator;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private top.hcode.hoj.manager.oj.external.ContestGhostBoardManager ghostBoards;
 
     public ProgrammingVirtualManager(JdbcTemplate jdbc, PlatformTransactionManager manager,
                                      ContestValidator contestValidator, TrainingValidator trainingValidator,
@@ -300,6 +302,13 @@ public class ProgrammingVirtualManager {
             score.put("username", peer.get("username"));
             score.put("mine", Objects.equals(run.get("uid"), peer.get("uid")));
             scores.add(score);
+        }
+        if (ghostBoards != null && "cid".equals(target.column()) && number(run.get("program_kind")) == 0
+                && ghostBoards.hasGhostBoard(target.id)) {
+            long startMs = timestamp(run, "started_at");
+            long endMs = timestamp(run, "ends_at");
+            long elapsedSeconds = Math.max(0L, (Math.min(now(), endMs) - startMs) / 1000L);
+            scores.addAll(ghostBoards.virtualRankRows(target.id, elapsedSeconds));
         }
         return ProgrammingVirtualRank.order(scores);
     }

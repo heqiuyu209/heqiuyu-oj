@@ -5,6 +5,9 @@
         <span class="panel-title home-title">{{ $t('m.Contest_List') }}</span>
         <div class="filter-row">
           <span>
+            <RemoteContestImportDialog @imported="getContestList(1)" />
+          </span>
+          <span>
             <vxe-input
               v-model="keyword"
               :placeholder="$t('m.Enter_keyword')"
@@ -203,8 +206,10 @@ import {
 } from '@/common/constants';
 import { mapGetters } from 'vuex';
 import myMessage from '@/common/message';
+import RemoteContestImportDialog from '@/components/admin/RemoteContestImportDialog';
 export default {
   name: 'ContestList',
+  components: { RemoteContestImportDialog },
   data() {
     return {
       pageSize: 10,

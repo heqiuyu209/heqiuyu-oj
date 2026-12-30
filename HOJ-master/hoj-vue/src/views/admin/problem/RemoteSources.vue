@@ -7,6 +7,7 @@
           <p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 CDUTETC Kit 采集；支持一键导入比赛为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p>
         </div>
         <div class="remote-toolbar">
+          <RemoteContestImportDialog @imported="load(false)" />
           <template v-if="platform === 'qoj'">
             <el-button size="small" icon="el-icon-plus" type="primary" @click="qojRegisterVisible = true">登记 QOJ 题目</el-button>
             <el-button size="small" icon="el-icon-trophy" @click="qojTrainingVisible = true">导入 QOJ 比赛为训练</el-button>
@@ -192,9 +193,10 @@ import authoringGuard, { confirmAuthoringDiscard } from '@/common/authoringGuard
 import RemoteTranslationDraft from '@/components/admin/RemoteTranslationDraft';
 import CodeforcesHtmlImport from '@/components/admin/CodeforcesHtmlImport';
 import RemoteCaptureQueue from '@/components/admin/RemoteCaptureQueue';
+import RemoteContestImportDialog from '@/components/admin/RemoteContestImportDialog';
 import { REMOTE_OJ } from '@/common/constants';
 export default {
-  name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, RemoteCaptureQueue }, mixins: [authoringGuard],
+  name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, RemoteCaptureQueue, RemoteContestImportDialog }, mixins: [authoringGuard],
   data: () => ({ importFilter: 'all', qojRegisterVisible: false, qojRegisterLoading: false, qojRegisterForm: { input: '', title: '' }, qojTrainingVisible: false, qojTrainingLoading: false, qojTrainingForm: { title: '', contestId: '', problemsText: '' }, qojHtmlText: '', qojPreviewing: false, manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
   computed: {
     sourceLanguage() { return this.platform === 'nowcoder' ? 'zh' : 'en'; },

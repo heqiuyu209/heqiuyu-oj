@@ -55,6 +55,21 @@ public class ContestRankManager {
                                                          int limit,
                                                          String keyword,
                                                          boolean showUpsolve) {
+        return getContestACMRankPage(isOpenSealRank, removeStar, currentUserId, concernedList,
+                externalCidList, contest, currentPage, limit, keyword, showUpsolve, true);
+    }
+
+    public IPage<ACMContestRankVO> getContestACMRankPage(Boolean isOpenSealRank,
+                                                         Boolean removeStar,
+                                                         String currentUserId,
+                                                         List<String> concernedList,
+                                                         List<Integer> externalCidList,
+                                                         Contest contest,
+                                                         int currentPage,
+                                                         int limit,
+                                                         String keyword,
+                                                         boolean showUpsolve,
+                                                         boolean includeGhost) {
 
         // 进行排序计算
         List<ACMContestRankVO> orderResultList = contestCalculateRankManager.calcACMRank(isOpenSealRank,
@@ -64,7 +79,29 @@ public class ContestRankManager {
                 concernedList,
                 externalCidList,
                 false);
+        if (!includeGhost) {
+            orderResultList = filterOutGhostAndRerank(orderResultList);
+        }
         return acmPage(contest, orderResultList, currentPage, limit, keyword, showUpsolve, removeStar);
+    }
+
+    private List<ACMContestRankVO> filterOutGhostAndRerank(List<ACMContestRankVO> rows) {
+        List<ACMContestRankVO> filtered = rows.stream()
+                .filter(row -> !Boolean.TRUE.equals(row.getIsGhost()))
+                .collect(Collectors.toList());
+        int rankNum = 1;
+        ACMContestRankVO prev = null;
+        for (ACMContestRankVO row : filtered) {
+            if (Integer.valueOf(-1).equals(row.getRank())) continue;
+            if (prev != null && row.getAc().equals(prev.getAc()) && row.getTotalTime().equals(prev.getTotalTime())) {
+                row.setRank(prev.getRank());
+            } else {
+                row.setRank(rankNum);
+            }
+            prev = row;
+            rankNum++;
+        }
+        return filtered;
     }
 
 
