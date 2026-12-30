@@ -124,6 +124,49 @@ TOOLS = [
             },
         },
     },
+    {
+        "name": "hoj_search_remote_contests",
+        "description": "Admin-only search across XCPCIO, AtCoder, Codeforces, or QOJ contests (requires ADMIN scope PAT).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "enum": ["XCPCIO", "ATCODER", "CODEFORCES", "QOJ"]},
+                "keyword": {"type": "string", "default": ""},
+            },
+            "required": ["source"],
+        },
+    },
+    {
+        "name": "hoj_preview_remote_contest",
+        "description": "Admin-only preview of a remote contest before importing into HOJ (requires ADMIN scope PAT).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "enum": ["XCPCIO", "ATCODER", "CODEFORCES", "QOJ"]},
+                "contestKey": {"type": "string"},
+                "qojProblems": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["source", "contestKey"],
+        },
+    },
+    {
+        "name": "hoj_import_remote_contest",
+        "description": "Admin-only import of a remote contest into HOJ as a CONTEST or TRAINING with optional XCPCIO ghost board (requires ADMIN scope PAT).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "enum": ["XCPCIO", "ATCODER", "CODEFORCES", "QOJ"]},
+                "contestKey": {"type": "string"},
+                "targetType": {"type": "string", "enum": ["CONTEST", "TRAINING"], "default": "CONTEST"},
+                "title": {"type": "string"},
+                "startTime": {"type": "string"},
+                "endTime": {"type": "string"},
+                "includeGhostBoard": {"type": "boolean", "default": True},
+                "qojProblems": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["source", "contestKey"],
+        },
+    },
 ]
 
 
@@ -133,7 +176,7 @@ class HojClient:
         self.token = token.strip()
         self.timeout = timeout
 
-    def request(self, method: str, path: str, params=None, body=None):
+    def request(self, method: str, path: str, params=None, body=None, timeout=None):
         url = self.base_url + "/api/mcp-bridge" + path
         if params:
             clean = {k: v for k, v in params.items() if v is not None and str(v) != ""}
@@ -150,7 +193,7 @@ class HojClient:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             raw = err.read().decode("utf-8", errors="replace")
@@ -201,6 +244,12 @@ def dispatch_tool(client: HojClient, name: str, arguments: dict):
         return client.request("POST", "/trd", body=args)
     if name == "hoj_admin_cohort_weakness":
         return client.request("GET", "/admin/cohort-weakness", params={"days": args.get("days"), "grade": args.get("grade")})
+    if name == "hoj_search_remote_contests":
+        return client.request("GET", "/admin/remote-contests/search", params={"source": args.get("source"), "keyword": args.get("keyword", "")})
+    if name == "hoj_preview_remote_contest":
+        return client.request("POST", "/admin/remote-contests/preview", body=args)
+    if name == "hoj_import_remote_contest":
+        return client.request("POST", "/admin/remote-contests/import", body=args, timeout=120)
     return False, f"Unknown tool: {name}"
 
 

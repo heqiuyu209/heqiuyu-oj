@@ -24,6 +24,7 @@ public class AiConversationHistory {
     @Autowired private LearningAccountTasks accountTasks;
     @Autowired private LearningRecommendationManager recommendations;
     @Autowired private AlgorithmCatalog catalog;
+    @Autowired(required = false) private AiAdminContestImportAction adminContestImport;
 
     protected String uid() { return ShiroUtils.getProfile().getUid(); }
 
@@ -57,6 +58,10 @@ public class AiConversationHistory {
         while(!turns.isEmpty() && (turns.size()>12 || turns.stream().mapToInt(m->m.getContent().length()).sum()+latest.getContent().length()>32000))
             turns.subList(0,2).clear();
         turns.add(latest); request.setMessages(turns);
+        if (adminContestImport != null) {
+            Map<String, Object> importDraft = adminContestImport.tryHandle(uid, latest.getContent(), availableToken);
+            if (importDraft != null) return importDraft;
+        }
         if (request.getTodoRequestId()!=null) {
             AiLearningIntent intent=AiLearningIntent.requested(latest.getContent(),request.getStudyPlanId()!=null,
                     request.isStudyPlanJustShown(),request.getLastTodoRunId()!=null,request.getDiagramContext()!=null,

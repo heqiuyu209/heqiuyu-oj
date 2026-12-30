@@ -24,6 +24,7 @@ public class McpBridgeController {
     @Autowired private UserApiTokenManager tokenManager;
     @Autowired private McpBridgeManager bridge;
     @Autowired(required = false) private AiTraceService traceService;
+    @Autowired(required = false) private top.hcode.hoj.manager.oj.external.RemoteContestImportManager contestImporter;
 
     private <T> CommonResult<T> traced(String authHeader, String mcpHeader,
                                        boolean requireAdmin, boolean enforceContestFence,
@@ -156,6 +157,47 @@ public class McpBridgeController {
             @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
             HttpServletResponse response) {
         return traced(authHeader, mcpHeader, true, false, response, p -> bridge.adminCohortWeakness(p, days, grade));
+    }
+
+    @AnonApi
+    @GetMapping("/admin/remote-contests/search")
+    public CommonResult<Map<String, Object>> searchRemoteContests(
+            @RequestParam("source") String source,
+            @RequestParam(value = "keyword", required = false, defaultValue = "") String keyword,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
+            HttpServletResponse response) {
+        return traced(authHeader, mcpHeader, true, false, response, p -> {
+            if (contestImporter == null) throw new ObjectiveException(503, "导入服务未就绪");
+            return contestImporter.search(source, keyword);
+        });
+    }
+
+    @AnonApi
+    @PostMapping("/admin/remote-contests/preview")
+    public CommonResult<Map<String, Object>> previewRemoteContest(
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
+            HttpServletResponse response) {
+        return traced(authHeader, mcpHeader, true, false, response, p -> {
+            if (contestImporter == null) throw new ObjectiveException(503, "导入服务未就绪");
+            return contestImporter.preview(body == null ? java.util.Collections.emptyMap() : body);
+        });
+    }
+
+    @AnonApi
+    @PostMapping("/admin/remote-contests/import")
+    public CommonResult<Map<String, Object>> importRemoteContest(
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestHeader(value = HEADER_MCP, required = false) String mcpHeader,
+            HttpServletResponse response) {
+        return traced(authHeader, mcpHeader, true, false, response, p -> {
+            if (contestImporter == null) throw new ObjectiveException(503, "导入服务未就绪");
+            return contestImporter.importContestOrTraining(
+                    body == null ? java.util.Collections.emptyMap() : body, p.uid, p.username);
+        });
     }
 
     private String pickHeader(String authHeader, String mcpHeader) {

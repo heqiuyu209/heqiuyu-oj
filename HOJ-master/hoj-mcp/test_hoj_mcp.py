@@ -33,6 +33,21 @@ class HojMcpServerTest(unittest.TestCase):
                 if self.path == "/api/mcp-bridge/whoami":
                     self._reply(200, {"status": 200, "msg": "success", "data": {"uid": "alice", "scope": "STUDENT"}})
                     return
+                if self.path.startswith("/api/mcp-bridge/admin/remote-contests/search"):
+                    self._reply(200, {"status": 200, "msg": "success", "data": {"items": [{"contestKey": "icpc/50th/xian"}]}})
+                    return
+                self._reply(404, {"status": 404, "msg": "not found"})
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                if length > 0:
+                    self.rfile.read(length)
+                if self.path == "/api/mcp-bridge/admin/remote-contests/preview":
+                    self._reply(200, {"status": 200, "msg": "success", "data": {"contestKey": "icpc/50th/xian", "problemCount": 13}})
+                    return
+                if self.path == "/api/mcp-bridge/admin/remote-contests/import":
+                    self._reply(200, {"status": 200, "msg": "success", "data": {"contestId": 1000}})
+                    return
                 self._reply(404, {"status": 404, "msg": "not found"})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), MockHoj)
@@ -51,9 +66,34 @@ class HojMcpServerTest(unittest.TestCase):
         self.assertEqual(init_resp["result"]["protocolVersion"], "2024-11-05")
         list_resp = mcp.handle_rpc(self.client, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in list_resp["result"]["tools"]]
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 13)
         self.assertIn("hoj_get_skill_tree", names)
         self.assertIn("hoj_admin_cohort_weakness", names)
+        self.assertIn("hoj_search_remote_contests", names)
+        self.assertIn("hoj_preview_remote_contest", names)
+        self.assertIn("hoj_import_remote_contest", names)
+
+    def test_admin_remote_contest_tools(self):
+        s_resp = mcp.handle_rpc(self.client, {
+            "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+            "params": {"name": "hoj_search_remote_contests", "arguments": {"source": "XCPCIO", "keyword": "2025 西安"}},
+        })
+        self.assertFalse(s_resp["result"]["isError"])
+        self.assertEqual(json.loads(s_resp["result"]["content"][0]["text"])["items"][0]["contestKey"], "icpc/50th/xian")
+
+        p_resp = mcp.handle_rpc(self.client, {
+            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+            "params": {"name": "hoj_preview_remote_contest", "arguments": {"source": "XCPCIO", "contestKey": "icpc/50th/xian"}},
+        })
+        self.assertFalse(p_resp["result"]["isError"])
+        self.assertEqual(json.loads(p_resp["result"]["content"][0]["text"])["problemCount"], 13)
+
+        i_resp = mcp.handle_rpc(self.client, {
+            "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+            "params": {"name": "hoj_import_remote_contest", "arguments": {"source": "XCPCIO", "contestKey": "icpc/50th/xian"}},
+        })
+        self.assertFalse(i_resp["result"]["isError"])
+        self.assertEqual(json.loads(i_resp["result"]["content"][0]["text"])["contestId"], 1000)
 
     def test_tool_call_success_and_contest_403_fuse(self):
         ok_resp = mcp.handle_rpc(self.client, {

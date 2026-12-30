@@ -136,6 +136,78 @@
                     :claims="message.knowledge.claims" :citations="message.knowledge.citations" :citation-route="citationRoute" />
                   <KnowledgeText v-else-if="message.content && !message.diagram" class="ai-message-prose" :content="message.content"
                     :format="message.todo || message.knowledgeSearch && !message.knowledge.modelUsed ? 'text' : 'markdown'" />
+                  <section v-if="message.contestImportDraft" class="ai-contest-import-card" aria-label="导入比赛或训练确认">
+                    <div class="ai-import-head">
+                      <strong>{{ message.contestImportDraft.title }}</strong>
+                      <span class="ai-import-meta">{{ message.contestImportDraft.source }} · {{ message.contestImportDraft.problemCount }} 题 · 默认 {{ Math.round((message.contestImportDraft.durationSeconds || 18000) / 60) }} 分钟</span>
+                    </div>
+                    <template v-if="message.contestImportDraft.importedResult">
+                      <p class="ai-import-done">
+                        已成功导入：
+                        <router-link v-if="message.contestImportDraft.importedResult.contestId" :to="'/contest/' + message.contestImportDraft.importedResult.contestId" @click.native="close">
+                          查看比赛 #{{ message.contestImportDraft.importedResult.contestId }}
+                        </router-link>
+                        <router-link v-else-if="message.contestImportDraft.importedResult.trainingId" :to="'/training/' + message.contestImportDraft.importedResult.trainingId" @click.native="close">
+                          查看训练 #{{ message.contestImportDraft.importedResult.trainingId }}
+                        </router-link>
+                        <span v-if="message.contestImportDraft.importedResult.ghostTeamCount != null">
+                          （正式赛 {{ message.contestImportDraft.importedResult.ghostTeamCount }} 队 / {{ message.contestImportDraft.importedResult.ghostSubmissionCount }} 条提交）
+                        </span>
+                      </p>
+                    </template>
+                    <div v-else class="ai-import-form">
+                      <el-select
+                        v-if="message.contestImportDraft.candidates && message.contestImportDraft.candidates.length > 1"
+                        v-model="message.contestImportDraft.contestKey"
+                        size="mini"
+                        style="width: 100%"
+                        :disabled="message.contestImportDraft.importing"
+                        @change="refreshContestImportCandidate(message.contestImportDraft)"
+                      >
+                        <el-option
+                          v-for="item in message.contestImportDraft.candidates"
+                          :key="item.contestKey"
+                          :label="item.title + ' (' + item.contestKey + ')'"
+                          :value="item.contestKey"
+                        />
+                      </el-select>
+                      <div class="ai-import-row">
+                        <el-radio-group v-model="message.contestImportDraft.targetType" size="mini" :disabled="message.contestImportDraft.importing">
+                          <el-radio-button label="CONTEST">比赛</el-radio-button>
+                          <el-radio-button label="TRAINING">训练</el-radio-button>
+                        </el-radio-group>
+                        <el-switch
+                          v-if="message.contestImportDraft.hasGhostBoard && message.contestImportDraft.targetType === 'CONTEST'"
+                          v-model="message.contestImportDraft.includeGhostBoard"
+                          :disabled="message.contestImportDraft.importing"
+                          active-text="含正式赛榜"
+                        />
+                      </div>
+                      <el-input v-model="message.contestImportDraft.title" size="mini" placeholder="名称" :disabled="message.contestImportDraft.importing" />
+                      <div v-if="message.contestImportDraft.targetType === 'CONTEST'" class="ai-import-times">
+                        <el-date-picker
+                          v-model="message.contestImportDraft.startTime"
+                          type="datetime"
+                          size="mini"
+                          value-format="yyyy-MM-ddTHH:mm:ss"
+                          placeholder="开始时间"
+                          :disabled="message.contestImportDraft.importing"
+                          style="width: 100%"
+                        />
+                        <el-date-picker
+                          v-model="message.contestImportDraft.endTime"
+                          type="datetime"
+                          size="mini"
+                          value-format="yyyy-MM-ddTHH:mm:ss"
+                          placeholder="结束时间"
+                          :disabled="message.contestImportDraft.importing"
+                          style="width: 100%"
+                        />
+                      </div>
+                      <p v-if="message.contestImportDraft.importError" class="ai-import-error">{{ message.contestImportDraft.importError }}</p>
+                      <el-button type="primary" size="mini" :loading="message.contestImportDraft.importing" @click="confirmContestImport(message.contestImportDraft)">确认导入</el-button>
+                    </div>
+                  </section>
                   <section v-if="message.studyPlan" class="ai-study-plan" aria-label="学习方案">
                     <strong>学习方案</strong>
                     <ul>
@@ -506,6 +578,50 @@ export default {
       if (this.blocked || this.pending || !this.activeStudyPlan) return;
       this.question='执行';
       this.send();
+    },
+    async refreshContestImportCandidate(draft) {
+      if (!draft || draft.importing) return;
+      draft.importError = '';
+      try {
+        const res = await api.previewRemoteContest({ source: draft.source, contestKey: draft.contestKey });
+        const pv = (res.data && res.data.data) || {};
+        if (pv.title) draft.title = pv.title;
+        if (pv.problemCount != null) draft.problemCount = pv.problemCount;
+        if (pv.durationSeconds != null) draft.durationSeconds = pv.durationSeconds;
+        draft.hasGhostBoard = !!pv.hasGhostBoard;
+      } catch (_) {
+        draft.importError = '预览所选场次失败，请重试';
+      }
+    },
+    async confirmContestImport(draft) {
+      if (!draft || draft.importing) return;
+      draft.importing = true;
+      draft.importError = '';
+      try {
+        const payload = {
+          source: draft.source,
+          contestKey: draft.contestKey,
+          targetType: draft.targetType,
+          title: (draft.title || '').trim(),
+          includeGhostBoard: !!draft.includeGhostBoard,
+        };
+        if (draft.targetType === 'CONTEST') {
+          if (draft.startTime) payload.startTime = draft.startTime;
+          if (draft.endTime) payload.endTime = draft.endTime;
+        }
+        const res = await api.importRemoteContest(payload);
+        const body = res.data || {};
+        if (body.status !== 200) {
+          draft.importError = body.msg || '导入失败';
+          return;
+        }
+        draft.importedResult = body.data || {};
+        this.$message.success('导入成功');
+      } catch (_) {
+        draft.importError = '导入请求失败，请检查时间设置或权限';
+      } finally {
+        draft.importing = false;
+      }
     },
     isDiagramWorkspace(key) {
       return key === this.diagramWorkspace || key === this.diagramNoteWorkspace;
@@ -1092,6 +1208,16 @@ export default {
         if (Array.isArray(reply.sampleRuns) && reply.sampleRuns.length) {
           answer.sampleRuns = reply.sampleRuns;
         }
+        if (reply.contestImportDraft) {
+          answer.contestImportDraft = {
+            ...reply.contestImportDraft,
+            startTime: '',
+            endTime: '',
+            importing: false,
+            importedResult: null,
+            importError: '',
+          };
+        }
         this.messages=[...sent,answer].slice(-14); this.question='';
         if (this.settings.source === 'SHARED') this.loadSettings(true);
       } catch (error) {
@@ -1227,6 +1353,14 @@ export default {
 .ai-message-prose /deep/ :not(pre) > code { padding: 2px 4px; border-radius: 3px; background: var(--soft); }
 .ai-reply-error { color: var(--muted); }
 .ai-study-plan { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ai-contest-import-card { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft, #f7fafc); }
+.ai-import-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.ai-import-meta { color: var(--muted); font-size: 12px; }
+.ai-import-form { display: flex; flex-direction: column; gap: 8px; }
+.ai-import-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.ai-import-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ai-import-done { margin: 4px 0 0; font-size: 13px; color: #2b8a3e; }
+.ai-import-error { margin: 0; font-size: 12px; color: #d94848; }
 .ai-study-plan ul { list-style: none; padding: 0; margin: 8px 0; }
 .ai-study-plan li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 7px 0; border-top: 1px solid var(--line); }
 .ai-study-plan li span { flex: 1 1 120px; }

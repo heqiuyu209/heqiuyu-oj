@@ -422,8 +422,15 @@ public class RemoteContestImportManager {
         return out;
     }
 
-    @SuppressWarnings("unchecked")
     public Map<String, Object> importContestOrTraining(Map<String, Object> req) {
+        AccountProfile profile = ShiroUtils.getProfile();
+        String uid = profile == null ? "root" : profile.getUid();
+        String author = profile == null ? "root" : profile.getUsername();
+        return importContestOrTraining(req, uid, author);
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> importContestOrTraining(Map<String, Object> req, String operatorUid, String operatorUsername) {
         String targetType = str(req, "targetType").toUpperCase(Locale.ROOT);
         if (!"CONTEST".equals(targetType) && !"TRAINING".equals(targetType)) {
             targetType = "CONTEST";
@@ -440,11 +447,9 @@ public class RemoteContestImportManager {
         long defaultDuration = ((Number) preview.get("durationSeconds")).longValue();
         List<Map<String, Object>> plannedProblems = (List<Map<String, Object>>) preview.get("problems");
 
-        AccountProfile profile = ShiroUtils.getProfile();
-        String uid = profile == null ? "root" : profile.getUid();
-        String author = profile == null ? "root" : profile.getUsername();
+        String uid = (operatorUid == null || operatorUid.trim().isEmpty()) ? "root" : operatorUid;
+        String author = (operatorUsername == null || operatorUsername.trim().isEmpty()) ? "root" : operatorUsername;
 
-        // Fetch XCPCIO ghost bundle outside DB transaction.
         JsonNode[] xcpcioBundle = null;
         if ("XCPCIO".equals(source) && "CONTEST".equals(targetType) && includeGhost) {
             xcpcioBundle = ghostBoards.fetchXcpcio(resolvedKey);

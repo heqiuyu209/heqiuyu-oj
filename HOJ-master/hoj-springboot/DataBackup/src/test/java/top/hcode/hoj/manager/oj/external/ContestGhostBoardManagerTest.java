@@ -54,14 +54,12 @@ class ContestGhostBoardManagerTest {
         assertEquals(2, first.get("teamCount"));
         assertEquals(4, first.get("submissionCount"));
 
-        // Re-import must overwrite cleanly without duplicates.
         Map<String, Object> second = manager.importXcpcioBoard(100L, config, teams, runs);
         assertEquals(2, second.get("teamCount"));
         assertEquals(4, second.get("submissionCount"));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM contest_ghost_team WHERE cid=100", Integer.class));
         assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM contest_ghost_submission WHERE cid=100", Integer.class));
 
-        // At elapsed=1000s, t1 solved G at 600s with 1 WA -> penalty = 600 + 1200 = 1800s; problem A (7200s) not yet seen.
         List<ACMContestRankVO> early = manager.acmRankRows(100L, 1000L, false);
         assertEquals(2, early.size());
         ACMContestRankVO official = early.stream().filter(r -> "仨人成行".equals(r.getUsername())).findFirst().orElse(null);
@@ -76,7 +74,6 @@ class ContestGhostBoardManagerTest {
         assertNotNull(star);
         assertEquals(-1, star.getRank());
 
-        // Full contest (18000s) with removeStar=true excludes unofficial team and includes problem A.
         List<ACMContestRankVO> full = manager.acmRankRows(100L, 18000L, true);
         assertEquals(1, full.size());
         assertEquals(2, full.get(0).getAc());
