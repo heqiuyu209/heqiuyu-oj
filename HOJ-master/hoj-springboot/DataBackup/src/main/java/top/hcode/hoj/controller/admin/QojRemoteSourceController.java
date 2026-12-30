@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.manager.oj.external.QojCatalogManager;
-import top.hcode.hoj.manager.oj.external.RemoteStatementManager;
-import top.hcode.hoj.pojo.dto.RemoteStatementDTO;
 
 import java.util.List;
 import java.util.Map;
@@ -24,9 +22,6 @@ public class QojRemoteSourceController {
 
     @Autowired
     private QojCatalogManager qojCatalogManager;
-
-    @Autowired
-    private RemoteStatementManager remoteStatementManager;
 
     @GetMapping("")
     @RequiresAuthentication
@@ -73,26 +68,5 @@ public class QojRemoteSourceController {
         String description = body == null ? null : (String) body.get("description");
         List<String> problems = body == null ? null : (List<String>) body.get("problems");
         return CommonResult.successResponse(qojCatalogManager.importTraining(contestId, title, description, problems));
-    }
-
-    @GetMapping("/statements")
-    @RequiresAuthentication
-    @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
-    public CommonResult<Map<String, Object>> statements(@RequestParam String problemKey) {
-        return CommonResult.successResponse(remoteStatementManager.adminView(problemKey));
-    }
-
-    @PostMapping("/statements/en")
-    @RequiresAuthentication
-    @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
-    public CommonResult<Map<String, Object>> saveEnglish(@RequestBody RemoteStatementDTO dto) {
-        return CommonResult.successResponse(remoteStatementManager.save(dto, false));
-    }
-
-    @PostMapping("/statements/zh")
-    @RequiresAuthentication
-    @RequiresRoles(value = {"root", "admin", "problem_admin"}, logical = Logical.OR)
-    public CommonResult<Map<String, Object>> saveChinese(@RequestBody RemoteStatementDTO dto) {
-        return CommonResult.successResponse(remoteStatementManager.save(dto, true));
     }
 }

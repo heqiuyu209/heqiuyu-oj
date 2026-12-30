@@ -7,7 +7,6 @@
           <p>{{ platform === 'qoj' ? 'QOJ 开启 Cloudflare 验证，请登记题号/链接后粘贴 HTML 或使用 CDUTETC Kit 采集；支持一键导入比赛为训练。' : platform === 'nowcoder' ? '公开 ACM 目录每小时检查，首轮分批补齐；比赛题可按编号查找。' : platform === 'atcoder' ? '每小时更新目录，定时更新 AtCoder Problems 难度估计。' : '每小时更新来源题号、rating 和标签。' }}选题后获取原文，检查完成再开放到题库。</p>
         </div>
         <div class="remote-toolbar">
-          <CodeforcesCposImport v-if="platform === 'codeforces'" :key="identity" @imported="load(false)" />
           <template v-if="platform === 'qoj'">
             <el-button size="small" icon="el-icon-plus" type="primary" @click="qojRegisterVisible = true">登记 QOJ 题目</el-button>
             <el-button size="small" icon="el-icon-trophy" @click="qojTrainingVisible = true">导入 QOJ 比赛为训练</el-button>
@@ -82,15 +81,14 @@
         </template></el-table-column>
         <el-table-column label="操作" min-width="300" align="right"><template slot-scope="scope">
           <div class="remote-row-actions">
-            <el-button v-if="platform !== 'qoj'" size="mini" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
+            <el-button v-if="supportsDirectFetch" size="mini" :loading="!!busy[scope.row.problemKey]" :disabled="pending(scope.row) || scope.row.importState === 'CONFLICT'" @click="request(scope.row)">{{ scope.row.localId ? '刷新原文' : '获取题面' }}</el-button>
             <el-button size="mini" :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row)">{{ editorLabel(scope.row) }}</el-button>
-            <el-button v-if="scope.row.localId" size="mini" type="primary" plain :disabled="scope.row.importState === 'CONFLICT'" @click="open(scope.row, true)">{{ scope.row.hasTranslation ? '查看译文' : '去翻译' }}</el-button>
             <a v-if="scope.row.importError && scope.row.sourceUrl" :href="scope.row.sourceUrl" target="_blank" rel="noopener noreferrer" class="action-link">查看源站</a>
             <router-link v-if="scope.row.localId && scope.row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: scope.row.localId } }" class="action-link">检查与开放</router-link>
           </div>
         </template></el-table-column>
       </el-table>
-      <div class="remote-mobile-list"><article v-for="row in records" :key="row.problemKey"><a class="remote-title" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.displayId }} · {{ row.title }} <i class="el-icon-top-right" /></a><p>{{ difficulty(row) == null ? (platform === 'atcoder' ? '难度未知' : '未评级') : difficultyLabel + ' ' + difficulty(row) }} · {{ row.localId ? (row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</p><p class="remote-notice">{{ row.tags.join(' / ') }}</p><p class="remote-notice">{{ stateText(row.importState) }}</p><p v-if="row.translationStale" class="remote-notice">原文已更新，中文待核对</p><p v-if="row.importError" class="remote-error">{{ row.importError }}</p><div class="remote-actions"><el-button size="mini" :loading="!!busy[row.problemKey]" :disabled="pending(row) || row.importState === 'CONFLICT'" @click="request(row)">{{ row.localId ? '刷新原文' : '获取题面' }}</el-button><el-button size="mini" :disabled="row.importState === 'CONFLICT'" @click="open(row)">{{ editorLabel(row) }}</el-button><el-button v-if="row.localId" size="mini" type="primary" plain :disabled="row.importState === 'CONFLICT'" @click="open(row, true)">{{ row.hasTranslation ? '查看译文' : '去翻译' }}</el-button><a v-if="row.importError && row.sourceUrl" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a><router-link v-if="row.localId && row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: row.localId } }">检查与开放</router-link></div></article></div>
+      <div class="remote-mobile-list"><article v-for="row in records" :key="row.problemKey"><a class="remote-title" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.displayId }} · {{ row.title }} <i class="el-icon-top-right" /></a><p>{{ difficulty(row) == null ? (platform === 'atcoder' ? '难度未知' : '未评级') : difficultyLabel + ' ' + difficulty(row) }} · {{ row.localId ? (row.localAuth === 1 ? '已开放' : '待检查 / 未公开') : '未入库' }}</p><p class="remote-notice">{{ row.tags.join(' / ') }}</p><p class="remote-notice">{{ stateText(row.importState) }}</p><p v-if="row.translationStale" class="remote-notice">原文已更新，中文待核对</p><p v-if="row.importError" class="remote-error">{{ row.importError }}</p><div class="remote-actions"><el-button v-if="supportsDirectFetch" size="mini" :loading="!!busy[row.problemKey]" :disabled="pending(row) || row.importState === 'CONFLICT'" @click="request(row)">{{ row.localId ? '刷新原文' : '获取题面' }}</el-button><el-button size="mini" :disabled="row.importState === 'CONFLICT'" @click="open(row)">{{ editorLabel(row) }}</el-button><a v-if="row.importError && row.sourceUrl" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站</a><router-link v-if="row.localId && row.importState !== 'CONFLICT'" :to="{ name: 'admin-edit-problem', params: { problemId: row.localId } }">检查与开放</router-link></div></article></div>
       <div class="remote-pagination-bar">
         <el-pagination :current-page="page" :page-size="30" :total="total" layout="prev, pager, next, total" @current-change="changePage" />
       </div>
@@ -104,7 +102,7 @@
           <div class="remote-editor-heading"><el-radio-group :value="language" @input="changeLanguage"><el-radio-button :label="sourceLanguage">{{ sourceLanguage === 'en' ? 'English 原文' : '中文原文' }}</el-radio-button><el-radio-button :label="translationLanguage" :disabled="!detail.source">{{ translationLanguage === 'zh' ? '中文译文' : 'English 译文' }}</el-radio-button></el-radio-group><a :href="detail.sourceUrl" target="_blank" rel="noopener noreferrer">查看源站 <i class="el-icon-top-right" /></a></div>
           <p class="remote-notice" v-if="!detail.source">尚未获取原文。可在这里录入；保存后会创建一题未公开的编程题。</p>
           <p class="remote-notice" v-else>原文版本 {{ detail.source.contentHash.slice(0, 10) }} · {{ detail.source.origin === 'SOURCE' ? '源站获取' : '管理员录入' }} · {{ time(detail.source.createdAt) }}</p>
-          <div v-if="detail.source && detail.refresh" class="statement-refresh" aria-live="polite">
+          <div v-if="supportsDirectFetch && detail.source && detail.refresh" class="statement-refresh" aria-live="polite">
             <el-switch :value="detail.refresh.enabled" :disabled="policySaving || saving" @change="setRefresh" active-text="每天自动检查原文" />
             <p>最近检查：{{ time(detail.refresh.lastCheckedAt) }} · 最近成功：{{ time(detail.refresh.lastSuccessAt) }} · 下次检查：{{ detail.refresh.enabled ? time(detail.refresh.nextCheckAt) : '已关闭' }}</p>
             <p v-if="detail.refresh.lastError" class="remote-error">{{ detail.refresh.lastError }}；已有题面保留。</p>
@@ -193,15 +191,15 @@ import Editor from '@/components/admin/Editor';
 import authoringGuard, { confirmAuthoringDiscard } from '@/common/authoringGuard';
 import RemoteTranslationDraft from '@/components/admin/RemoteTranslationDraft';
 import CodeforcesHtmlImport from '@/components/admin/CodeforcesHtmlImport';
-import CodeforcesCposImport from '@/components/admin/CodeforcesCposImport';
 import RemoteCaptureQueue from '@/components/admin/RemoteCaptureQueue';
 import { REMOTE_OJ } from '@/common/constants';
 export default {
-  name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, CodeforcesCposImport, RemoteCaptureQueue }, mixins: [authoringGuard],
+  name: 'RemoteSources', components: { Editor, RemoteTranslationDraft, CodeforcesHtmlImport, RemoteCaptureQueue }, mixins: [authoringGuard],
   data: () => ({ importFilter: 'all', qojRegisterVisible: false, qojRegisterLoading: false, qojRegisterForm: { input: '', title: '' }, qojTrainingVisible: false, qojTrainingLoading: false, qojTrainingForm: { title: '', contestId: '', problemsText: '' }, qojHtmlText: '', qojPreviewing: false, manualRemoteVisible: false, manualRemoteLoading: false, manualRemoteOj: 'HDU', manualRemoteProblemId: '', remoteOjOptions: Object.assign({}, REMOTE_OJ), hasTranslationDraft: false, applyingTranslation: false, formBaseline: '', examplesRaw: '', examplesBaseline: '', platform: 'codeforces', sourceId: '', discovering: false, policySaving: false, loading: false, syncing: false, opening: false, saving: false, records: [], total: 0, status: {}, page: 1, keyword: '', ratingMin: undefined, ratingMax: undefined, filters: {}, busy: {}, visible: false, target: null, detail: null, form: null, language: 'en', editorKey: 0, epoch: 0, listEpoch: 0, disposed: false }),
   computed: {
     sourceLanguage() { return this.platform === 'nowcoder' ? 'zh' : 'en'; },
     translationLanguage() { return this.sourceLanguage === 'zh' ? 'en' : 'zh'; },
+    supportsDirectFetch() { return this.platform === 'atcoder' || this.platform === 'nowcoder'; },
     sourceName() { return this.platform === 'qoj' ? 'QOJ' : this.platform === 'nowcoder' ? '牛客 ACM' : this.platform === 'atcoder' ? 'AtCoder' : 'Codeforces'; },
     difficultyLabel() { return this.platform === 'nowcoder' ? '来源 Rating' : this.platform === 'atcoder' ? '难度估计' : 'Rating'; },
     identity() { return [this.$store.getters.userInfo.uid, this.$store.getters.authEpoch, (this.$store.getters.userInfo.roleList || []).slice().sort().join(',')].join(':'); },
@@ -212,8 +210,7 @@ export default {
   beforeDestroy() { this.disposed = true; this.epoch++; this.listEpoch++; clearInterval(this.poll); },
   methods: {
     editorLabel(row) {
-      if (row.localId) return '原文与译文';
-      return this.platform === 'codeforces' ? '导入或录入原文' : '手动录入原文';
+      return row.localId ? '题面与译文' : '录入原文';
     },
     difficulty(row) { return this.platform === 'nowcoder' ? row.sourceRating : this.platform === 'atcoder' ? row.estimatedDifficulty : row.rating; },
     async changePlatform(platform) {
@@ -297,14 +294,13 @@ export default {
         this.load(false);
       }).catch(() => {}).finally(() => { this.manualRemoteLoading = false; });
     },
-    async open(row, focusTranslation = false) {
+    async open(row) {
       if (!await this.discard()) return;
-      const epoch = ++this.epoch, identity = this.identity; this.target = row; this.detail = this.form = null; this.language = focusTranslation ? this.translationLanguage : this.sourceLanguage; this.visible = true; this.opening = true;
+      const epoch = ++this.epoch, identity = this.identity; this.target = row; this.detail = this.form = null; this.language = this.sourceLanguage; this.visible = true; this.opening = true;
       try {
         const res = await api.remoteStatement(row.problemKey);
         if (!this.current(epoch, identity)) return;
         this.detail = res.data.data;
-        if (focusTranslation && !this.detail.source) this.language = this.sourceLanguage;
         this.resetForm();
       }
       catch (_) { if (this.current(epoch, identity)) this.visible = false; } finally { if (this.current(epoch, identity)) this.opening = false; }

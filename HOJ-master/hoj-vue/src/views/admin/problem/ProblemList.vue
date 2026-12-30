@@ -24,7 +24,7 @@
               >{{ $t('m.Add_From_Public_Problem') }}
             </el-button>
           </span>
-          <span v-if="!bankMode">
+          <span v-if="query.contestId">
             <el-button
               type="success"
               size="small"
