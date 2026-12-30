@@ -8,17 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Read side for user algorithm titles with lazy freshness.
- *
- * The weekly cron is the baseline rebuild. Reads additionally cover two gaps:
- * when the title table is entirely empty (fresh deployment or never built) a
- * rebuild is triggered lazily; otherwise the latest rows are served as-is.
- * New ACs that land after the last rebuild therefore show up at the next weekly
- * run, or immediately on a fresh deployment — not on every read. The rebuild
- * itself is one aggregate query plus in-memory ranking, guarded by a flag so
- * concurrent readers do not repeat it.
- */
 @Component
 public class UserTitleManager {
     @Autowired private JdbcTemplate jdbc;
@@ -32,13 +21,27 @@ public class UserTitleManager {
         return ranks.displayTitleOf(uid);
     }
 
+    public Map<String, Object> batchDisplayTitles(List<String> uids, List<String> usernames) {
+        refreshIfStale();
+        return ranks.batchDisplayTitles(uids, usernames);
+    }
+
+    public Map<String, Object> updatePreference(String uid, String displayMode, String selectedKey) {
+        refreshIfStale();
+        return ranks.updatePreference(uid, displayMode, selectedKey);
+    }
+
+    public void markInitialized() {
+        this.initialized = true;
+    }
+
     private void refreshIfStale() {
         if (initialized) {
             return;
         }
         try {
             List<Integer> existing = jdbc.queryForList(
-                    "SELECT 1 FROM user_algorithm_title WHERE group_code = 'PRIMARY' LIMIT 1",
+                    "SELECT 1 FROM user_algorithm_title WHERE group_code = 'PRIMARY' AND badge_type IS NOT NULL LIMIT 1",
                     Integer.class);
             if (!existing.isEmpty()) {
                 initialized = true;

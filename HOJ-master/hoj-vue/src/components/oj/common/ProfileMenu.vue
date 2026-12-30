@@ -3,10 +3,10 @@
     <template slot="trigger" slot-scope="{ open, toggle }">
       <button class="el-dropdown-link nav-account" type="button" aria-label="打开个人菜单" aria-haspopup="dialog" :aria-expanded="String(open)" @click="toggle">
         <avatar :username="user.username" :inline="true" :size="30" color="#FFF" :src="avatar" class="drop-avatar" />
-        <span class="nav-username mobile-username">{{ user.username }}</span><i class="el-icon-arrow-down" :class="{ 'profile-arrow-open': open }" />
+        <span class="nav-username mobile-username">{{ user.username }}</span><UserTitleBadge v-if="myHonor" :badge="myHonor" size="xs" class="nav-honor-badge" /><i class="el-icon-arrow-down" :class="{ 'profile-arrow-open': open }" />
       </button>
     </template>
-    <header class="profile-heading"><avatar :username="user.username" :size="38" color="#FFF" :src="avatar" /><div><strong>{{ user.username }}</strong><small>CDUTETC · 成理工程</small></div><button class="profile-close" type="button" aria-label="关闭个人菜单" @click="$refs.popover.close(true)"><i class="el-icon-close" /></button></header>
+    <header class="profile-heading"><avatar :username="user.username" :size="38" color="#FFF" :src="avatar" /><div><strong>{{ user.username }}<UserTitleBadge v-if="myHonor" :badge="myHonor" size="xs" /></strong><small>CDUTETC · 成理工程</small></div><button class="profile-close" type="button" aria-label="关闭个人菜单" @click="$refs.popover.close(true)"><i class="el-icon-close" /></button></header>
     <div v-show="view === 'menu'" class="profile-links">
       <button data-popover-focus class="el-dropdown-menu__item" type="button" @click="command('/user-home')"><i class="el-icon-user" />{{ $t('m.NavBar_UserHome') }}</button>
       <button class="el-dropdown-menu__item" type="button" @click="command('/setting')"><i class="el-icon-setting" />{{ $t('m.NavBar_Setting') }}</button>
@@ -25,14 +25,27 @@
 import Avatar from 'vue-avatar';
 import MorphPopover from './MorphPopover';
 import AppearancePanel from './AppearancePanel';
+import UserTitleBadge from './UserTitleBadge';
+import { fetchUserHonors } from '@/common/userHonorCache';
 export default {
   name: 'ProfileMenu',
-  components: { Avatar, MorphPopover, AppearancePanel },
+  components: { Avatar, MorphPopover, AppearancePanel, UserTitleBadge },
   props: { user: { type: Object, required: true }, avatar: String, isAdmin: Boolean },
-  data: () => ({ view: 'menu' }),
-  watch: { '$route'() { this.$refs.popover.close(); } },
+  data: () => ({ view: 'menu', myHonor: null }),
+  watch: {
+    '$route'() { this.$refs.popover.close(); },
+    'user.uid': {
+      immediate: true,
+      handler(uid) { this.loadMyHonor(uid); },
+    },
+  },
   methods: {
-    onVisibility(open) { if (open) this.view = 'menu'; this.$emit('visibility-change', open); },
+    async loadMyHonor(uid) {
+      if (!uid) { this.myHonor = null; return; }
+      const { byUid } = await fetchUserHonors({ uids: [uid] });
+      this.myHonor = byUid[uid] || null;
+    },
+    onVisibility(open) { if (open) { this.view = 'menu'; this.loadMyHonor(this.user && this.user.uid); } this.$emit('visibility-change', open); },
     command(route) { this.$refs.popover.close(); this.$emit('command', route); },
     showSettings() { this.view = 'appearance'; this.$nextTick(() => this.$refs.back.focus()); },
   },
@@ -52,4 +65,5 @@ export default {
 .profile-back { display: flex; gap: 8px; align-items: center; padding: 8px 0 16px; color: var(--muted); border: 0; background: none; cursor: pointer; }
 .nav-account > .el-icon-arrow-down { transition: transform 220ms ease; }
 .profile-arrow-open { transform: rotate(180deg); }
+@media (max-width: 768px) { .nav-honor-badge { display: none; } }
 </style>

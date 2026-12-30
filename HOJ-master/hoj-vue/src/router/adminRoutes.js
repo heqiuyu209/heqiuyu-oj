@@ -88,6 +88,12 @@ const adminRoutes= [
           meta: { requireSuperAdmin: true, title: 'AI Model Pool' },
         },
         {
+          path: 'honor-config',
+          name: 'admin-honor-config',
+          component: () => import('@/views/admin/general/HonorConfig'),
+          meta: { requireSuperAdmin: true, title: 'Honor Config' },
+        },
+        {
           path: 'problems',
           name: 'admin-problem-list',
           component: () => import('@/views/admin/problem/QuestionBank'),

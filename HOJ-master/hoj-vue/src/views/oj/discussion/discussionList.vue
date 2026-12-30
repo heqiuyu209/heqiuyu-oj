@@ -86,6 +86,7 @@
                     ></avatar>
                     <span class="pl">{{ discussion.author }}</span>
                   </a>
+                  <UserTitleBadge v-if="honorMap[discussion.uid] || honorByUsername[discussion.author]" :badge="honorMap[discussion.uid] || honorByUsername[discussion.author]" size="xs" />
                   <span
                     class="role-root role"
                     title="Super Administrator"
@@ -436,6 +437,8 @@ import myMessage from "@/common/message";
 import { mapGetters, mapActions } from "vuex";
 import "element-ui/lib/theme-chalk/display.css";
 import Pagination from "@/components/oj/common/Pagination";
+import UserTitleBadge from "@/components/oj/common/UserTitleBadge";
+import { fetchUserHonors } from "@/common/userHonorCache";
 const Editor = () => import("@/components/admin/Editor.vue");
 export default {
   components: {
@@ -443,9 +446,12 @@ export default {
     ListFeedback,
     Editor,
     Pagination,
+    UserTitleBadge,
   },
   data() {
     return {
+      honorMap: {},
+      honorByUsername: {},
       total: 0,
       showEditDiscussionDialog: false,
       discussion: {
@@ -568,6 +574,14 @@ export default {
           this.total = res.data.data.total;
           this.discussionList = res.data.data.records;
           this.loading.discussion = false;
+          const uids = (this.discussionList || []).map(d => d.uid).filter(Boolean);
+          const usernames = (this.discussionList || []).filter(d => !d.uid && d.author).map(d => d.author);
+          if (uids.length || usernames.length) {
+            fetchUserHonors({ uids, usernames }).then(({ byUid, byUsername }) => {
+              this.honorMap = Object.assign({}, this.honorMap, byUid);
+              this.honorByUsername = Object.assign({}, this.honorByUsername, byUsername);
+            });
+          }
         },
         (err) => {
           this.loadError = true;

@@ -26,7 +26,30 @@
               <el-tag v-if="profile.nickname" effect="plain" size="mini" :type="nicknameColor(profile.nickname)">
                 {{ profile.nickname }}
               </el-tag>
-              <span v-if="algorithmTitle" class="algo-title-tag">{{ algorithmTitle }}</span>
+              <UserTitleBadge
+                v-if="honorInfo && honorInfo.title && !honorInfo.hidden"
+                :title-text="honorInfo.title"
+                :badge-type="honorInfo.badgeType"
+                :badge-color="honorInfo.badgeColor"
+                size="sm"
+                clickable
+                @click="honorRulesVisible = true"
+              />
+              <el-button
+                v-if="isOwnProfile && honorInfo && honorInfo.earnedBadges && honorInfo.earnedBadges.length"
+                size="mini"
+                type="text"
+                icon="el-icon-edit-outline"
+                class="honor-pref-btn"
+                @click="openHonorPrefDialog"
+              >管理标签</el-button>
+              <el-button
+                size="mini"
+                type="text"
+                icon="el-icon-info"
+                class="honor-pref-btn"
+                @click="honorRulesVisible = true"
+              >规则</el-button>
             </div>
             <div class="profile-sub-row">
               <span class="default-info" v-if="profile.school">
@@ -109,7 +132,60 @@
           <strong class="kpi-value">{{ contestRatingText }}</strong>
         </div>
       </div>
+
+      <div v-if="honorInfo && (honorInfo.nextTierProgress || honorInfo.closestDirectionChase)" class="honor-progress-strip">
+        <div v-if="honorInfo.nextTierProgress" class="honor-strip-item">
+          <span class="honor-strip-label">
+            综合分 <strong>{{ honorInfo.score }}</strong> · 距
+            <strong :style="{ color: honorInfo.nextTierProgress.nextTierColor }">{{ honorInfo.nextTierProgress.nextTierName }}</strong>
+            差 <strong>{{ honorInfo.nextTierProgress.gap }}</strong> 分
+          </span>
+          <el-progress
+            :percentage="honorInfo.nextTierProgress.percent"
+            :stroke-width="6"
+            :color="honorInfo.nextTierProgress.nextTierColor"
+            :show-text="false"
+            class="honor-strip-bar"
+          />
+        </div>
+        <div v-if="honorInfo.closestDirectionChase" class="honor-strip-item chase-item">
+          <span>
+            <i class="el-icon-aim" aria-hidden="true" />
+            追赶提示：距 <strong>{{ honorInfo.closestDirectionChase.groupName }}</strong> 第 1（{{ honorInfo.closestDirectionChase.leaderNickname || honorInfo.closestDirectionChase.leaderUsername }}，{{ honorInfo.closestDirectionChase.leaderSolved }} 题）还差
+            <strong>{{ honorInfo.closestDirectionChase.gap }}</strong> 题
+          </span>
+        </div>
+      </div>
     </el-card>
+
+    <HonorRulesDialog
+      :visible.sync="honorRulesVisible"
+      :next-tier-progress="honorInfo ? honorInfo.nextTierProgress : null"
+    />
+
+    <el-dialog title="管理展示标签" :visible.sync="honorPrefVisible" width="min(460px, 92vw)" append-to-body>
+      <el-radio-group v-model="honorPrefForm.displayMode" class="honor-pref-modes">
+        <el-radio label="AUTO">自动推荐（榜首 &gt; 周榜 &gt; 段位）</el-radio>
+        <el-radio label="SELECTED">指定展示一枚已获得标签</el-radio>
+        <el-radio label="HIDDEN">隐藏全部荣誉标签</el-radio>
+      </el-radio-group>
+      <div v-if="honorPrefForm.displayMode === 'SELECTED'" class="honor-pref-list">
+        <div
+          v-for="b in (honorInfo ? honorInfo.earnedBadges : [])"
+          :key="b.key"
+          class="honor-pref-option"
+          :class="{ active: honorPrefForm.selectedKey === b.key }"
+          @click="honorPrefForm.selectedKey = b.key"
+        >
+          <UserTitleBadge :title-text="b.title" :badge-type="b.badgeType" :badge-color="b.badgeColor" size="sm" />
+          <small>{{ b.detail }}</small>
+        </div>
+      </div>
+      <span slot="footer">
+        <el-button size="small" @click="honorPrefVisible = false">取消</el-button>
+        <el-button type="primary" size="small" :loading="honorPrefSaving" @click="saveHonorPref">保存</el-button>
+      </span>
+    </el-dialog>
 
     <div v-if="!loading && profile.uid" class="profile-section">
       <AbilityProfile :uid="profile.uid" />
@@ -190,12 +266,17 @@ import Avatar from 'vue-avatar';
 import 'vue-calendar-heatmap/dist/vue-calendar-heatmap.css'
 import { CalendarHeatmap } from 'vue-calendar-heatmap'
 import Markdown from '@/components/oj/common/Markdown';
+import UserTitleBadge from '@/components/oj/common/UserTitleBadge';
+import HonorRulesDialog from '@/components/oj/common/HonorRulesDialog';
+import { invalidateHonorCache, setHonorCache } from '@/common/userHonorCache';
 export default {
   components: {
     AbilityProfile,
     Avatar,
     CalendarHeatmap,
-    Markdown
+    Markdown,
+    UserTitleBadge,
+    HonorRulesDialog
   },
   data() {
     return {
@@ -219,6 +300,11 @@ export default {
       profileRequest: 0,
       externalAccounts: [],
       algorithmTitle: '',
+      honorInfo: null,
+      honorRulesVisible: false,
+      honorPrefVisible: false,
+      honorPrefSaving: false,
+      honorPrefForm: { displayMode: 'AUTO', selectedKey: '' },
       followState: { following: false, followerCount: 0, followingCount: 0 },
       followLoading: false,
     };
@@ -289,6 +375,7 @@ export default {
       this.calendarHeatmapValue = [];
       this.externalAccounts = [];
       this.algorithmTitle = '';
+      this.honorInfo = null;
       this.followState = { following: false, followerCount: 0, followingCount: 0 };
       api.getUserCalendarHeatmap(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
@@ -311,7 +398,9 @@ export default {
           }).catch(() => {});
           api.getUserAlgorithmTitle(this.profile.uid).then((res2) => {
             if (request !== this.profileRequest) return;
-            this.algorithmTitle = (res2.data.data && res2.data.data.title) || '';
+            const info = res2.data && res2.data.data;
+            this.honorInfo = info || null;
+            this.algorithmTitle = (info && info.title) || '';
           }).catch(() => {});
           api.getFollowStatus(this.profile.uid).then((followRes) => {
             if (request !== this.profileRequest) return;
@@ -333,6 +422,41 @@ export default {
         if (request !== this.profileRequest) return;
         this.loading = false;
       });
+    },
+    openHonorPrefDialog() {
+      if (!this.honorInfo) return;
+      this.honorPrefForm = {
+        displayMode: this.honorInfo.displayMode || 'AUTO',
+        selectedKey: this.honorInfo.selectedKey || (this.honorInfo.earnedBadges && this.honorInfo.earnedBadges[0] ? this.honorInfo.earnedBadges[0].key : ''),
+      };
+      this.honorPrefVisible = true;
+    },
+    async saveHonorPref() {
+      if (!this.profile || !this.profile.uid) return;
+      this.honorPrefSaving = true;
+      try {
+        const res = await api.updateUserHonorPreference(this.honorPrefForm);
+        const updated = res && res.data && res.data.data;
+        this.honorInfo = updated || this.honorInfo;
+        this.algorithmTitle = (updated && updated.title) || '';
+        invalidateHonorCache(this.profile.uid, this.profile.username);
+        if (updated && !updated.hidden && updated.title) {
+          setHonorCache(this.profile.uid, this.profile.username, {
+            uid: this.profile.uid,
+            username: this.profile.username,
+            title: updated.title,
+            badgeType: updated.badgeType,
+            badgeColor: updated.badgeColor,
+            school: updated.school,
+          });
+        }
+        this.honorPrefVisible = false;
+        myMessage.success('标签展示设置已更新');
+      } catch (e) {
+        myMessage.error((e && e.data && e.data.msg) || '保存标签设置失败');
+      } finally {
+        this.honorPrefSaving = false;
+      }
     },
     toggleFollow() {
       if (!this.profile || !this.profile.uid || this.followLoading) return;
@@ -657,5 +781,70 @@ export default {
 /deep/rect {
   rx: 2;
   ry: 2;
+}
+.honor-pref-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.honor-progress-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft, rgba(33, 124, 158, 0.06));
+  border: 1px solid var(--line, rgba(33, 124, 158, 0.14));
+  font-size: 12.5px;
+}
+.honor-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  flex: 1;
+}
+.honor-strip-label {
+  white-space: nowrap;
+}
+.honor-strip-bar {
+  flex: 1;
+  min-width: 80px;
+}
+.chase-item {
+  justify-content: flex-end;
+  color: var(--muted, #5c707d);
+}
+.honor-pref-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.honor-pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.honor-pref-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #dcdfe6);
+  cursor: pointer;
+}
+.honor-pref-option.active {
+  border-color: var(--accent, #217c9e);
+  background: var(--soft, rgba(33, 124, 158, 0.08));
+}
+.honor-pref-option small {
+  color: var(--muted, #909399);
 }
 </style>

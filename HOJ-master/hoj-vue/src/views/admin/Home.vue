@@ -46,6 +46,9 @@
           <el-menu-item index="/admin/ai-model">{{
             $t('m.AI_Model_Pool')
           }}</el-menu-item>
+          <el-menu-item index="/admin/honor-config">{{
+            $t('m.Honor_Config')
+          }}</el-menu-item>
         </el-submenu>
         <!-- <el-submenu index="problem" v-if="hasProblemPermission"> -->
         <el-submenu index="problem">
@@ -318,6 +321,18 @@
             >
               <mu-list-item-title>{{
                 $t('m.AI_Model_Pool')
+              }}</mu-list-item-title>
+            </mu-list-item>
+            <mu-list-item
+              button
+              :ripple="false"
+              slot="nested"
+              to="/admin/honor-config"
+              @click="opendrawer = !opendrawer"
+              active-class="mobile-menu-active"
+            >
+              <mu-list-item-title>{{
+                $t('m.Honor_Config')
               }}</mu-list-item-title>
             </mu-list-item>
           </mu-list-item>

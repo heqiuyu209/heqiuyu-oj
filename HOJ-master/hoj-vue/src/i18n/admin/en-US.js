@@ -419,6 +419,7 @@ export const m = {
   File_Content: 'File Content',
 
   AI_Model_Pool: 'AI Model Pool',
+  Honor_Config: 'Honor System',
   Open_Public_Remote_Judge: 'Enable Public Remote Judge Pool',
   AIPool_Page_Title: 'Shared AI Model Pool',
   AIPool_Page_Desc: 'Configure team-wide OpenAI-compatible models and daily quota for members without a personal API key.',

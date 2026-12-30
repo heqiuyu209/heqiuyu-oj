@@ -1338,6 +1338,24 @@ const adminApi = {
   getAlgorithmLeaderboards(params) {
     return ajax('/api/user-title/leaderboards', 'get', { params })
   },
+  batchGetUserHonors(data) {
+    return ajax('/api/user-title/batch-display-titles', 'post', { data })
+  },
+  getHonorRules() {
+    return ajax('/api/user-title/rules', 'get')
+  },
+  updateUserHonorPreference(data) {
+    return ajax('/api/user-title/preference', 'put', { data })
+  },
+  admin_getHonorConfig() {
+    return ajax('/api/admin/honor/config', 'get')
+  },
+  admin_saveHonorConfig(data) {
+    return ajax('/api/admin/honor/config', 'put', { data })
+  },
+  admin_rebuildHonors() {
+    return ajax('/api/admin/honor/rebuild', 'post')
+  },
   followUser(targetUid) {
     return ajax(`/api/user-follow/${encodeURIComponent(targetUid)}`, 'post')
   },

@@ -433,6 +433,7 @@ public class DataScreenManager {
         result.put("userRank", judgeMapper.getDataScreenUserRank(USER_RANK_LIMIT, days, grade));
         result.put("recentSubmissions", judgeMapper.getDataScreenRecentSubmissions(RECENT_SUBMISSION_LIMIT, grade));
         result.put("groupRanks", learningRankManager.groupLeaderboards(grade));
+        result.put("schoolComparison", learningRankManager.schoolComparison());
 
         int totalUsers = countActiveUsers(grade);
         Map<String, Object> topicAnalysis = loadTopicAnalysis(grade, days, totalUsers);

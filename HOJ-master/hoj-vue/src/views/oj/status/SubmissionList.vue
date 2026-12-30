@@ -378,7 +378,7 @@
           <vxe-table-column
             field="username"
             :title="$t('m.Author')"
-            min-width="96"
+            min-width="140"
             show-overflow
           >
             <template v-slot="{ row }">
@@ -386,6 +386,7 @@
                 @click="goUserHome(row.username, row.uid)"
                 style="color: rgb(87, 163, 243)"
               >{{ row.username }}</a>
+              <UserTitleBadge v-if="honorMap[row.uid] || honorByUsername[row.username]" :badge="honorMap[row.uid] || honorByUsername[row.username]" size="xs" />
             </template>
           </vxe-table-column>
           <vxe-table-column
@@ -495,15 +496,20 @@ import {
 } from "@/common/constants";
 import utils from "@/common/utils";
 import Pagination from "@/components/oj/common/Pagination";
+import UserTitleBadge from "@/components/oj/common/UserTitleBadge";
+import { fetchUserHonors } from "@/common/userHonorCache";
 import myMessage from "@/common/message";
 import "element-ui/lib/theme-chalk/display.css";
 export default {
   name: "submissionList",
   components: {
     Pagination,
+    UserTitleBadge,
   },
   data() {
     return {
+      honorMap: {},
+      honorByUsername: {},
       formFilter: {
         onlyMine: false,
         status: "",
@@ -696,6 +702,14 @@ export default {
           this.loadingTable = false;
           this.submissions = data.records;
           this.total = data.total;
+          const uids = (data.records || []).map(r => r.uid).filter(Boolean);
+          const usernames = (data.records || []).filter(r => !r.uid && r.username).map(r => r.username);
+          if (uids.length || usernames.length) {
+            fetchUserHonors({ uids, usernames }).then(({ byUid, byUsername }) => {
+              this.honorMap = Object.assign({}, this.honorMap, byUid);
+              this.honorByUsername = Object.assign({}, this.honorByUsername, byUsername);
+            });
+          }
           if (Object.keys(this.needCheckSubmitIds).length > 0) {
             this.checkSubmissionsStatus();
           }

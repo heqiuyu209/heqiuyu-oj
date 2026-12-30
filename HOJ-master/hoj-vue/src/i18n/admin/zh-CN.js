@@ -418,6 +418,7 @@ export const m = {
   File_Content: '文件内容',
 
   AI_Model_Pool: 'AI 模型池',
+  Honor_Config: '荣誉体系',
   Open_Public_Remote_Judge: '开放公共账号远程判题池',
   AIPool_Page_Title: 'AI 公共模型池设置',
   AIPool_Page_Desc: '统一维护团队或集训队的共享 OpenAI 兼容模型与每日配额。',

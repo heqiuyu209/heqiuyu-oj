@@ -6,6 +6,7 @@
         <p>{{ subtitleText }}</p>
       </div>
       <div class="rank-actions">
+        <el-button size="small" plain icon="el-icon-medal" @click="rulesVisible = true">段位规则</el-button>
         <el-popover v-if="activeTab === 'contest'" placement="bottom-end" width="340" trigger="click">
           <div class="rank-rule-tip">
             <p>正式计分赛结束并完成判题后，根据对手实力和实际名次更新。表现超出预期则上升，低于预期则下降。</p>
@@ -28,7 +29,7 @@
         <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="rank-alert" />
         <el-table v-loading="loading" :data="rows" class="rating-table" empty-text="暂无已定级用户；参加正式计分赛并完成结算后会在此显示。">
           <el-table-column prop="rank" label="名次" width="75" />
-          <el-table-column label="用户" min-width="180"><template slot-scope="{ row }"><router-link :to="{name:'UserHome',query:{uid:row.uid}}">{{ row.username }}</router-link><small v-if="row.nickname">{{ row.nickname }}</small></template></el-table-column>
+          <el-table-column label="用户" min-width="210"><template slot-scope="{ row }"><router-link :to="{name:'UserHome',query:{uid:row.uid}}">{{ row.username }}</router-link><UserTitleBadge v-if="honorMap[row.uid]" :badge="honorMap[row.uid]" size="xs" /><small v-if="row.nickname">{{ row.nickname }}</small></template></el-table-column>
           <el-table-column label="Rating" min-width="100"><template slot-scope="{ row }"><strong class="rating-number">{{ row.rating }}</strong></template></el-table-column>
           <el-table-column label="最近变化" min-width="100"><template slot-scope="{ row }"><span :class="row.delta > 0 ? 'gain' : row.delta < 0 ? 'loss' : ''">{{ signed(row.delta) }}</span></template></el-table-column>
           <el-table-column prop="peak" label="最高 Rating" min-width="110" />
@@ -48,6 +49,7 @@
           <el-table-column label="用户" min-width="200">
             <template slot-scope="{ row }">
               <router-link :to="{name:'UserHome',query:{uid:row.uid,username:row.username}}">{{ row.username }}</router-link>
+              <UserTitleBadge v-if="honorMap[row.uid]" :badge="honorMap[row.uid]" size="xs" />
               <el-tag v-if="row.titleName" effect="dark" size="mini" :color="row.titleColor" style="margin-left:6px">{{ row.titleName }}</el-tag>
               <small v-if="row.nickname">{{ row.nickname }}</small>
             </template>
@@ -95,7 +97,7 @@
             <div v-for="u in currentChampGroup.top" :key="u.uid" class="podium-card" :class="'podium-' + u.rank">
               <span class="podium-rank">#{{ u.rank }}</span>
               <router-link :to="{ name: 'UserHome', query: { uid: u.uid } }" class="podium-user">{{ u.nickname || u.username }}</router-link>
-              <span v-if="u.title" class="podium-title">{{ u.title }}</span>
+              <UserTitleBadge v-if="u.title" :title-text="u.title" :badge-type="u.badgeType" :badge-color="u.badgeColor" size="xs" />
               <strong class="podium-solved">{{ u.solved }} 题</strong>
             </div>
           </div>
@@ -108,6 +110,7 @@
             <el-table-column label="用户" min-width="200">
               <template slot-scope="{ row }">
                 <router-link :to="{ name: 'UserHome', query: { uid: row.uid, username: row.username } }">{{ row.username }}</router-link>
+                <UserTitleBadge v-if="row.title" :title-text="row.title" :badge-type="row.badgeType" :badge-color="row.badgeColor" size="xs" />
                 <small v-if="row.nickname">{{ row.nickname }}</small>
               </template>
             </el-table-column>
@@ -127,15 +130,22 @@
         <el-table-column label="变化" width="80"><template slot-scope="{ row }">{{ signed(row.delta) }}</template></el-table-column>
       </el-table>
     </el-dialog>
+    <HonorRulesDialog :visible.sync="rulesVisible" />
   </section>
 </template>
 <script>
 import api from '@/common/api';
 import { RULE_TYPE } from '@/common/constants';
 import { responseData, errorMessage } from '@/common/objective';
+import UserTitleBadge from '@/components/oj/common/UserTitleBadge';
+import HonorRulesDialog from '@/components/oj/common/HonorRulesDialog';
+import { fetchUserHonors } from '@/common/userHonorCache';
 export default {
   name: 'SiteRank',
+  components: { UserTitleBadge, HonorRulesDialog },
   data: () => ({
+    rulesVisible: false,
+    honorMap: {},
     activeTab: 'contest',
     rows: [], total: 0, page: 1, keyword: '', initialRating: 1400, loading: false, error: '', updatedAt: null, request: 0,
     acRows: [], acTotal: 0, acPage: 1, acKeyword: '', acLoading: false, acError: '', acLoaded: false, acRequest: 0,
@@ -180,7 +190,13 @@ export default {
     },
     search() { this.page = 1; this.load(); }, changePage(page) { this.page = page; this.load(); },
     searchAc() { this.acPage = 1; this.loadAc(); }, changeAcPage(page) { this.acPage = page; this.loadAc(); },
-    async load() { const request = ++this.request; this.loading = true; this.error = ''; this.rows = []; try { const data = responseData(await api.getSiteRatingRank({ type: 'contest', currentPage: this.page, searchUser: this.keyword, limit: 30 })); if (request === this.request) { this.rows = data.records; this.total = data.total; this.updatedAt = data.updatedAt; if (data.initialRating != null) this.initialRating = Number(data.initialRating); } } catch (e) { if (request === this.request) this.error = errorMessage(e); } finally { if (request === this.request) this.loading = false; } },
+    async loadHonorsFor(list) {
+      const uids = (list || []).map(r => r && r.uid).filter(Boolean);
+      if (!uids.length) return;
+      const { byUid } = await fetchUserHonors({ uids });
+      this.honorMap = Object.assign({}, this.honorMap, byUid);
+    },
+    async load() { const request = ++this.request; this.loading = true; this.error = ''; this.rows = []; try { const data = responseData(await api.getSiteRatingRank({ type: 'contest', currentPage: this.page, searchUser: this.keyword, limit: 30 })); if (request === this.request) { this.rows = data.records; this.total = data.total; this.updatedAt = data.updatedAt; if (data.initialRating != null) this.initialRating = Number(data.initialRating); this.loadHonorsFor(this.rows); } } catch (e) { if (request === this.request) this.error = errorMessage(e); } finally { if (request === this.request) this.loading = false; } },
     async loadAc() {
       const request = ++this.acRequest;
       this.acLoading = true;
@@ -192,6 +208,7 @@ export default {
           this.acRows = Array.isArray(data.records) ? data.records : [];
           this.acTotal = Number(data.total) || 0;
           this.acLoaded = true;
+          this.loadHonorsFor(this.acRows);
         }
       } catch (e) {
         if (request === this.acRequest) this.acError = errorMessage(e);

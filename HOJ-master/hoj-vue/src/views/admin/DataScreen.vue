@@ -269,20 +269,46 @@
             <div class="champion" v-for="user in currentGroup.top" :key="user.uid" :class="'champion-' + user.rank">
               <span class="champion-medal">{{ user.rank }}</span>
               <a class="champion-name link" @click="goUserHome(user.uid)">{{ user.nickname || user.username }}</a>
+              <UserTitleBadge v-if="user.title" :title-text="user.title" :badge-type="user.badgeType" :badge-color="user.badgeColor" size="xs" />
               <span class="champion-solved">{{ $t('m.DS_Solved_Unit', { n: user.solved }) }}</span>
-              <span class="champion-title" v-if="user.title">{{ user.title }}</span>
             </div>
           </div>
           <div class="group-members scroll-thin" v-if="currentGroup">
             <div class="member-row" v-for="m in currentGroup.members" :key="m.uid" @click="goUserHome(m.uid)">
               <span class="member-rank">{{ m.rank }}</span>
               <img class="avatar" :src="m.avatar" onerror="this.style.display='none'" alt="">
-              <span class="member-name">{{ m.nickname || m.username }}</span>
+              <span class="member-name">{{ m.nickname || m.username }}<UserTitleBadge v-if="m.title" :title-text="m.title" :badge-type="m.badgeType" :badge-color="m.badgeColor" size="xs" /></span>
               <span class="member-username">{{ m.username }}</span>
               <span class="member-solved">{{ $t('m.DS_Solved_Unit', { n: m.solved }) }}</span>
             </div>
           </div>
         </template>
+      </el-card>
+
+      <el-card v-if="schoolComparison.length" shadow="never" class="panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          双校周榜对比
+        </h3>
+        <div class="school-compare-grid">
+          <div v-for="school in schoolComparison" :key="school.alias" class="school-compare-card">
+            <div class="school-compare-head">
+              <strong>{{ school.alias }}</strong>
+              <small>{{ school.schoolName }}</small>
+            </div>
+            <div class="school-compare-metrics">
+              <div><span>注册人数</span><strong>{{ school.totalUsers }}</strong></div>
+              <div><span>近 7 天活跃</span><strong>{{ school.weeklyActiveUsers }}</strong></div>
+              <div><span>近 7 天 AC</span><strong>{{ school.weeklyAcCount }}</strong></div>
+              <div><span>方向榜首</span><strong>{{ school.championCount }}</strong></div>
+            </div>
+            <div v-if="school.tierCounts" class="school-tier-pills">
+              <span v-for="tp in nonZeroTiers(school.tierCounts)" :key="tp.name" class="school-tier-pill">
+                {{ tp.name }} {{ tp.count }}
+              </span>
+            </div>
+          </div>
+        </div>
       </el-card>
 
       <el-card shadow="never" class="panel">
@@ -436,10 +462,11 @@ import api from '@/common/api'
 import { JUDGE_STATUS } from '@/common/constants'
 import { appearanceRuntime } from '@/common/appearance'
 import DataScreenAiPanel from '@/components/admin/DataScreenAiPanel'
+import UserTitleBadge from '@/components/oj/common/UserTitleBadge'
 
 export default {
   name: 'DataScreen',
-  components: { DataScreenAiPanel },
+  components: { DataScreenAiPanel, UserTitleBadge },
   data() {
     return {
       REFRESH_INTERVAL: 20000,
@@ -456,6 +483,7 @@ export default {
       userRank: [],
       recentSubmissions: [],
       groupRanks: [],
+      schoolComparison: [],
       topicBreakdown: [],
       weakTopics: [],
       activeTopicTab: 'weak',
@@ -1015,6 +1043,12 @@ export default {
         }, 1000)
       }
     },
+    nonZeroTiers(tierCounts) {
+      if (!tierCounts) return []
+      return Object.keys(tierCounts)
+        .filter(k => Number(tierCounts[k]) > 0)
+        .map(k => ({ name: k, count: Number(tierCounts[k]) }))
+    },
     fetchData() {
       clearInterval(this.timer)
       this.timer = null
@@ -1033,6 +1067,7 @@ export default {
         this.userRank = data.userRank || []
         this.recentSubmissions = data.recentSubmissions || []
         this.groupRanks = data.groupRanks || []
+        this.schoolComparison = Array.isArray(data.schoolComparison) ? data.schoolComparison : []
         this.topicBreakdown = Array.isArray(data.topicBreakdown) ? data.topicBreakdown : []
         this.weakTopics = Array.isArray(data.weakTopics) ? data.weakTopics : []
         if (!this.groupRanks.some(g => g.groupCode === this.activeGroup)) {
@@ -1058,6 +1093,59 @@ export default {
   flex-direction: column;
   gap: 16px;
   color: var(--text, #233e4c);
+}
+.school-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.school-compare-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft, rgba(33, 124, 158, 0.06));
+  border: 1px solid var(--line, rgba(33, 124, 158, 0.14));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.school-compare-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.school-compare-head strong {
+  font-size: 16px;
+  color: var(--accent, #217c9e);
+}
+.school-compare-head small {
+  color: var(--muted, #657c88);
+  font-size: 12px;
+}
+.school-compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 12px;
+}
+.school-compare-metrics span {
+  display: block;
+  color: var(--muted, #657c88);
+}
+.school-compare-metrics strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.school-tier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.school-tier-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(33, 124, 158, 0.1);
+  color: var(--accent, #217c9e);
 }
 .screen-header {
   display: flex;
