@@ -62,7 +62,7 @@
           </div>
           <div class="trd-card-ops">
             <span class="trd-author">{{ item.authorName }}</span>
-            <el-button type="text" size="mini" @click="copyCode(item.code)">复制代码</el-button>
+            <el-button type="text" size="mini" @click="copyCode(item)">复制代码</el-button>
             <el-button v-if="!item.mine" type="text" size="mini" @click="forkItem(item)">收藏到我的</el-button>
             <el-button v-if="item.mine || isAdmin" type="text" size="mini" @click="openEdit(item)">编辑</el-button>
             <el-button v-if="item.mine || isAdmin" type="text" size="mini" class="danger-text" @click="deleteItem(item)">删除</el-button>
@@ -331,12 +331,21 @@ export default {
         this.$message.error(errorMessage(e));
       }
     },
-    async copyCode(code) {
+    async copyCode(item) {
+      const code = typeof item === 'string' ? item : (item && item.code) || '';
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(code || '');
+          await navigator.clipboard.writeText(code);
         }
         this.$message.success('代码已复制');
+        if (item && item.id) {
+          api.recordLearningActivity({
+            eventType: 'TRD_COPY',
+            targetId: String(item.id),
+            targetTitle: item.title || String(item.id),
+            format: 'trd',
+          }).catch(() => {});
+        }
       } catch (_) {
         this.$message.error('复制失败，请手动选中复制');
       }

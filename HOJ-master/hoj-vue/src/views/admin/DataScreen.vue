@@ -311,6 +311,117 @@
         </div>
       </el-card>
 
+      <el-card v-if="learningEngagement" shadow="never" class="panel engagement-panel">
+        <h3 class="panel-title">
+          <span class="title-accent" />
+          资料、模板库与学习路线活跃度（近 {{ days }} 天）
+        </h3>
+        <div class="engagement-kpi-grid">
+          <div class="engagement-kpi">
+            <span>资料阅读</span>
+            <strong>{{ fmt(learningEngagementSummary.docViewCount) }} 次</strong>
+            <small>{{ fmt(learningEngagementSummary.docViewUsers) }} 人 · 均读 {{ fmtReadDuration(learningEngagementSummary.avgReadSeconds) }}</small>
+          </div>
+          <div class="engagement-kpi">
+            <span>PDF 原件下载</span>
+            <strong>{{ fmt(learningEngagementSummary.docDownloadCount) }} 次</strong>
+            <small>{{ fmt(learningEngagementSummary.docDownloadUsers) }} 人下载</small>
+          </div>
+          <div class="engagement-kpi">
+            <span>TRD 模板复制</span>
+            <strong>{{ fmt(learningEngagementSummary.trdCopyCount) }} 次</strong>
+            <small>{{ fmt(learningEngagementSummary.trdCopyUsers) }} 人使用 · 共 {{ fmt(learningEngagementSummary.trdTotalSnippets) }} 条模板</small>
+          </div>
+          <div class="engagement-kpi">
+            <span>学习路线进度</span>
+            <strong>{{ fmt(learningEngagementSummary.pathCompletedLessons) }} 节</strong>
+            <small>{{ fmt(learningEngagementSummary.pathActiveUsers) }} 人活跃</small>
+          </div>
+        </div>
+
+        <el-tabs v-model="engagementTab" class="engagement-tabs">
+          <el-tab-pane label="热门资料与 PDF" name="docs">
+            <div v-if="!learningEngagement.topDocuments || !learningEngagement.topDocuments.length" class="chart-empty">
+              <i class="el-icon-document" aria-hidden="true" />
+              <p>近 {{ days }} 天暂无资料阅读或下载记录</p>
+            </div>
+            <div v-else class="scroll-wrap scroll-thin">
+              <table class="rank-table">
+                <thead>
+                  <tr><th>资料标题</th><th>类型</th><th>阅读</th><th>下载</th><th>人数</th><th>均读时长</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="doc in learningEngagement.topDocuments" :key="doc.targetId">
+                    <td>{{ doc.title }}</td>
+                    <td class="muted">{{ doc.format || '-' }}</td>
+                    <td class="ac-num">{{ doc.views }}</td>
+                    <td class="muted">{{ doc.downloads }}</td>
+                    <td class="muted">{{ doc.uniqueUsers }}</td>
+                    <td class="muted">{{ fmtReadDuration(doc.avgDurationSec) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="模板库使用" name="templates">
+            <div v-if="!learningEngagement.topTemplates || !learningEngagement.topTemplates.length" class="chart-empty">
+              <i class="el-icon-document-copy" aria-hidden="true" />
+              <p>近 {{ days }} 天暂无模板复制记录</p>
+            </div>
+            <div v-else class="scroll-wrap scroll-thin">
+              <table class="rank-table">
+                <thead>
+                  <tr><th>模板名称</th><th>复制/查看次数</th><th>使用人数</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="tpl in learningEngagement.topTemplates" :key="tpl.targetId">
+                    <td>{{ tpl.title }}</td>
+                    <td class="ac-num">{{ tpl.uses }}</td>
+                    <td class="muted">{{ tpl.uniqueUsers }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="学习路线与活跃队员" name="learners">
+            <div class="engagement-dual-grid">
+              <div>
+                <h4 class="engagement-sub-title">热门小节</h4>
+                <p v-if="!learningEngagement.topLessons || !learningEngagement.topLessons.length" class="insight-empty">暂无学习路线进度记录</p>
+                <table v-else class="rank-table">
+                  <thead><tr><th>小节 ID</th><th>打开人数</th><th>完成人数</th></tr></thead>
+                  <tbody>
+                    <tr v-for="lesson in learningEngagement.topLessons" :key="lesson.lessonId">
+                      <td>{{ lesson.lessonId }}</td>
+                      <td class="muted">{{ lesson.openedUsers }}</td>
+                      <td class="ac-num">{{ lesson.completedUsers }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                <h4 class="engagement-sub-title">活跃学习队员</h4>
+                <p v-if="!learningEngagement.recentLearners || !learningEngagement.recentLearners.length" class="insight-empty">暂无活跃学习队员</p>
+                <table v-else class="rank-table">
+                  <thead><tr><th>队员</th><th>读资料</th><th>下载</th><th>用模板</th><th>完小节</th></tr></thead>
+                  <tbody>
+                    <tr v-for="learner in learningEngagement.recentLearners" :key="learner.uid" class="clickable" @click="goUserHome(learner.uid)">
+                      <td>{{ learner.nickname || learner.username }}</td>
+                      <td class="muted">{{ learner.docViews }}</td>
+                      <td class="muted">{{ learner.downloads }}</td>
+                      <td class="muted">{{ learner.trdUses }}</td>
+                      <td class="ac-num">{{ learner.lessonsCompleted }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </el-card>
+
       <el-card shadow="never" class="panel">
         <h3 class="panel-title">
           <span class="title-accent" />
@@ -484,6 +595,8 @@ export default {
       recentSubmissions: [],
       groupRanks: [],
       schoolComparison: [],
+      learningEngagement: null,
+      engagementTab: 'docs',
       topicBreakdown: [],
       weakTopics: [],
       activeTopicTab: 'weak',
@@ -631,6 +744,9 @@ export default {
     currentGroup() {
       if (!this.groupRanks.length) return null
       return this.groupRanks.find(g => g.groupCode === this.activeGroup) || this.groupRanks[0]
+    },
+    learningEngagementSummary() {
+      return (this.learningEngagement && this.learningEngagement.summary) || {}
     },
     activeDrillCohort() {
       if (this.viewMode !== 'compare' || !this.compareCohorts.length) return null
@@ -1043,6 +1159,14 @@ export default {
         }, 1000)
       }
     },
+    fmtReadDuration(sec) {
+      const s = Number(sec) || 0
+      if (s <= 0) return '0s'
+      if (s < 60) return s + 's'
+      const m = Math.floor(s / 60)
+      const rem = s % 60
+      return rem > 0 ? m + 'm ' + rem + 's' : m + 'm'
+    },
     nonZeroTiers(tierCounts) {
       if (!tierCounts) return []
       return Object.keys(tierCounts)
@@ -1068,6 +1192,7 @@ export default {
         this.recentSubmissions = data.recentSubmissions || []
         this.groupRanks = data.groupRanks || []
         this.schoolComparison = Array.isArray(data.schoolComparison) ? data.schoolComparison : []
+        this.learningEngagement = data.learningEngagement || null
         this.topicBreakdown = Array.isArray(data.topicBreakdown) ? data.topicBreakdown : []
         this.weakTopics = Array.isArray(data.weakTopics) ? data.weakTopics : []
         if (!this.groupRanks.some(g => g.groupCode === this.activeGroup)) {
@@ -1146,6 +1271,52 @@ export default {
   font-size: 11px;
   background: rgba(33, 124, 158, 0.1);
   color: var(--accent, #217c9e);
+}
+.engagement-panel {
+  grid-column: 1 / -1;
+}
+.engagement-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.engagement-kpi {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft, rgba(33, 124, 158, 0.06));
+  border: 1px solid var(--line, rgba(33, 124, 158, 0.14));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.engagement-kpi span {
+  font-size: 12px;
+  color: var(--muted, #657c88);
+}
+.engagement-kpi strong {
+  font-size: 20px;
+  color: var(--accent, #217c9e);
+  font-variant-numeric: tabular-nums;
+}
+.engagement-kpi small {
+  font-size: 11.5px;
+  color: var(--muted, #657c88);
+}
+.engagement-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.engagement-sub-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted, #657c88);
+}
+@media (max-width: 900px) {
+  .engagement-dual-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .screen-header {
   display: flex;

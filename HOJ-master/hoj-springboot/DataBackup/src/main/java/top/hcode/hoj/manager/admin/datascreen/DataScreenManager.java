@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.StatusFailException;
 import top.hcode.hoj.manager.oj.AlgorithmCatalog;
+import top.hcode.hoj.manager.oj.LearningActivityManager;
 import top.hcode.hoj.manager.oj.LearningRankManager;
 import top.hcode.hoj.manager.oj.ai.AiTraceService;
 import top.hcode.hoj.mapper.JudgeMapper;
@@ -47,6 +48,9 @@ public class DataScreenManager {
 
     @Autowired
     private LearningRankManager learningRankManager;
+
+    @Autowired
+    private LearningActivityManager learningActivityManager;
 
     @Autowired
     private AlgorithmCatalog catalog;
@@ -434,6 +438,7 @@ public class DataScreenManager {
         result.put("recentSubmissions", judgeMapper.getDataScreenRecentSubmissions(RECENT_SUBMISSION_LIMIT, grade));
         result.put("groupRanks", learningRankManager.groupLeaderboards(grade));
         result.put("schoolComparison", learningRankManager.schoolComparison());
+        result.put("learningEngagement", learningActivityManager.summary(days, grade));
 
         int totalUsers = countActiveUsers(grade);
         Map<String, Object> topicAnalysis = loadTopicAnalysis(grade, days, totalUsers);

@@ -83,12 +83,26 @@ export default {
       return { start, end };
     },
   },
-  data: () => ({ pdfPage: 1, pdfTextOpen: false, document: null, toc: [], activeTocId: '', error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '' }),
-  watch: { '$route.fullPath'() { this.clearKnowledgeData(); if (this.knowledgeAllowed) this.loadDocument(); } },
+  data: () => ({ pdfPage: 1, pdfTextOpen: false, document: null, toc: [], activeTocId: '', error: '', loading: false, documentRequest: 0, downloading: false, downloadError: '', openedAt: 0 }),
+  watch: { '$route.fullPath'() { this.flushReadDuration(); this.clearKnowledgeData(); if (this.knowledgeAllowed) this.loadDocument(); } },
   mounted() { window.addEventListener('scroll', this.syncActiveToc, { passive: true }); },
-  beforeDestroy() { window.removeEventListener('scroll', this.syncActiveToc); },
+  beforeDestroy() { this.flushReadDuration(); window.removeEventListener('scroll', this.syncActiveToc); },
   methods: {
-    clearKnowledgeData() { this.pdfPage = 1; this.pdfTextOpen = false; this.documentRequest++; this.document = null; this.toc = []; this.activeTocId = ''; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
+    flushReadDuration() {
+      if (!this.document || !this.openedAt) return;
+      const durationSec = Math.floor((Date.now() - this.openedAt) / 1000);
+      const doc = this.document;
+      this.openedAt = 0;
+      if (durationSec < 3 || !doc.id) return;
+      api.recordLearningActivity({
+        eventType: 'DOC_READ_TIME',
+        targetId: doc.id,
+        targetTitle: doc.title || doc.id,
+        format: doc.format || '',
+        durationSec: Math.min(durationSec, 3600),
+      }).catch(() => {});
+    },
+    clearKnowledgeData() { this.openedAt = 0; this.pdfPage = 1; this.pdfTextOpen = false; this.documentRequest++; this.document = null; this.toc = []; this.activeTocId = ''; this.error = ''; this.loading = false; this.downloading = false; this.downloadError = ''; },
     onTocUpdate(items) {
       this.toc = Array.isArray(items) ? items : [];
       this.activeTocId = this.toc.length ? this.toc[0].id : '';
@@ -127,6 +141,7 @@ export default {
         const page = citationOffset(this.$route.query.page);
         this.pdfPage = data.format === 'pdf' && data.source && page >= 1 && page <= data.source.pages ? page : 1;
         this.document = data;
+        this.openedAt = Date.now();
         this.$nextTick(() => this.locateCitation(epoch, request));
       }
       catch (error) { if (this.knowledgeCurrent(epoch) && request === this.documentRequest) this.error = errorMessage(error); }

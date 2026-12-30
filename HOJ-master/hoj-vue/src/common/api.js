@@ -1356,6 +1356,9 @@ const adminApi = {
   admin_rebuildHonors() {
     return ajax('/api/admin/honor/rebuild', 'post')
   },
+  recordLearningActivity(data) {
+    return ajax('/api/knowledge/activity', 'post', { data })
+  },
   followUser(targetUid) {
     return ajax(`/api/user-follow/${encodeURIComponent(targetUid)}`, 'post')
   },
