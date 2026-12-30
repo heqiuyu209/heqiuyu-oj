@@ -57,11 +57,13 @@ public class AtCoderEvidenceManager {
             previous=second;latest=second;String task=item.path("problem_id").asText(),key=ProblemIdentity.atcoder(task),verdict=item.path("result").asText();
             if(!verdict.matches("[A-Z0-9 /]{1,32}")) throw new IllegalArgumentException("Invalid source verdict");
             // Source API does not establish solo/team participation or whether assistance was used.
+            String language = item.path("language").isTextual() ? RemoteCatalogManager.limited(item.path("language").asText(), 255) : null;
+            Integer timeMs = item.path("execution_time").isIntegralNumber() && item.path("execution_time").canConvertToInt() ? item.path("execution_time").asInt() : null;
             problems.add(new Object[]{key,"ATCODER",task,null,"[]",time()});
-            rows.add(new Object[]{id,item.path("id").asLong(),key,"AC".equals(verdict)?"OK":verdict,second,false,job.get("scan_token")});
+            rows.add(new Object[]{id,item.path("id").asLong(),key,"AC".equals(verdict)?"OK":verdict,second,false,job.get("scan_token"),language,timeMs});
         }
         if(!problems.isEmpty()) jdbc.batchUpdate("INSERT IGNORE INTO external_problem(problem_key,platform,title,rating,tags_json,synced_at) VALUES(?,?,?,?,?,?)",problems);
-        if(!rows.isEmpty()) jdbc.batchUpdate("INSERT INTO external_submission(account_id,external_id,problem_key,verdict,submitted_at,individual,seen_scan) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE problem_key=VALUES(problem_key),verdict=VALUES(verdict),submitted_at=VALUES(submitted_at),individual=VALUES(individual),seen_scan=VALUES(seen_scan)",rows);
+        if(!rows.isEmpty()) jdbc.batchUpdate("INSERT INTO external_submission(account_id,external_id,problem_key,verdict,submitted_at,individual,seen_scan,programming_language,time_ms) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE problem_key=VALUES(problem_key),verdict=VALUES(verdict),submitted_at=VALUES(submitted_at),individual=VALUES(individual),seen_scan=VALUES(seen_scan),programming_language=COALESCE(VALUES(programming_language),programming_language),time_ms=COALESCE(VALUES(time_ms),time_ms)",rows);
         if(result.size()==500) {
             jdbc.update("UPDATE external_atcoder_cursor SET from_second=? WHERE account_id=?",latest,id);
             next(id,latest==from?"BOUNDARY":"STATUS");return;

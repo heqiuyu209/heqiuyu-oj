@@ -172,7 +172,7 @@
                 </div>
 
                 <RemoteLanguageSwitch
-                  v-if="!contestID && !groupID && problemData.problem.isRemote && /^(CF|AC|NC)-/.test(problemData.problem.problemId || '') && problemData.problem.id"
+                  v-if="!contestID && !groupID && problemData.problem.isRemote && /^(CF|AC|NC|QOJ)-/.test(problemData.problem.problemId || '') && problemData.problem.id"
                   :key="problemData.problem.id" :pid="problemData.problem.id"
                   :show-source-link="!codeforcesSourceUrl" @change="changeRemoteLanguage" />
                 <StatementHighlighter
