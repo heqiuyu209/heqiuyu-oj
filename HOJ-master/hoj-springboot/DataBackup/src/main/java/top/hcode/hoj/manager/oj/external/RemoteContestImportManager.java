@@ -224,7 +224,7 @@ public class RemoteContestImportManager {
     private List<Map<String, Object>> searchAtCoder(String keyword) {
         String like = "%" + keyword.toLowerCase(Locale.ROOT) + "%";
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT contest_id, COUNT(*) AS cnt FROM remote_atcoder_problem "
+                "SELECT contest_id, COUNT(*) AS cnt FROM external_atcoder_problem "
                         + "WHERE available=1 AND LOWER(contest_id) LIKE ? "
                         + "GROUP BY contest_id ORDER BY contest_id DESC LIMIT 30",
                 like);
@@ -335,14 +335,16 @@ public class RemoteContestImportManager {
             title = "AtCoder " + contestKey.toUpperCase(Locale.ROOT);
             durationSeconds = 100 * 60L;
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT problem_key, task_id, title FROM remote_atcoder_problem "
-                            + "WHERE contest_id=? AND available=1 ORDER BY task_id",
+                    "SELECT problem_key, task_id, problem_index, title FROM external_atcoder_problem "
+                            + "WHERE contest_id=? AND available=1 ORDER BY problem_index, task_id",
                     contestKey);
             if (rows.isEmpty()) throw new ObjectiveException(404, "未在 AtCoder 目录中找到比赛：" + contestKey);
             for (int i = 0; i < rows.size(); i++) {
                 Map<String, Object> row = rows.get(i);
                 String taskId = (String) row.get("task_id");
-                String display = ContestGhostBoardManager.defaultLabel(i);
+                String display = row.get("problem_index") != null && !String.valueOf(row.get("problem_index")).trim().isEmpty()
+                        ? String.valueOf(row.get("problem_index")).trim()
+                        : ContestGhostBoardManager.defaultLabel(i);
                 String pidStr = "AC-" + taskId;
                 Map<String, Object> p = new LinkedHashMap<>();
                 p.put("displayId", display);
@@ -357,7 +359,7 @@ public class RemoteContestImportManager {
             title = "Codeforces Round " + contestKey;
             durationSeconds = cfRounds != null ? cfRounds.virtualDurationSeconds(Integer.parseInt(contestKey)) : 7200L;
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT problem_key, problem_index, title FROM remote_cf_problem "
+                    "SELECT problem_key, problem_index, title FROM remote_catalog_problem "
                             + "WHERE contest_id=? AND available=1 ORDER BY problem_index",
                     Integer.parseInt(contestKey));
             for (Map<String, Object> row : rows) {
