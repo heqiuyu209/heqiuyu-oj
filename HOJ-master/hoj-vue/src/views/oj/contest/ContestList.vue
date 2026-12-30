@@ -29,9 +29,11 @@
           <div class="contest-schedule"><p><i class="el-icon-date" aria-hidden="true" />{{ contest.startTime | localtime }}</p><p><i class="el-icon-time" aria-hidden="true" />{{ getDuration(contest.startTime, contest.endTime) }}<span v-if="contest.count != null"><i class="el-icon-user" aria-hidden="true" />{{ contest.count }} 人参与</span></p></div>
           <div class="collection-meta">
             <el-tooltip :content="$t('m.' + CONTEST_TYPE_REVERSE[contest.auth].tips)"><el-tag size="small" :type="CONTEST_TYPE_REVERSE[contest.auth].color" effect="plain"><i v-if="contest.auth" class="el-icon-lock" />{{ $t('m.' + CONTEST_TYPE_REVERSE[contest.auth].name) }}</el-tag></el-tooltip>
+            <el-tooltip v-if="isUpsolveOpen(contest)" :content="'补题截止：' + upsolveDeadline(contest).format('YYYY-MM-DD HH:mm')"><el-tag size="small" type="success" effect="plain">{{ upsolveRemainingLabel(contest) }}</el-tag></el-tooltip>
+            <el-tag v-else-if="isUpsolveClosed(contest)" size="small" type="info" effect="plain">补题已截止</el-tag>
             <el-tooltip v-if="contest.openRank && !contest.mixedPaperId" :content="$t('m.Contest_Outside_ScoreBoard')"><el-button class="contest-scoreboard" size="mini" icon="el-icon-data-analysis" :disabled="contest.status == CONTEST_STATUS.SCHEDULED" @click="toContestOutsideScoreBoard(contest.id, contest.type)">{{ $t('m.Contest_Rank') }}</el-button></el-tooltip>
           </div>
-          <footer class="collection-card-footer"><span class="collection-hint">{{ contest.mixedPaperId ? '混合题赛' : '' }}</span><el-button size="small" :type="contest.status === 0 ? 'primary' : 'default'" @click="toContest(contest)">{{ contest.status === 0 ? '进入比赛' : contest.status === 1 ? '查看与补题' : '查看比赛' }}</el-button></footer>
+          <footer class="collection-card-footer"><span class="collection-hint">{{ contest.mixedPaperId ? '混合题赛' : '' }}</span><el-button size="small" :type="contest.status === 0 ? 'primary' : 'default'" @click="toContest(contest)">{{ contestActionLabel(contest) }}</el-button></footer>
         </article>
       </div>
     </section>
@@ -44,6 +46,7 @@ import ListFeedback from '@/components/oj/common/ListFeedback';
 import { mapGetters } from 'vuex';
 import utils from '@/common/utils';
 import time from '@/common/time';
+import moment from 'moment';
 import {
   CONTEST_STATUS_REVERSE,
   CONTEST_TYPE_REVERSE,
@@ -51,7 +54,6 @@ import {
 } from '@/common/constants';
 import myMessage from '@/common/message';
 const Pagination = () => import('@/components/oj/common/Pagination');
-// const ContestListAttention = () => import('@/components/oj/contest/ContestListAttention');
 const limit = 10;
 
 export default {
@@ -59,7 +61,6 @@ export default {
   components: {
     Pagination,
     ListFeedback,
-    // ContestListAttention
   },
   data() {
     return {
@@ -182,6 +183,37 @@ export default {
     },
     getDuration(startTime, endTime) {
       return time.formatSpecificDuration(startTime, endTime);
+    },
+    upsolveDeadline(contest) {
+      if (!contest || !contest.endTime) {
+        return null;
+      }
+      return moment(contest.endTime).add((contest.upsolveDays || 7) * 86400, 'seconds');
+    },
+    isUpsolveOpen(contest) {
+      const deadline = this.upsolveDeadline(contest);
+      return !!(contest && contest.status === 1 && contest.allowEndSubmit && !contest.mixedPaperId && deadline && moment().isBefore(deadline));
+    },
+    isUpsolveClosed(contest) {
+      const deadline = this.upsolveDeadline(contest);
+      return !!(contest && contest.status === 1 && contest.allowEndSubmit && !contest.mixedPaperId && deadline && !moment().isBefore(deadline));
+    },
+    upsolveRemainingLabel(contest) {
+      const deadline = this.upsolveDeadline(contest);
+      if (!deadline) {
+        return '补题开放中';
+      }
+      const diffHours = deadline.diff(moment(), 'hours', true);
+      if (diffHours < 24) {
+        return '补题开放中 · 剩 ' + Math.max(1, Math.ceil(diffHours)) + ' 小时';
+      }
+      return '补题开放中 · 剩 ' + Math.ceil(diffHours / 24) + ' 天';
+    },
+    contestActionLabel(contest) {
+      if (contest.status === 0) {
+        return '进入比赛';
+      }
+      return this.isUpsolveOpen(contest) ? '进入补题' : '查看比赛';
     },
 
   },

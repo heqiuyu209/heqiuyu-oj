@@ -189,18 +189,14 @@ class HonorSystemTest {
         addUser("u3", "乐山师范学院");
         LocalDateTime now = LocalDateTime.now(SHANGHAI);
 
-        // u1 solves graph(5) and dp(3) earlier than u2 -> u1 is #1 in both (理工DP图论双冠王)
         ac(5, "u1", now.minusDays(5));
         ac(3, "u1", now.minusDays(4));
-        // u2 solves graph(5) later, and dp(3) later -> #2 in both
         ac(5, "u2", now.minusDays(3));
         ac(3, "u2", now.minusDays(2));
-        // u3 solves graph(8) at same time as u2? Make u3 higher rating so u3 beats u2 on tie-break
         ac(8, "u3", now.minusDays(3));
         jdbc.update("INSERT INTO site_rating_profile VALUES('u3','contest',1600),('u2','contest',1400)");
         jdbc.update("INSERT INTO site_rating_history VALUES('u3','contest',?,120)", Timestamp.valueOf(now.minusDays(1)));
 
-        // u2 gets a 7-day streak
         for (int d = 0; d < 7; d++) {
             ac(1, "u2", now.minusDays(d));
         }
@@ -224,7 +220,6 @@ class HonorSystemTest {
         assertTrue(u2Badges.stream().anyMatch(b -> "本周卷王".equals(b.get("title"))));
         assertNotNull(u2.get("closestDirectionChase"));
 
-        // Verify preference: SELECTED -> WEEKLY:STREAK, then HIDDEN, then invalid key rejected, then AUTO
         Map<String, Object> selected = rankManager.updatePreference("u2", "SELECTED", "WEEKLY:STREAK");
         assertEquals("连胜达人", selected.get("title"));
         assertEquals("SELECTED", selected.get("displayMode"));
@@ -243,9 +238,13 @@ class HonorSystemTest {
         Map<String, Object> byUidHidden = (Map<String, Object>) batchHidden.get("byUid");
         assertFalse(byUidHidden.containsKey("u2"));
 
+        Map<String, Object> auto = rankManager.updatePreference("u2", "AUTO", null);
+        assertEquals("AUTO", auto.get("displayMode"));
+        assertEquals(Boolean.FALSE, auto.get("hidden"));
+        assertNotNull(auto.get("title"));
+
         assertThrows(IllegalArgumentException.class, () -> rankManager.updatePreference("u1", "SELECTED", "WEEKLY:STREAK"));
 
-        // Verify LearningRankManager uses new tie-break (u3 rating 1600 beats u2 rating 1400 on graph) and NO 大师/宗师
         List<Map<String, Object>> lbs = learningRankManager.groupLeaderboards();
         Map<String, Object> graphLb = lbs.stream()
                 .filter(g -> "graph".equals(g.get("groupCode")))

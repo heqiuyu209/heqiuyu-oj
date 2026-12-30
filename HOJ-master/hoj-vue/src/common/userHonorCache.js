@@ -85,7 +85,7 @@ export async function fetchUserHonors({ uids = [], usernames = [] } = {}) {
         }
       });
     } catch (e) {
-      // leave cache untouched on transient network error
+      console.warn('Failed to fetch user honors', e);
     }
   }
 

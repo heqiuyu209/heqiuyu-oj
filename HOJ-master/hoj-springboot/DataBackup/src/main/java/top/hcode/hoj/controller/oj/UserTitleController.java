@@ -68,13 +68,23 @@ public class UserTitleController {
 
     @PostMapping("/batch-display-titles")
     @AnonApi
-    @SuppressWarnings("unchecked")
     public CommonResult<Map<String, Object>> batchDisplayTitles(@RequestBody(required = false) Map<String, Object> body) {
-        List<String> uids = body != null && body.get("uids") instanceof List
-                ? (List<String>) body.get("uids") : Collections.emptyList();
-        List<String> usernames = body != null && body.get("usernames") instanceof List
-                ? (List<String>) body.get("usernames") : Collections.emptyList();
+        List<String> uids = stringList(body != null ? body.get("uids") : null);
+        List<String> usernames = stringList(body != null ? body.get("usernames") : null);
         return CommonResult.successResponse(userTitleManager.batchDisplayTitles(uids, usernames));
+    }
+
+    private List<String> stringList(Object raw) {
+        if (!(raw instanceof List)) {
+            return Collections.emptyList();
+        }
+        List<String> out = new java.util.ArrayList<>();
+        for (Object item : (List<?>) raw) {
+            if (item instanceof String) {
+                out.add((String) item);
+            }
+        }
+        return out;
     }
 
     @GetMapping("/rules")
