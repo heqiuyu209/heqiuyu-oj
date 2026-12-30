@@ -457,6 +457,82 @@ public class AiTraceService {
         return loadLatencyStats(since).overall;
     }
 
+    public Map<String, Object> translationStabilityStats(Timestamp since) {
+        long firstPass = 0L;
+        long retryRecovered = 0L;
+        long failed = 0L;
+        Map<String, Long> failureReasons = new LinkedHashMap<>();
+        Map<String, long[]> modelCounts = new LinkedHashMap<>();
+        Map<String, List<Integer>> modelLatencies = new LinkedHashMap<>();
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT model_name, rule_code, error_code, status, latency_ms FROM ai_trace_log "
+                            + "WHERE scene = 'TRANSLATION' AND gmt_create >= ? ORDER BY id DESC LIMIT 10000",
+                    since);
+            for (Map<String, Object> row : rows) {
+                String model = nonEmpty(row.get("model_name") == null ? null : String.valueOf(row.get("model_name")), "unknown");
+                String rule = row.get("rule_code") == null ? "" : String.valueOf(row.get("rule_code"));
+                String error = row.get("error_code") == null ? "" : String.valueOf(row.get("error_code")).trim();
+                String status = row.get("status") == null ? "" : String.valueOf(row.get("status"));
+                int latency = row.get("latency_ms") instanceof Number ? Math.max(0, ((Number) row.get("latency_ms")).intValue()) : 0;
+
+                long[] mc = modelCounts.computeIfAbsent(model, k -> new long[3]);
+                if ("OK".equals(status) && "FIRST_PASS".equals(rule)) {
+                    firstPass++;
+                    mc[0]++;
+                } else if ("OK".equals(status) && "RETRY_RECOVERED".equals(rule)) {
+                    retryRecovered++;
+                    mc[1]++;
+                    if (!error.isEmpty()) {
+                        failureReasons.put(error, failureReasons.getOrDefault(error, 0L) + 1L);
+                    }
+                } else {
+                    failed++;
+                    mc[2]++;
+                    if (!error.isEmpty()) {
+                        failureReasons.put(error, failureReasons.getOrDefault(error, 0L) + 1L);
+                    }
+                }
+                modelLatencies.computeIfAbsent(model, k -> new ArrayList<>()).add(latency);
+            }
+        } catch (DataAccessException ignored) {
+        }
+
+        long total = firstPass + retryRecovered + failed;
+        long firstFailed = retryRecovered + failed;
+        List<Map<String, Object>> byModel = new ArrayList<>();
+        for (Map.Entry<String, long[]> entry : modelCounts.entrySet()) {
+            String model = entry.getKey();
+            long[] mc = entry.getValue();
+            long mTotal = mc[0] + mc[1] + mc[2];
+            List<Integer> samples = modelLatencies.getOrDefault(model, Collections.emptyList());
+            Collections.sort(samples);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("model", model);
+            item.put("total", mTotal);
+            item.put("firstPassCount", mc[0]);
+            item.put("retryRecoveredCount", mc[1]);
+            item.put("failedCount", mc[2]);
+            item.put("firstPassRate", mTotal > 0 ? round4((double) mc[0] / mTotal) : 0.0);
+            item.put("finalSuccessRate", mTotal > 0 ? round4((double) (mc[0] + mc[1]) / mTotal) : 0.0);
+            item.put("p50Ms", pickPercentileInt(samples, 0.50));
+            item.put("p95Ms", pickPercentileInt(samples, 0.95));
+            byModel.add(item);
+        }
+
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("total", total);
+        stats.put("firstPassCount", firstPass);
+        stats.put("retryRecoveredCount", retryRecovered);
+        stats.put("failedCount", failed);
+        stats.put("firstPassRate", total > 0 ? round4((double) firstPass / total) : 0.0);
+        stats.put("retryRecoveryRate", firstFailed > 0 ? round4((double) retryRecovered / firstFailed) : 0.0);
+        stats.put("finalSuccessRate", total > 0 ? round4((double) (firstPass + retryRecovered) / total) : 0.0);
+        stats.put("failureReasons", failureReasons);
+        stats.put("byModel", byModel);
+        return stats;
+    }
+
     private LatencyStats loadLatencyStats(Timestamp since) {
         List<Integer> allSamples = new ArrayList<>();
         Map<String, List<Integer>> bySceneSamples = new LinkedHashMap<>();

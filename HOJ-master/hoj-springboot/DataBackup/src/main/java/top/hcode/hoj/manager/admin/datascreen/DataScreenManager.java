@@ -215,6 +215,24 @@ public class DataScreenManager {
         aiLatency.put("byScene", rawScenes instanceof List ? rawScenes : Collections.emptyList());
         result.put("aiLatency", aiLatency);
 
+        Timestamp since = new Timestamp(System.currentTimeMillis() - days * DAY_MS);
+        Map<String, Object> translationStability;
+        if (aiTraceService != null) {
+            translationStability = aiTraceService.translationStabilityStats(since);
+        } else {
+            translationStability = new LinkedHashMap<>();
+            translationStability.put("total", 0L);
+            translationStability.put("firstPassCount", 0L);
+            translationStability.put("retryRecoveredCount", 0L);
+            translationStability.put("failedCount", 0L);
+            translationStability.put("firstPassRate", 0.0);
+            translationStability.put("retryRecoveryRate", 0.0);
+            translationStability.put("finalSuccessRate", 0.0);
+            translationStability.put("failureReasons", Collections.emptyMap());
+            translationStability.put("byModel", Collections.emptyList());
+        }
+        result.put("translationStability", translationStability);
+
         result.put("judge", loadJudgeLatencyMetrics(days));
         result.put("dbPool", loadDbPoolSnapshot());
         return result;

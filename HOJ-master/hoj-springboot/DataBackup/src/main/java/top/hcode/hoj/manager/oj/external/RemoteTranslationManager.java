@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.ai.AiAssistantManager;
+import top.hcode.hoj.manager.oj.ai.AiTraceContext;
+import top.hcode.hoj.manager.oj.ai.AiTraceService;
 import top.hcode.hoj.pojo.dto.RemoteStatementDTO.Content;
 import top.hcode.hoj.pojo.dto.RemoteTranslationDTO;
 import java.util.*;
@@ -20,6 +22,43 @@ public class RemoteTranslationManager {
     @Autowired private RemoteStatementManager statements;
     @Autowired private AiAssistantManager assistant;
     @Autowired private ObjectMapper json;
+    @Autowired(required = false) private AiTraceService traceService;
+
+    static String classifyReason(String reason) {
+        if (reason == null) return "OTHER";
+        if (reason.contains("新增了数字或公式")) return "NEW_NUMBER_OR_FORMULA";
+        if (reason.contains("标记缺失") || reason.contains("占位标记")) return "MARKER_MISMATCH";
+        if (reason.contains("JSON")) return "INVALID_JSON";
+        if (reason.contains("译文为空")) return "EMPTY_FIELD";
+        if (reason.contains("过长或为空")) return "EMPTY_OR_TOO_LONG";
+        if (reason.contains("标题")) return "INVALID_TITLE";
+        return "OTHER";
+    }
+
+    private void recordTrace(String model, long startedAt, String status, String ruleCode, String errorCode) {
+        if (traceService == null) return;
+        try {
+            int elapsed = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, System.currentTimeMillis() - startedAt));
+            traceService.record(new AiTraceService.TraceRecord(
+                    AiTraceContext.newTraceId(),
+                    null,
+                    "TRANSLATION",
+                    null,
+                    model,
+                    "USER",
+                    0,
+                    0,
+                    0,
+                    elapsed,
+                    null,
+                    0,
+                    "ALLOW",
+                    ruleCode,
+                    status,
+                    errorCode));
+        } catch (RuntimeException ignored) {
+        }
+    }
 
     private Map<String,String> message(String role,String content){
         Map<String,String> value=new LinkedHashMap<>();
@@ -69,6 +108,8 @@ public class RemoteTranslationManager {
         messages.add(message("system",systemPrompt));
         messages.add(message("user",userPayload));
 
+        long startedAt=System.currentTimeMillis();
+        String lastFailureReason=null;
         Content content=null;
         Map<String,Object> generated=null;
         int attempt=0;
@@ -79,9 +120,12 @@ public class RemoteTranslationManager {
                 content=projection.applyStrict(rawReply);
                 break;
             }catch(StatementTranslationProjection.ValidationFailure failure){
+                lastFailureReason=failure.getMessage();
                 log.warn("Remote translation validation failed: problemKey={}, model={}, attempt={}, reason={}",
                         dto.getProblemKey(),generated.get("model"),attempt,failure.getMessage());
                 if(attempt>=MAX_ATTEMPTS){
+                    recordTrace(generated.get("model")==null?null:String.valueOf(generated.get("model")),
+                            startedAt,"ERROR","VALIDATION_FAILED",classifyReason(failure.getMessage()));
                     throw new ObjectiveException(502,"模型译文不完整或改变了格式、公式、数据（"+failure.getMessage()+"），请重试或继续手工编辑");
                 }
                 source(dto);
@@ -93,6 +137,9 @@ public class RemoteTranslationManager {
             }
         }
 
+        recordTrace(generated.get("model")==null?null:String.valueOf(generated.get("model")),
+                startedAt,"OK",attempt==1?"FIRST_PASS":"RETRY_RECOVERED",
+                attempt==1?null:classifyReason(lastFailureReason));
         content=statements.normalize(content,dto.getProblemKey());
         source(dto);
         Map<String,Object> result=new LinkedHashMap<>();

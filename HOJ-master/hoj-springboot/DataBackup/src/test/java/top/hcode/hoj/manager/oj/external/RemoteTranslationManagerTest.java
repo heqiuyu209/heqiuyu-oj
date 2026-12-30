@@ -3,9 +3,11 @@ package top.hcode.hoj.manager.oj.external;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.*;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.manager.oj.ai.AiAssistantManager;
+import top.hcode.hoj.manager.oj.ai.AiTraceService;
 import top.hcode.hoj.pojo.dto.RemoteStatementDTO.Content;
 import top.hcode.hoj.pojo.dto.RemoteTranslationDTO;
 import java.util.*;
@@ -13,11 +15,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RemoteTranslationManagerTest {
-    ObjectMapper json=new ObjectMapper();RemoteTranslationManager manager;RemoteStatementManager statements;AiAssistantManager assistant;
+    ObjectMapper json=new ObjectMapper();RemoteTranslationManager manager;RemoteStatementManager statements;AiAssistantManager assistant;AiTraceService traceService;
     String hash=String.join("",Collections.nCopies(64,"a"));Map<String,Object> detail,version;Content original;
     @BeforeEach void setup(){
-        manager=new RemoteTranslationManager();statements=mock(RemoteStatementManager.class);assistant=mock(AiAssistantManager.class);
-        ReflectionTestUtils.setField(manager,"json",json);ReflectionTestUtils.setField(manager,"statements",statements);ReflectionTestUtils.setField(manager,"assistant",assistant);
+        manager=new RemoteTranslationManager();statements=mock(RemoteStatementManager.class);assistant=mock(AiAssistantManager.class);traceService=mock(AiTraceService.class);
+        ReflectionTestUtils.setField(manager,"json",json);ReflectionTestUtils.setField(manager,"statements",statements);ReflectionTestUtils.setField(manager,"assistant",assistant);ReflectionTestUtils.setField(manager,"traceService",traceService);
         original=new Content();original.setTitle("Given task");original.setDescription("<p>Given <var>n</var> values.</p>");original.setInput("");original.setOutput("");original.setHint("");original.setExamples("<input>1 2</input><output>3</output>");original.setTimeLimit(1000);original.setMemoryLimit(256);
         version=new LinkedHashMap<>();version.put("contentHash",hash);version.put("content",json.valueToTree(original));detail=new LinkedHashMap<>();detail.put("source",version);detail.put("sourceLanguage","en");detail.put("translationLanguage","zh-CN");
         when(statements.translationSource(anyString())).thenAnswer(call->detail);when(statements.normalize(any(),anyString())).thenAnswer(call->call.getArgument(0));
@@ -76,5 +78,47 @@ class RemoteTranslationManagerTest {
         assertEquals(true, result.get("draft"));
         verify(assistant, times(2)).generateTranslation(anyList(), eq(hash), any());
         verify(statements, never()).save(any(), anyBoolean());
+    }
+    @Test void recordsFirstPassRetryRecoveredAndValidationFailedTraces(){
+        manager.generate(dto("cf:contest:4:A"));
+
+        when(assistant.generateTranslation(anyList(), eq(hash), any())).thenAnswer(new org.mockito.stubbing.Answer<Map<String,Object>>() {
+            int calls = 0;
+            @Override
+            public Map<String,Object> answer(org.mockito.invocation.InvocationOnMock call) throws Exception {
+                calls++;
+                List<Map<String,String>> msgs = (List<Map<String,String>>) call.getArgument(0);
+                if (calls == 1) {
+                    ObjectNode bad = (ObjectNode) json.readTree(msgs.get(1).get("content"));
+                    bad.put("description", bad.path("description").asText() + " 42");
+                    Map<String,Object> out = new LinkedHashMap<>();
+                    out.put("content", bad.toString());
+                    out.put("model", "flash-model");
+                    return out;
+                }
+                return generated(msgs);
+            }
+        });
+        manager.generate(dto("cf:contest:4:A"));
+
+        when(assistant.generateTranslation(anyList(), eq(hash), any())).thenReturn(Collections.singletonMap("content", "{\"title\":\"truncated"));
+        assertThrows(ObjectiveException.class, () -> manager.generate(dto("cf:contest:4:A")));
+
+        ArgumentCaptor<AiTraceService.TraceRecord> captor = ArgumentCaptor.forClass(AiTraceService.TraceRecord.class);
+        verify(traceService, times(3)).record(captor.capture());
+        List<AiTraceService.TraceRecord> records = captor.getAllValues();
+
+        assertEquals("TRANSLATION", records.get(0).scene);
+        assertEquals("OK", records.get(0).status);
+        assertEquals("FIRST_PASS", records.get(0).ruleCode);
+        assertNull(records.get(0).errorCode);
+
+        assertEquals("OK", records.get(1).status);
+        assertEquals("RETRY_RECOVERED", records.get(1).ruleCode);
+        assertEquals("NEW_NUMBER_OR_FORMULA", records.get(1).errorCode);
+
+        assertEquals("ERROR", records.get(2).status);
+        assertEquals("VALIDATION_FAILED", records.get(2).ruleCode);
+        assertEquals("INVALID_JSON", records.get(2).errorCode);
     }
 }
