@@ -4,16 +4,16 @@
 
 <h1>CDUTETC Online Judge</h1>
 
-<p>面向高校算法教学与 XCPC 集训的在线评测、OI-Wiki 多语言知识库检索（RAG）与智能训练平台。</p>
+<p>面向高校算法教学与 XCPC 集训的在线评测、比赛与智能训练平台。</p>
 
-<p>基于 <a href="https://github.com/HimitZH/HOJ">HimitZH/HOJ</a> 深度演进，配套离线检索引擎仓库见 <a href="https://github.com/heqiuyu209/AlgoYu-RAG">heqiuyu209/AlgoYu-RAG</a>。</p>
+<p>基于 <a href="https://github.com/HimitZH/HOJ">HimitZH/HOJ</a> 深度演进；核心 OJ 可完全独立运行（<code>2 核 4 GB</code> 起步），可选离线文档解析与引用检索插件见 <a href="https://github.com/heqiuyu209/AlgoYu-RAG">heqiuyu209/AlgoYu-RAG</a>。</p>
 
 <p>
   <img src="https://img.shields.io/badge/Java-8-007396?logo=openjdk&logoColor=white" alt="Java 8" />
   <img src="https://img.shields.io/badge/Spring%20Boot-2.2.6-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 2.2.6" />
   <img src="https://img.shields.io/badge/Vue-2.6-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 2.6" />
   <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.0" />
-  <img src="https://img.shields.io/badge/RAG-Qdrant%20%2B%20BGE--M3-DC244C" alt="Qdrant + BGE-M3" />
+  <img src="https://img.shields.io/badge/Plugin-AlgoYu--RAG%20(Optional)-DC244C" alt="Optional Plugin: AlgoYu-RAG" />
   <img src="https://img.shields.io/badge/MCP-Server-0F766E" alt="MCP Server" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT" /></a>
 </p>
@@ -51,7 +51,7 @@
 
 ### 模块解耦与中台化边界
 
-- **知识检索中台（`AlgoYu-RAG` · Python）**：独立仓库与独立镜像，不共享业务数据库或大模型密钥。HOJ 仅通过 `HOJ_RAG_URL` 与 `HMAC-SHA256` 签名 HTTP 契约调用；未启用时核心 OJ 仍可独立部署运行。
+- **离线文档解析与引用检索插件（`AlgoYu-RAG` · Python，可选插件）**：独立仓库与独立镜像，不共享业务数据库或大模型密钥。HOJ 仅通过 `HOJ_RAG_URL` 与 `HMAC-SHA256` 签名 HTTP 契约按需调用。**通用算法问答直接使用长上下文大模型即可，无需启用本插件**；仅在需要离线解析校内私有 PDF/录屏视频、做页码/时间轴精确溯源与版本权限隔离时推荐接入。
 - **算力评测与沙箱中台（`AlgoYu-Judge` · Go + `go-judge`）**：规划独立演进方向，替代现有直连业务库的 `JudgeServer`，提供 Redis Stream 租约调度、CAS 测试点缓存与 OJ / AI Code Interpreter 双模代码沙箱。
 - **安全风控与反作弊中台（`AlgoYu-Guard` · Go + Redis Lua + `tree-sitter`）**：规划独立演进方向，统一收口黑白灰名单、滑动窗口实时特征、动态规则引擎（支持影子模式）、工单审理与多语言 AST 代码查重。
 - **学情与运营数据中台（`AlgoYu-Data` · Python + CDC + DuckDB / ClickHouse）**：规划独立演进方向，承担无侵入增量采集、`ODS -> DWD -> DWS -> ADS` 四层数仓、统一指标字典、血缘追踪与用户画像服务。
