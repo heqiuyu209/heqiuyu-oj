@@ -24,31 +24,44 @@
 ### 1.1 实测内存占用参考
 
 - **本地 8 容器空闲基线（`BGE-M3` ONNX + `mMARCO` ONNX）**：合计约 `4.77 GiB`；不含 `hoj-rag` 的 7 个基础服务约 `3.11 GiB`。
-- **云端 2C8G 实测（`Ubuntu 24.04`，`BGE-M3` PyTorch CPU + `mMARCO` ONNX + 上下文投影 `r1`）**：8 容器全开且完成全量验收后，宿主机总已用内存 **`4.2 GiB / 7.5 GiB`**（可用 `3.3 GiB`，Swap 仅用 `10 MiB / 5.9 GiB`），磁盘占用 `33 GB / 79 GB`。
+- **云端 2C8G 实测（`Ubuntu 24.04`，`BGE-M3` PyTorch CPU + `mMARCO` ONNX + 上下文投影 `r1`）**：
+  - 建索引后高水位：`4.2 GiB / 7.5 GiB`（`hoj-rag` 约 `1.51 GiB`），磁盘 `33 GB / 79 GB`。
+  - 日常稳态（2026-12-30 内测实测，16 账号 / 10 活跃 / 60 提交 / 34 生效文档）：8 容器合计常驻约 **`2.93 GiB`**，整机 `used 3.49 GiB / available 4.19 GiB`，磁盘 `42 GB / 79 GB`（56%），0 次 OOM，0 次容器重启。
 
-| 容器 | 云端 2C8G 实测内存 | 云端 2C8G 实测 CPU |
-| --- | --- | --- |
-| `hoj-rag` | `1.51 GiB` | `0.15%` |
-| `hoj-backend`（`-Xmx768m`） | `627 MiB` | `0.76%` |
-| `hoj-mysql` | `566 MiB` | `1.17%` |
-| `hoj-nacos` | `355 MiB` | `0.77%` |
-| `hoj-judgeserver`（单并发） | `334 MiB` | `0.28%` |
-| `hoj-planning-worker` | `89 MiB`（限额 `320 MiB`） | `0.31%` |
-| `hoj-frontend` | `3.8 MiB` | `0.00%` |
-| `hoj-redis` | `1.9 MiB` | `0.22%` |
+| 容器 | 2026-12-30 稳态实测内存 | 建索引/高水位参考 | 稳态 CPU |
+| --- | --- | --- | --- |
+| `hoj-backend`（`-Xmx768m`） | `845 MiB` | `627~850 MiB` | `2.63%` |
+| `hoj-rag` | `827 MiB` | `1.51 GiB` | `0.15%` |
+| `hoj-mysql` | `623 MiB` | `566~650 MiB` | `1.28%` |
+| `hoj-judgeserver`（单并发） | `303 MiB` | `334 MiB` | `0.30%` |
+| `hoj-nacos` | `283 MiB` | `355 MiB` | `3.25%` |
+| `hoj-planning-worker` | `38 MiB`（限额 `320 MiB`） | `89 MiB` | `0.23%` |
+| `hoj-frontend` | `5.2 MiB` | `3.8~6 MiB` | `0.04%` |
+| `hoj-redis` | `1.4 MiB` | `1.9 MiB` | `0.22%` |
+
+> **Swap 预警说明**：若在 `2 核 8 GB` 生产机直接执行 `docker compose build`（Maven + Webpack）或上传数百页 PDF 建索引，瞬时内存会冲破 `8 GB` 并挤入 Swap（实测曾达 `3.25 GiB / 6 GiB`）。建议避开比赛时段构建或建索引，并在每次重建后执行 `docker image prune -f`。
 
 ### 1.2 推荐配置档位
 
-系统盘建议 `>= 40 GB` SSD；启用离线模型与媒体文件时建议 `>= 80 GB`。
+系统盘建议 `>= 40 GB` SSD；启用离线模型与媒体文件时建议 `>= 80 GB`。以下档位与 [AlgoYu-RAG 仓库 README](https://github.com/heqiuyu209/AlgoYu-RAG#服务器配置与资源基线) 保持同步。
 
 | 部署档位 | 适用场景 | 最低配置 | 推荐配置 |
 | --- | --- | --- | --- |
-| 纯 OJ 轻量单机 | 不启用 `hoj-rag`，仅跑判题、训练、客观题、技能树与 TRD | `2 核 4 GB`（必配 `4 GB` Swap） | `4 核 8 GB` |
-| 轻量完整学习站 | 启用 `hoj-rag` 在线检索、ONNX 重排与 `r1` 上下文投影（本地完成视频转写后导包上云） | `2 核 8 GB`（必配 `>= 4 GB` Swap，调优见 3.3） | `4 核 16 GB` |
+| 纯 OJ 核心版（无 `hoj-rag`） | 刷题、训练、Rating 比赛、荣誉体系、外部 API AI 助教、数据大屏 | `2 核 4 GB`（必配 `2~4 GB` Swap） | `4 核 8 GB` |
+| 完整学习站（含 `hoj-rag`） | 启用在线检索、ONNX 重排与 `r1` 上下文投影（本地完成视频转写后导包上云） | `2 核 8 GB`（必配 `>= 4 GB` Swap，调优见 3.3） | `4 核 16 GB` |
 | 全功能一体化单机 | 线上直接跑 `faster-whisper-small` 视频转写、PDF OCR、RAG 与判题 | `4 核 16 GB` | `8 核 16 GB` |
-| 双机隔离竞赛集群 | 100 至 300 人正式比赛或高并发判题 | 业务机 `4 核 8 GB` + 判题机 `2 核 4 GB` | 业务机 `4 核 16 GB`（含 RAG）+ 判题机 `4 核 8 GB`（可多台扩展） |
+| 双机隔离竞赛集群 | 100 至 300 人正式比赛，或同时挂载独立数据/风控/评测中台 | 业务机 `2 核 8 GB` + 判题机 `4 核 8 GB` | 业务机 `4 核 16 GB`（含 RAG）+ 判题/中台机 `4 核 8/16 GB` |
 
-> 若单机只有 `4 GB` 内存，请先配置 `4 GB` Swap，并尽量在本地构建镜像后导出上传，避免云端编译 Maven 或 Webpack 时触发 OOM。
+> **`2 核 4 GB` 纯 OJ 调优提醒**：请使用预构建镜像部署（不在 4 GB 机器本机编译 Maven 或 Webpack），并配置低内存参数：`hoj-backend` `-Xmx512m`、`hoj-nacos` `-Xmx256m`、`MySQL` `innodb_buffer_pool_size=256M`，同时保留 `2~4 GB Swap`。
+
+### 1.3 上线压测验证建议
+
+正式比赛前建议在非比赛时段使用 `k6` 或 `locust` 分四步验证目标容量（同时观察 `docker stats` 与 `vmstat 1`）：
+
+1. **读接口与榜单并发**：阶梯加压 `50 -> 100 -> 200` 并发访问首页、题库、比赛榜单、荣誉榜与大屏接口，目标 `P95 < 500ms`、错误率 `0%`。
+2. **判题队列吞吐**：用测试号按 `15 / 30 / 60 次/分钟` 提交混合 AC/WA/TLE 代码，确保目标峰值下 `30s` 内消化队列且无 `System Error`。
+3. **RAG 检索并发**：并发 `5 / 10 / 20` 次调用 `/api/knowledge/search`（不调外部 LLM），目标 `P95 < 2s` 且 `hoj-rag` 不 OOM、不影响同机判题。
+4. **离线结算压测**：模拟 `500` 用户 / `5,000` 条 AC / `200` 人比赛，验证单次 Rating 结算与 `POST /api/admin/honor/rebuild` 耗时 `< 5s`。
 
 ---
 

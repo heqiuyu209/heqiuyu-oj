@@ -21,6 +21,7 @@
 <p>
   <a href="#系统架构">系统架构</a> ·
   <a href="#核心能力">核心能力</a> ·
+  <a href="#服务器配置要求">配置要求</a> ·
   <a href="#实测指标与回归基准">实测指标</a> ·
   <a href="#目录结构">目录结构</a> ·
   <a href="#快速启动与构建">快速启动</a> ·
@@ -54,7 +55,7 @@
 - **算力评测与沙箱中台（`AlgoYu-Judge` · Go + `go-judge`）**：规划独立演进方向，替代现有直连业务库的 `JudgeServer`，提供 Redis Stream 租约调度、CAS 测试点缓存与 OJ / AI Code Interpreter 双模代码沙箱。
 - **安全风控与反作弊中台（`AlgoYu-Guard` · Go + Redis Lua + `tree-sitter`）**：规划独立演进方向，统一收口黑白灰名单、滑动窗口实时特征、动态规则引擎（支持影子模式）、工单审理与多语言 AST 代码查重。
 - **学情与运营数据中台（`AlgoYu-Data` · Python + CDC + DuckDB / ClickHouse）**：规划独立演进方向，承担无侵入增量采集、`ODS -> DWD -> DWS -> ADS` 四层数仓、统一指标字典、血缘追踪与用户画像服务。
-- **周边协同生态**：浏览器协同扩展 `HOJKit`、赛时外榜与滚榜工具箱 `CDUTETC_ACM_TOOLkit`、QQ 群事务与答疑机器人 `CDUTETC_ACM_BOT`，以及外部智能体协议桥 `hoj-mcp`（基于 `/api/mcp-bridge/*` 与 `SHA-256` 令牌）。
+- **周边协同生态**：浏览器协同扩展 `CDUTETC Kit`、赛时外榜与滚榜工具箱 `CDUTETC_ACM_TOOLkit`、QQ 群事务与答疑机器人 `CDUTETC_ACM_BOT`，以及外部智能体协议桥 `hoj-mcp`（基于 `/api/mcp-bridge/*` 与 `SHA-256` 令牌）。
 
 ---
 
@@ -64,8 +65,8 @@
 
 - **多语言与全题型判题**：支持 20 种运行环境以及普通评测、SPJ（testlib）、交互题、子任务分组、文件 IO 与在线自测。
 - **客观题与混合组卷**：支持单选、多选、判断与填空题独立练习、公开题集自测与比赛混合组卷；错题支持一键记入复盘时间线。
-- **站内 Rating 与题目定级**：计分赛结算 Rating 与榜单，并结合提交表现校准题目难度。
-- **远程判题与 HOJKit 桥接**：支持 Codeforces、AtCoder 与 NowCoder 题库同步、短码归属核验及四维远程提交策略（`ALLOW_SYNC`、`ALLOW_PLUGIN_SUBMIT`、`ALLOW_PERSONAL_COOKIE`、`ALLOW_PUBLIC_POOL`，公共池默认关闭）。配合 **HOJKit**（`v0.17.13`）可在练习、比赛（`/contest/:cid/problem/:displayId`）与远程 VP 中直接发起后台提交，覆盖 `C++ 17/20/23`、`Python 3`、`PyPy 3` 与 `Java`，并在设置页和题页提供在线状态、版本号与 HTTPS/HTTP 桥接权限自检。
+- **站内 Rating 与题目定级**：计分赛结算 Rating 与榜单（初始基准 `1400`），封榜期间隔离预测 ΔRating 与通过率，并结合提交表现校准题目难度；赛后默认自动开放 7 天补题窗口并在比赛卡片展示剩余时间与截止状态。
+- **远程判题、Ghost 榜与一键导入**：支持 Codeforces、AtCoder、NowCoder 与 QOJ 题库同步、短码归属核验及四维远程提交策略（`ALLOW_SYNC`、`ALLOW_PLUGIN_SUBMIT`、`ALLOW_PERSONAL_COOKIE`、`ALLOW_PUBLIC_POOL`，公共池默认关闭）。支持 XCPCIO 正式赛 Ghost 榜单对比（可切换「含正式赛榜 / 仅看本校」）以及统一的一键远程比赛/训练导入（后台弹窗、站内 AI 助手确认卡片与管理员 MCP 工具联动）。配合 **CDUTETC Kit**（`v0.17.13`）可在练习、比赛（`/contest/:cid/problem/:displayId`）与远程 VP 中直接发起后台提交，覆盖 `C++ 17/20/23`、`Python 3`、`PyPy 3` 与 `Java`，并在设置页和题页提供在线状态、版本号与 HTTPS/HTTP 桥接权限自检。
 
 ### 2. OI-Wiki 多语言讲义管线与离线 RAG
 
@@ -85,10 +86,37 @@
 - **CBM 题面约束云朵与错因记忆**：连续失利后按非剧透规则定位题面关键约束并弹出检查提示，联动 `learning_claim` 错因记忆库与 C/C++ 代码习惯检测。
 - **外部 Agent 接入（HOJ MCP Server）**：内置 `HOJ-master/hoj-mcp`（Python 标准 MCP Server，支持 `stdio` 与 `Streamable HTTP`），使用 `SHA-256` 哈希存储的 `user_api_token`（区分 `student` / `admin` 作用域与撤销过期），提供 10 个工具与 3 套集训教练 Prompt 模板，可直接挂载 Codex 或 DeepSeek Harness。
 
-### 5. 比赛监考与运营可观测大屏
+### 5. 荣誉段位体系、比赛监考与运营可观测大屏
 
-- **双层监考体系**：前台 L1 失焦/粘贴行为取证配合 HOJKit L2 心跳提交门禁，后台提供实时监考大屏与风险评分。
-- **运营与学级大屏**：`DataScreen` 展示年级活跃度、人均 AC 趋势、能力雷达与黑马榜，并接入 `/api/admin/data-screen/ops-metrics` 实时监控 RAG 零命中率、CBM 点击/关闭率、分场景 AI `P50/P95` 延迟、判题 `P95` 耗时与 Druid 连接池水位。
+- **荣誉段位与方向称号体系**：基于独立过题数、站内 Rating（基准 `1400`）与覆盖算法方向计算综合分，划分为 `王者 / 星耀 / 钻石 / 铂金 / 黄金 / 白银 / 青铜` 7 个彩色段位，并保留单方向第 1、双冠王、六边形战士、全能王收敛与每周动态勋章（`本周卷王 / 本周涨分王 / 连胜达人`）。支持每周一 `02:00` 重算、刷新后首次访问结算弹窗（比赛与后台不打扰）、用户自主切换/隐藏展示标签，以及后台动态维护学校简称与段位规则。
+- **双层监考体系**：前台 L1 失焦/粘贴行为取证配合 CDUTETC Kit L2 心跳提交门禁，后台提供实时监考大屏与风险评分。
+- **运营、学情与资料活跃度大屏**：`DataScreen` 展示年级活跃度、双校周榜对比（理工 vs 师院）、能力雷达与黑马榜，并接入资料阅读/PDF 原件下载/阅读时长/TRD 模板复制/学习路线进度追踪，以及 `/api/admin/data-screen/ops-metrics` 监控 RAG 零命中率、CBM 点击/关闭率、分场景 AI `P50/P95` 延迟、判题 `P95` 耗时与 Druid 连接池水位。
+
+---
+
+## 服务器配置要求
+
+以下配置基于 `heqiuyu-oj` 与 [AlgoYu-RAG](https://github.com/heqiuyu209/AlgoYu-RAG) 的真实云端运行水位整理（完整选型与压测方法见 [云端部署操作手册](./HOJ-master/docs/cloud-deploy-runbook.md)）。
+
+### 1. 纯 OJ 核心版（不启用本地 `AlgoYu-RAG`）
+
+适用于日常刷题、训练题单、Rating 比赛、荣誉体系、外部 API AI 助教与数据大屏。
+
+| 档位 | CPU / 内存 | 磁盘 | 带宽 | 适用场景 |
+| --- | --- | --- | --- | --- |
+| 最低配置 | `2 核 4 GB`（建议配 `2~4 GB Swap`） | `40 GB` SSD | `3 Mbps` | 个人使用、社团日常刷题（10~30 人同时在线） |
+| 推荐配置 | `4 核 8 GB` | `80 GB` SSD | `5 Mbps` | 集训队日常训练、中小型校赛（30~100 人同时在线） |
+| 正式比赛配置 | 主站 `2 核 8 GB` + 判题机 `4 核 8 GB`（或单机 `4 核 16 GB`） | `100 GB+` SSD | `5~10 Mbps` | 100~300 人正式校赛/联考，保障判题不排队 |
+
+### 2. 完整版（OJ 核心 + 本地 `AlgoYu-RAG` 与 ONNX 重排）
+
+| 档位 | CPU / 内存 | 磁盘 | 带宽 | 适用场景 |
+| --- | --- | --- | --- | --- |
+| 最低配置 | `2 核 8 GB`（必配 `>= 4 GB Swap`） | `80 GB` SSD | `3~5 Mbps` | 集训队内测、10~50 人日常刷题与知识检索 |
+| 推荐配置 | `4 核 16 GB` | `100~150 GB` SSD | `5~10 Mbps` | 50~200 人常规使用 + 校赛 + 百页级 PDF 建索引 |
+| 多服务/中台扩展 | 双机部署：业务与 RAG 机 `4 核 8/16 GB` + 判题与扩展中台机 `4 核 8/16 GB` | `150 GB+` SSD | `10 Mbps+` | 正式大型比赛，或同时挂载独立数据/风控/评测中台 |
+
+> **2 核 4 GB 运行提醒**：`hoj-rag` 常驻约占用 `830 MiB`（建索引峰值约 `1.5 GiB`），`2 核 4 GB` 仅建议运行纯 OJ 核心版，并使用预构建镜像部署（避免在 4 GB 服务器本机编译 Maven/Webpack），配合 JVM 与 MySQL 内存限额（`hoj-backend` `-Xmx512m`、`hoj-nacos` `-Xmx256m`、`innodb_buffer_pool_size=256M`）及 `2~4 GB Swap`。
 
 ---
 
