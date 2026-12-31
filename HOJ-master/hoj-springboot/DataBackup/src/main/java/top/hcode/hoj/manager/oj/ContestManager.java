@@ -50,6 +50,9 @@ public class ContestManager {
     @Autowired(required = false)
     private ContestProctorManager contestProctorManager;
 
+    @Autowired(required = false)
+    private top.hcode.hoj.manager.oj.external.ContestGhostBoardManager contestGhostBoardManager;
+
     @Autowired
     private ContestEntityService contestEntityService;
 
@@ -240,14 +243,17 @@ public class ContestManager {
         if (userRolesVo == null){ // 如果访问者没登录
             if (Objects.equals(contest.getOpenRank(), true)  // 比賽開放赛外榜单
                     && contest.getStatus().intValue() != Constants.Contest.STATUS_SCHEDULED.getCode()){
-                return contestProblemEntityService.getContestProblemList(cid,
+                Date sealTime = Objects.equals(contest.getSealRank(), true) ? contest.getSealRankTime() : null;
+                List<ContestProblemVO> list = contestProblemEntityService.getContestProblemList(cid,
                         contest.getStartTime(),
                         contest.getEndTime(),
-                        Objects.equals(contest.getSealRank(), true) ? contest.getSealRankTime() : null,
+                        sealTime,
                         false,
                         contest.getAuthor(),
                         groupRootUidList,
                         false);
+                mergeGhostProblemStats(contest, list, sealTime, false);
+                return list;
             }else{
                 // 比赛没有开启赛外榜单，同时访问者也没登录，则不允许访问比赛题目数据
                 throw new StatusForbiddenException("请您先登录！");
@@ -269,11 +275,13 @@ public class ContestManager {
 
 
         // 如果比赛开启封榜
+        Date sealTime = null;
         if (contestValidator.isSealRank(userRolesVo.getUid(), contest, true, isRoot)) {
+            sealTime = contest.getSealRankTime();
             contestProblemList = contestProblemEntityService.getContestProblemList(cid,
                     contest.getStartTime(),
                     contest.getEndTime(),
-                    contest.getSealRankTime(),
+                    sealTime,
                     isAdmin,
                     contest.getAuthor(),
                     groupRootUidList,
@@ -288,8 +296,38 @@ public class ContestManager {
                     groupRootUidList,
                     false);
         }
+        mergeGhostProblemStats(contest, contestProblemList, sealTime, isAdmin);
 
         return contestProblemList;
+    }
+
+    private void mergeGhostProblemStats(Contest contest, List<ContestProblemVO> problems, Date sealRankTime, boolean isAdmin) {
+        if (contestGhostBoardManager == null || problems == null || problems.isEmpty() || contest == null || contest.getId() == null) {
+            return;
+        }
+        if (!contestGhostBoardManager.hasGhostBoard(contest.getId())) {
+            return;
+        }
+        long startMs = contest.getStartTime() != null ? contest.getStartTime().getTime() : 0L;
+        long nowMs = System.currentTimeMillis();
+        long maxElapsedSeconds;
+        if (sealRankTime != null && !isAdmin) {
+            maxElapsedSeconds = Math.max(0L, (sealRankTime.getTime() - startMs) / 1000L);
+        } else if (contest.getEndTime() != null && nowMs >= contest.getEndTime().getTime()) {
+            maxElapsedSeconds = Long.MAX_VALUE;
+        } else {
+            maxElapsedSeconds = Math.max(0L, (nowMs - startMs) / 1000L);
+        }
+        Map<String, int[]> ghostStats = contestGhostBoardManager.problemSubmissionStats(contest.getId(), maxElapsedSeconds);
+        if (ghostStats.isEmpty()) {
+            return;
+        }
+        for (ContestProblemVO vo : problems) {
+            int[] add = ghostStats.get(vo.getDisplayId());
+            if (add == null) continue;
+            vo.setAc((vo.getAc() == null ? 0 : vo.getAc()) + add[0]);
+            vo.setTotal((vo.getTotal() == null ? 0 : vo.getTotal()) + add[1]);
+        }
     }
 
     public List<ProblemFullScreenListVO> getContestFullScreenProblemList(Long cid) throws StatusForbiddenException, StatusFailException {

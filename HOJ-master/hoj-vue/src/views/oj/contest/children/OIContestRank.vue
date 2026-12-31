@@ -86,6 +86,10 @@
               </p>
               <template v-if="isContestAdmin">
                 <p>
+                  <span>显示真实姓名列</span>
+                  <el-switch v-model="showRealNameCol"></el-switch>
+                </p>
+                <p>
                   <span>{{ $t('m.Force_Update') }}</span>
                   <el-switch
                     v-model="forceUpdate"
@@ -301,7 +305,7 @@
           field="realname"
           min-width="96"
           :title="$t('m.RealName')"
-          v-if="isContestAdmin"
+          v-if="isContestAdmin && showRealNameCol"
           show-overflow
         >
         </vxe-table-column>
@@ -562,10 +566,7 @@ export default {
       });
     },
     getUserHomeByUsername(uid, username) {
-      this.$router.push({
-        name: "UserHome",
-        query: { username: username, uid: uid },
-      });
+      this.$router.push(this.getUserHomeRoute(uid, username));
     },
     getContestProblemById(pid) {
       this.$router.push({
@@ -631,7 +632,8 @@ export default {
         }
         rank.rankShowName = this.getRankShowName(
           rank[this.contest.rankShowName],
-          rank.username
+          rank.username,
+          rank
         );
       });
       this.dataRank = dataRank;
@@ -726,5 +728,11 @@ a.emphasis:hover {
 .rating-next-val {
   font-size: 11px;
   color: var(--muted);
+}
+/deep/.vxe-table {
+  margin-bottom: 12px;
+}
+/deep/.el-card__body {
+  padding-bottom: 92px !important;
 }
 </style>

@@ -66,6 +66,25 @@ class SiteRatingManagerTest {
         assertEquals(2,number(profile("a","contest").get("rated_count")));
         assertEquals(1500,jdbc.queryForObject("SELECT old_rating FROM site_rating_history WHERE uid='a' AND source_key='CONTEST:1'",Integer.class));
     }
+    @Test void honorConfigRatingBaseOverridesDefaultAndRankReturnsMyRankAndInitialRating() throws Exception {
+        HonorConfigManager honorConfig = mock(HonorConfigManager.class);
+        Map<String, Object> cfg = new HashMap<>();
+        cfg.put("ratingBase", 1600);
+        when(honorConfig.getConfig()).thenReturn(cfg);
+        set("honorConfigManager", honorConfig);
+        contest(1);
+        when(ranks.calcACMRank(eq(false), eq(true), any(), isNull(), isNull(), isNull(), eq(false)))
+                .thenReturn(Arrays.asList(row("a", 1), row("b", 2)));
+        manager.rebuild();
+        assertEquals(1600, manager.currentParameters().initialRating);
+        assertEquals(1600, jdbc.queryForObject(
+                "SELECT old_rating FROM site_rating_history WHERE uid='a' AND source_key='CONTEST:1'", Integer.class));
+        assertEquals(1600, manager.profile("a", "contest").get("initialRating"));
+        Map<String, Object> rank = manager.rank("contest", 1, 1, "bob", "a");
+        assertEquals(1600, rank.get("initialRating"));
+        assertNotNull(rank.get("myRank"));
+        assertEquals("a", ((Map<?, ?>) rank.get("myRank")).get("uid"));
+    }
     @Test void tiesSearchAndPaginationPreserveGlobalRank() throws Exception {
         contest(1);when(ranks.calcACMRank(eq(false),eq(true),any(),isNull(),isNull(),isNull(),eq(false))).thenReturn(Arrays.asList(row("a",1),row("b",1)));manager.rebuild();
         Map<String,Object> rank=manager.rank("contest",1,1,"bob");

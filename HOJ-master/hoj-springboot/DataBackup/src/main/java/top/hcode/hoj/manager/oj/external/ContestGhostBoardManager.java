@@ -421,6 +421,23 @@ public class ContestGhostBoardManager {
         return new ArrayList<>(byTeam.values());
     }
 
+    public Map<String, int[]> problemSubmissionStats(long cid, long maxElapsedSeconds) {
+        if (maxElapsedSeconds < 0) return Collections.emptyMap();
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT display_id, SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END) AS ac_cnt, COUNT(*) AS total_cnt "
+                        + "FROM contest_ghost_submission WHERE cid=? AND submit_seconds<=? GROUP BY display_id",
+                cid, maxElapsedSeconds);
+        Map<String, int[]> stats = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            String displayId = (String) row.get("display_id");
+            if (displayId == null) continue;
+            int ac = row.get("ac_cnt") == null ? 0 : ((Number) row.get("ac_cnt")).intValue();
+            int total = row.get("total_cnt") == null ? 0 : ((Number) row.get("total_cnt")).intValue();
+            stats.put(displayId, new int[] { ac, total });
+        }
+        return stats;
+    }
+
     public List<Map<String, Object>> virtualRankRows(long cid, long maxElapsedSeconds) {
         List<ACMContestRankVO> ghosts = acmRankRows(cid, maxElapsedSeconds, true);
         List<Map<String, Object>> rows = new ArrayList<>(ghosts.size());

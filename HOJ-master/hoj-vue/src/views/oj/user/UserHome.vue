@@ -4,7 +4,7 @@
       <div class="profile-hero">
         <div class="profile-identity">
           <avatar
-            :username="profile.username"
+            :username="displayName"
             :inline="true"
             :size="84"
             color="#FFF"
@@ -13,7 +13,7 @@
           ></avatar>
           <div class="profile-meta">
             <div class="profile-name-row">
-              <span class="emphasis">{{ profile.username }}</span>
+              <RatedUsername :user="profile" :rating="profile.contestRating" class="emphasis" :show-tooltip="false" />
               <span class="gender-badge male" v-if="profile.gender == 'male'">
                 <i class="fa fa-mars"></i>
               </span>
@@ -22,9 +22,6 @@
               </span>
               <el-tag v-if="profile.titleName" effect="dark" size="mini" :color="profile.titleColor">
                 {{ profile.titleName }}
-              </el-tag>
-              <el-tag v-if="profile.nickname" effect="plain" size="mini" :type="nicknameColor(profile.nickname)">
-                {{ profile.nickname }}
               </el-tag>
               <UserTitleBadge
                 v-if="honorInfo && honorInfo.title && !honorInfo.hidden"
@@ -52,6 +49,10 @@
               >规则</el-button>
             </div>
             <div class="profile-sub-row">
+              <span class="default-info" v-if="showPrivateUsername">
+                <i class="el-icon-user" aria-hidden="true"></i>
+                学号：{{ profile.username }}
+              </span>
               <span class="default-info" v-if="profile.school">
                 <i class="fa fa-graduation-cap" aria-hidden="true"></i>
                 {{ profile.school }}
@@ -188,6 +189,29 @@
     </el-dialog>
 
     <div v-if="!loading && profile.uid" class="profile-section">
+      <el-card shadow="never" class="rating-curve-card">
+        <div class="rating-curve-head">
+          <div class="card-title" style="margin-bottom:0">
+            <i class="el-icon-data-line title-icon"></i>
+            比赛 Rating 走势
+          </div>
+          <div v-if="ratingHistory.length" class="rating-curve-meta">
+            <span>当前 <strong :style="{ color: currentRatingColor }">{{ contestRatingText }}</strong></span>
+            <span v-if="ratingPeak != null">最高 <strong :style="{ color: peakRatingColor }">{{ ratingPeak }}</strong></span>
+            <span>共 {{ ratingHistory.length }} 场</span>
+          </div>
+        </div>
+        <div v-if="ratingHistory.length" class="rating-curve-wrap">
+          <ECharts :options="ratingChartOption" :autoresize="true" class="rating-echarts" />
+        </div>
+        <div v-else class="rating-curve-empty">
+          <i class="el-icon-trophy" aria-hidden="true"></i>
+          <span>尚未参加正式计分赛，完成首场计分赛结算后将自动生成 Rating 走势曲线。</span>
+        </div>
+      </el-card>
+    </div>
+
+    <div v-if="!loading && profile.uid" class="profile-section">
       <AbilityProfile :uid="profile.uid" />
     </div>
 
@@ -267,8 +291,11 @@ import 'vue-calendar-heatmap/dist/vue-calendar-heatmap.css'
 import { CalendarHeatmap } from 'vue-calendar-heatmap'
 import Markdown from '@/components/oj/common/Markdown';
 import UserTitleBadge from '@/components/oj/common/UserTitleBadge';
+import RatedUsername from '@/components/oj/common/RatedUsername';
 import HonorRulesDialog from '@/components/oj/common/HonorRulesDialog';
 import { invalidateHonorCache, setHonorCache } from '@/common/userHonorCache';
+import { isStudentId, publicDisplayName } from '@/common/displayName';
+import { RATING_TIERS, ratingColor } from '@/common/ratingColor';
 export default {
   components: {
     AbilityProfile,
@@ -276,6 +303,7 @@ export default {
     CalendarHeatmap,
     Markdown,
     UserTitleBadge,
+    RatedUsername,
     HonorRulesDialog
   },
   data() {
@@ -307,9 +335,145 @@ export default {
       honorPrefForm: { displayMode: 'AUTO', selectedKey: '' },
       followState: { following: false, followerCount: 0, followingCount: 0 },
       followLoading: false,
+      ratingHistory: [],
+      ratingPeak: null,
+      ratingInitial: null,
     };
   },
   computed: {
+    isAdminRole() {
+      return !!this.$store.getters.isAdminRole;
+    },
+    displayName() {
+      return publicDisplayName(this.profile);
+    },
+    showPrivateUsername() {
+      return (this.isOwnProfile || this.isAdminRole) && this.profile && isStudentId(this.profile.username);
+    },
+    currentRatingColor() {
+      return ratingColor(this.profile.contestRating, appearanceRuntime.dark);
+    },
+    peakRatingColor() {
+      return ratingColor(this.ratingPeak, appearanceRuntime.dark);
+    },
+    ratingChartOption() {
+      const dark = appearanceRuntime.dark;
+      const points = [];
+      if (this.ratingHistory.length === 1) {
+        const first = this.ratingHistory[0];
+        const base = first.oldRating != null ? Number(first.oldRating) : this.ratingInitial;
+        if (Number.isFinite(base)) {
+          points.push({
+            label: '初始',
+            title: '初始基准分',
+            occurredAt: null,
+            rating: base,
+            oldRating: base,
+            delta: 0,
+            place: null,
+            isBaseline: true,
+          });
+        }
+      }
+      this.ratingHistory.forEach((item) => {
+        const d = item.occurredAt ? new Date(item.occurredAt) : null;
+        const shortDate = d && !Number.isNaN(d.getTime())
+          ? `${d.getMonth() + 1}/${d.getDate()}`
+          : '';
+        points.push({
+          label: shortDate || item.title || '',
+          title: item.title || '计分赛',
+          occurredAt: d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString() : '',
+          rating: Number(item.rating),
+          oldRating: item.oldRating != null ? Number(item.oldRating) : null,
+          delta: item.delta != null ? Number(item.delta) : 0,
+          place: item.place,
+          isBaseline: false,
+        });
+      });
+
+      const vals = points.map((p) => p.rating).filter(Number.isFinite);
+      const minVal = vals.length ? Math.min.apply(null, vals) : 1200;
+      const maxVal = vals.length ? Math.max.apply(null, vals) : 1600;
+      const yMin = Math.max(0, Math.floor((minVal - 120) / 100) * 100);
+      const yMax = Math.ceil((maxVal + 140) / 100) * 100;
+
+      const bands = RATING_TIERS.slice().reverse().map((tier, idx, arr) => {
+        const upper = idx < arr.length - 1 ? arr[idx + 1].min : Math.max(yMax, 3000);
+        const low = Math.max(yMin, tier.min);
+        const high = Math.min(yMax, upper);
+        if (high <= low) return null;
+        const hex = dark ? tier.dark : tier.light;
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return [
+          { yAxis: low, itemStyle: { color: `rgba(${r}, ${g}, ${b}, ${dark ? 0.14 : 0.09})` } },
+          { yAxis: high },
+        ];
+      }).filter(Boolean);
+
+      const lineColor = dark ? '#7acbe5' : '#0e6f8d';
+      const axisColor = dark ? 'rgba(203, 224, 236, 0.45)' : 'rgba(35, 62, 76, 0.45)';
+      const textColor = dark ? '#cbd5e1' : '#546a76';
+
+      return {
+        grid: { left: 48, right: 24, top: 28, bottom: 32 },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: dark ? 'rgba(18, 34, 46, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+          borderColor: dark ? 'rgba(190, 226, 244, 0.2)' : 'rgba(14, 111, 141, 0.2)',
+          borderWidth: 1,
+          textStyle: { color: dark ? '#e2eef5' : '#233e4c', fontSize: 12 },
+          formatter: (params) => {
+            const idx = params && params[0] ? params[0].dataIndex : -1;
+            const p = points[idx];
+            if (!p) return '';
+            if (p.isBaseline) return `<div><b>${p.title}</b><br/>Rating: ${p.rating}</div>`;
+            const signed = p.delta > 0 ? '+' + p.delta : String(p.delta);
+            const rankLine = p.place != null ? `名次: #${p.place}<br/>` : '';
+            const change = p.oldRating != null ? `${p.oldRating} → ${p.rating} (${signed})` : `${p.rating} (${signed})`;
+            return `<div><b>${p.title}</b><br/>${p.occurredAt ? p.occurredAt + '<br/>' : ''}${rankLine}Rating: ${change}</div>`;
+          },
+        },
+        xAxis: {
+          type: 'category',
+          boundaryGap: false,
+          data: points.map((p) => p.label),
+          axisLine: { lineStyle: { color: axisColor } },
+          axisLabel: { color: textColor, fontSize: 11 },
+        },
+        yAxis: {
+          type: 'value',
+          min: yMin,
+          max: yMax,
+          splitNumber: 4,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: dark ? 'rgba(190, 226, 244, 0.08)' : 'rgba(14, 58, 78, 0.07)' } },
+          axisLabel: { color: textColor, fontSize: 11 },
+        },
+        series: [
+          {
+            name: 'Rating',
+            type: 'line',
+            smooth: false,
+            symbol: 'circle',
+            symbolSize: 8,
+            data: points.map((p) => p.rating),
+            lineStyle: { color: lineColor, width: 2.5 },
+            itemStyle: { color: lineColor, borderColor: dark ? '#12222e' : '#ffffff', borderWidth: 2 },
+            markArea: { silent: true, data: bands },
+            markPoint: {
+              symbolSize: 44,
+              label: { fontSize: 10, color: '#ffffff' },
+              itemStyle: { color: dark ? '#f59e0b' : '#d97706' },
+              data: [{ type: 'max', name: 'Peak' }],
+            },
+          },
+        ],
+      };
+    },
     compareRoute() {
       const mine = this.$store.getters.isAuthenticated && this.$store.getters.userInfo && this.$store.getters.userInfo.username;
       const target = this.profile && this.profile.username;
@@ -377,6 +541,9 @@ export default {
       this.algorithmTitle = '';
       this.honorInfo = null;
       this.followState = { following: false, followerCount: 0, followingCount: 0 };
+      this.ratingHistory = [];
+      this.ratingPeak = null;
+      this.ratingInitial = null;
       api.getUserCalendarHeatmap(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
         const heatmap = res && res.data && res.data.data;
@@ -388,9 +555,20 @@ export default {
       }).catch(() => {});
       api.getUserInfo(uid, username).then((res) => {
         if (request !== this.profileRequest) return;
-        this.changeDomTitle({ title: res.data.data.username });
         this.profile = res.data.data;
+        this.changeDomTitle({ title: publicDisplayName(this.profile) });
         if (this.profile && this.profile.uid) {
+          api.getSiteRatingProfile(this.profile.uid, 'contest').then((rRes) => {
+            if (request !== this.profileRequest) return;
+            const rData = responseData(rRes);
+            if (rData) {
+              this.ratingInitial = rData.initialRating != null ? Number(rData.initialRating) : null;
+              this.ratingPeak = rData.contestPeak != null ? Number(rData.contestPeak) : null;
+              const list = Array.isArray(rData.history) ? rData.history.slice() : [];
+              list.sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime());
+              this.ratingHistory = list;
+            }
+          }).catch(() => {});
           api.externalProfile(this.profile.uid).then((extRes) => {
             if (request !== this.profileRequest) return;
             const snap = responseData(extRes);
@@ -846,5 +1024,46 @@ export default {
 }
 .honor-pref-option small {
   color: var(--muted, #909399);
+}
+.rating-curve-card {
+  border-radius: 14px;
+}
+.rating-curve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.rating-curve-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rating-curve-wrap {
+  width: 100%;
+  height: 260px;
+}
+.rating-echarts {
+  width: 100%;
+  height: 100%;
+}
+.rating-curve-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  padding: 16px;
+  text-align: center;
 }
 </style>

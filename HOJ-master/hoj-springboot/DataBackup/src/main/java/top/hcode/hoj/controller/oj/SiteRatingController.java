@@ -1,5 +1,6 @@
 package top.hcode.hoj.controller.oj;
 
+import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.authz.annotation.RequiresAuthentication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -8,6 +9,7 @@ import top.hcode.hoj.common.exception.ObjectiveException;
 import top.hcode.hoj.common.result.CommonResult;
 import top.hcode.hoj.manager.oj.SiteRatingManager;
 import top.hcode.hoj.manager.oj.SiteRatingPredictionManager;
+import top.hcode.hoj.shiro.AccountProfile;
 
 import javax.servlet.http.HttpServletResponse;
 import java.util.Arrays;
@@ -27,7 +29,12 @@ public class SiteRatingController {
             @RequestParam(required = false) Integer currentPage, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String searchUser) {
         if (!"contest".equals(type)) return CommonResult.errorResponse("平时 Rating 已取消，仅支持比赛 Rating");
-        return CommonResult.successResponse(ratings.rank(type, currentPage, limit, searchUser));
+        Object principal = SecurityUtils.getSubject() != null ? SecurityUtils.getSubject().getPrincipal() : null;
+        String myUid = principal instanceof AccountProfile ? ((AccountProfile) principal).getUid() : null;
+        if (myUid == null) {
+            return CommonResult.successResponse(ratings.rank(type, currentPage, limit, searchUser));
+        }
+        return CommonResult.successResponse(ratings.rank(type, currentPage, limit, searchUser, myUid));
     }
 
     @GetMapping("/users/{uid}")

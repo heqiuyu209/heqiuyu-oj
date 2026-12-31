@@ -5,12 +5,14 @@ import storage from '@/common/storage';
 import { responseData } from '@/common/objective';
 import ContestUpsolveMarks from '@/components/oj/contest/ContestUpsolveMarks.vue';
 import ContestRatingBanner from '@/components/oj/contest/ContestRatingBanner.vue';
+import { publicDisplayName, userHomeRoute } from '@/common/displayName';
 export default {
   components: { ContestUpsolveMarks, ContestRatingBanner },
   data () {
     return {
       rankRequestGeneration: 0,
       showRatingPrediction: true,
+      showRealNameCol: true,
       includeGhost: true,
       ratingPrediction: null,
       ratingPredictLoading: false,
@@ -77,12 +79,26 @@ export default {
       storage.set(key, this.concernedList);
       this.getContestRankData(this.page, true);
     },
-    getRankShowName(rankShowName, username){
-      let finalShowName = rankShowName;
-      if(rankShowName == null || rankShowName == '' || rankShowName.trim().length == 0){
-        finalShowName = username;
+    getRankShowName(rankShowName, username, row){
+      if (row && row.isGhost) {
+        return row.nickname || row.username || rankShowName || username;
       }
-      return finalShowName;
+      const mode = this.contest && this.contest.rankShowName;
+      if (mode === 'realname') {
+        const trimmed = rankShowName == null ? '' : String(rankShowName).trim();
+        if (trimmed) return trimmed;
+      }
+      if (mode === 'nickname') {
+        const trimmed = rankShowName == null ? '' : String(rankShowName).trim();
+        if (trimmed) return trimmed;
+      }
+      if (row) {
+        return publicDisplayName({ nickname: row.nickname, username: row.username || username });
+      }
+      return publicDisplayName(rankShowName || username);
+    },
+    getUserHomeRoute(uid, username) {
+      return userHomeRoute({ uid, username });
     },
     onRatingPredictionToggle(val) {
       if (val) {
@@ -195,6 +211,12 @@ export default {
     }
   },
   watch: {
+    'contest.rankShowName': {
+      immediate: true,
+      handler(val) {
+        this.showRealNameCol = val !== 'realname';
+      },
+    },
     isRatedContest(val) {
       if (val && this.showRatingPrediction && this.isAuthenticated && Array.isArray(this.dataRank) && this.dataRank.length && !this.ratingPrediction) {
         this.loadRatingPrediction(this.dataRank);

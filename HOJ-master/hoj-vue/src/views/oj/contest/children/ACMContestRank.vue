@@ -89,6 +89,10 @@
               </p>
               <template v-if="isContestAdmin">
                 <p>
+                  <span>显示真实姓名列</span>
+                  <el-switch v-model="showRealNameCol"></el-switch>
+                </p>
+                <p>
                   <span>{{ $t('m.Force_Update') }}</span>
                   <el-switch
                     v-model="forceUpdate"
@@ -111,7 +115,11 @@
       </el-col>
     </el-row>
 
-    <div v-show="showTable">
+    <div v-show="showTable" class="contest-rank-table-wrap">
+      <div v-if="hasGhostRows" class="ghost-board-notice">
+        <i class="el-icon-info" aria-hidden="true" />
+        <span>当前已合并外部正式赛榜，本校队伍已标示「本校」标签。</span>
+      </div>
       <ContestRatingBanner
         v-if="isRatedContest && showRatingPrediction && isAuthenticated"
         :prediction="ratingPrediction"
@@ -203,9 +211,9 @@
                     :title="row.rankShowName"
                   >
                     <span
-                      class="contest-rank-flag"
-                      v-if="row.isGhost"
-                    >正式赛</span>
+                      class="contest-rank-flag is-school"
+                      v-if="hasGhostRows && !row.isGhost"
+                    >本校</span>
                     <span
                       class="contest-rank-flag"
                       v-if="row.uid == userInfo.uid"
@@ -279,9 +287,9 @@
                     :title="row.rankShowName"
                   >
                     <span
-                      class="contest-rank-flag"
-                      v-if="row.isGhost"
-                    >正式赛</span>
+                      class="contest-rank-flag is-school"
+                      v-if="hasGhostRows && !row.isGhost"
+                    >本校</span>
                     <span
                       class="contest-rank-flag"
                       v-if="row.uid == userInfo.uid"
@@ -312,7 +320,7 @@
           min-width="96"
           :title="$t('m.RealName')"
           show-overflow
-          v-if="isContestAdmin"
+          v-if="isContestAdmin && showRealNameCol"
         >
         </vxe-table-column>
         <vxe-table-column
@@ -600,10 +608,7 @@ export default {
       });
     },
     getUserHomeByUsername(uid, username) {
-      this.$router.push({
-        name: "UserHome",
-        query: { username: username, uid: uid },
-      });
+      this.$router.push(this.getUserHomeRoute(uid, username));
     },
     getContestProblemById(pid) {
       this.$router.push({
@@ -683,7 +688,8 @@ export default {
         }
         rank.rankShowName = this.getRankShowName(
           rank[this.contest.rankShowName],
-          rank.username
+          rank.username,
+          rank
         );
       });
       this.dataRank = dataRank;
@@ -765,6 +771,9 @@ export default {
   computed: {
     contest() {
       return this.$store.state.contest.contest;
+    },
+    hasGhostRows() {
+      return Array.isArray(this.dataRank) && this.dataRank.some((row) => row && row.isGhost);
     },
     isMobileView() {
       return window.screen.width < 768;
@@ -856,5 +865,25 @@ a.emphasis:hover {
 .rating-next-val {
   font-size: 11px;
   color: var(--muted);
+}
+.contest-rank-table-wrap {
+  padding-bottom: 92px;
+}
+.ghost-board-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--accent);
+  background: rgba(14, 111, 141, 0.08);
+  border: 1px solid rgba(14, 111, 141, 0.18);
+}
+.contest-rank-flag.is-school {
+  background: rgba(14, 111, 141, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(14, 111, 141, 0.3);
 }
 </style>

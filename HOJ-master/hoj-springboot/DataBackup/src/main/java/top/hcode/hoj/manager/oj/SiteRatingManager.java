@@ -21,6 +21,7 @@ public class SiteRatingManager {
     @Autowired private ContestEntityService contests;
     @Autowired private ContestCalculateRankManager ranks;
     @Autowired private MixedContestRankManager mixedRanks;
+    @Autowired(required = false) private HonorConfigManager honorConfigManager;
     @Value("${site.rating.initial-rating:1400}") private int initialRating = 1400;
     @Value("${site.rating.scale:400}") private double ratingScale = 400;
     @Value("${site.rating.learning-rate:0.5}") private double learningRate = 0.5;
@@ -34,8 +35,23 @@ public class SiteRatingManager {
         currentParameters();
     }
 
+    int resolveInitialRating() {
+        if (honorConfigManager != null) {
+            try {
+                Map<String, Object> cfg = honorConfigManager.getConfig();
+                Object raw = cfg != null ? cfg.get("ratingBase") : null;
+                if (raw instanceof Number) {
+                    int base = ((Number) raw).intValue();
+                    if (base >= 0 && base <= 8000) return base;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return initialRating;
+    }
+
     public SiteRatingCalculator.Parameters currentParameters() {
-        return new SiteRatingCalculator.Parameters(initialRating, ratingScale, learningRate, newcomerMultiplier, newcomerContests);
+        return new SiteRatingCalculator.Parameters(resolveInitialRating(), ratingScale, learningRate, newcomerMultiplier, newcomerContests);
     }
 
     protected long now() { return System.currentTimeMillis(); }
@@ -122,6 +138,10 @@ public class SiteRatingManager {
     }
 
     public Map<String, Object> rank(String type, Integer page, Integer limit, String keyword) {
+        return rank(type, page, limit, keyword, null);
+    }
+
+    public Map<String, Object> rank(String type, Integer page, Integer limit, String keyword, String currentUid) {
         if (!"contest".equals(type)) throw new IllegalArgumentException("仅支持比赛 Rating");
         int current = page == null ? 1 : Math.max(1, page), size = limit == null ? 30 : Math.min(100, Math.max(1, limit));
         String filter = keyword == null ? "" : keyword.trim();
@@ -133,6 +153,14 @@ public class SiteRatingManager {
         result.put("records", rows); result.put("total", jdbc.queryForObject("SELECT COUNT(*)" + base, Long.class, type, like, like));
         result.put("current", current); result.put("size", size); result.put("updatedAt", jdbc.queryForObject("SELECT updated_at FROM site_rating_lock WHERE id=1", Date.class));
         result.put("initialRating", currentParameters().initialRating);
+        if (currentUid != null && !currentUid.trim().isEmpty()) {
+            List<Map<String, Object>> mine = jdbc.queryForList(
+                    "SELECT p.uid,u.username,u.nickname,u.avatar,p.rating,p.peak,p.delta,p.rated_count AS ratedCount,p.`rank` "
+                            + "FROM (SELECT p.*,DENSE_RANK() OVER (ORDER BY rating DESC) AS `rank` FROM site_rating_profile p WHERE type=?) p "
+                            + "JOIN user_info u ON u.uuid=p.uid WHERE u.status=0 AND p.uid=?",
+                    type, currentUid.trim());
+            result.put("myRank", mine.isEmpty() ? null : mine.get(0));
+        }
         return result;
     }
 
@@ -145,6 +173,7 @@ public class SiteRatingManager {
             throw new IllegalArgumentException("仅支持比赛 Rating");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("contestRating", null);
+        result.put("initialRating", currentParameters().initialRating);
         for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM site_rating_profile WHERE uid=? AND type='contest'", uid)) {
             String type = (String) row.get("type");
             result.put(type + "Rating", row.get("rating")); result.put(type + "Count", row.get("rated_count")); result.put(type + "Peak", row.get("peak"));

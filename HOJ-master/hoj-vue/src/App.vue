@@ -523,16 +523,41 @@ a:hover {
   background-color: rgba(92,184,92,.4);
 }
 .first-ac {
-  background-color: #1daa1d;
+  background-color: #15803d;
+  color: #ffffff;
+  font-weight: 700;
 }
 .ac {
-  background-color: #60e760;
+  background-color: #dcfce7;
+  color: #14532d;
+  font-weight: 600;
 }
 .wa {
-  background-color: #e87272;
+  background-color: #fee2e2;
+  color: #991b1b;
+  font-weight: 600;
 }
 .try {
-  background-color: #ff9800;
+  background-color: #ffedd5;
+  color: #9a3412;
+  font-weight: 600;
+}
+:root[data-theme='dark'] .first-ac {
+  background-color: #166534;
+  color: #f0fdf4;
+  font-weight: 700;
+}
+:root[data-theme='dark'] .ac {
+  background-color: rgba(34, 197, 94, 0.24);
+  color: #bbf7d0;
+}
+:root[data-theme='dark'] .wa {
+  background-color: rgba(239, 68, 68, 0.26);
+  color: #fecaca;
+}
+:root[data-theme='dark'] .try {
+  background-color: rgba(245, 158, 11, 0.26);
+  color: #fde68a;
 }
 
 .status-green {

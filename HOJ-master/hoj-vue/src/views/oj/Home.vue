@@ -95,7 +95,7 @@
               <template v-slot="{ row }">
                 <div class="home-rank-user">
                   <avatar
-                    :username="row.username"
+                    :username="displayUserName(row)"
                     :inline="true"
                     :size="25"
                     color="#FFF"
@@ -104,10 +104,12 @@
                   ></avatar>
                   <div class="home-rank-user-meta">
                     <div class="home-rank-name-row">
-                      <a
-                        @click="goUserHome(row.username, row.uid)"
+                      <RatedUsername
+                        :user="row"
+                        :rating="row.rating"
+                        :to="toUserHome(row)"
                         class="home-user-link"
-                      >{{ row.username }}</a>
+                      />
                       <span
                         style="margin-left:2px"
                         v-if="row.titleName"
@@ -289,6 +291,8 @@ import { mapState, mapGetters } from "vuex";
 import Avatar from "vue-avatar";
 import myMessage from "@/common/message";
 import UserTitleBadge from "@/components/oj/common/UserTitleBadge";
+import RatedUsername from "@/components/oj/common/RatedUsername";
+import { publicDisplayName, userHomeRoute } from "@/common/displayName";
 import { fetchUserHonors } from "@/common/userHonorCache";
 const Announcements = () => import("@/components/oj/common/Announcements.vue");
 const SubmissionStatistic = () =>
@@ -303,6 +307,7 @@ export default {
     StudyResumeCard,
     Avatar,
     UserTitleBadge,
+    RatedUsername,
   },
   data() {
     return {
@@ -481,11 +486,14 @@ export default {
         },
       });
     },
+    displayUserName(row) {
+      return publicDisplayName(row);
+    },
+    toUserHome(row) {
+      return userHomeRoute(row);
+    },
     goUserHome(username, uid) {
-      this.$router.push({
-        path: "/user-home",
-        query: { uid, username },
-      });
+      this.$router.push(userHomeRoute({ uid, username }));
     },
     getDuration(startTime, endTime) {
       return time.formatSpecificDuration(startTime, endTime);
