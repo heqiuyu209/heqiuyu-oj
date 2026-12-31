@@ -433,10 +433,13 @@ public class ContestManager {
             throw new StatusForbiddenException("该比赛题目当前不可访问！");
         }
 
+        boolean isContestAdmin = isRoot
+                || Objects.equals(contest.getUid(), userRolesVo.getUid())
+                || (Boolean.TRUE.equals(contest.getIsGroup()) && groupValidator.isGroupRoot(userRolesVo.getUid(), contest.getGid()));
+
         // Merely viewing a contest list/rank is spectating. Opening a public statement enters the contest.
         // Coaches inspecting their own contest remain spectators unless registered or actually submitting.
-        if (!isRoot && !Objects.equals(contest.getUid(), userRolesVo.getUid())
-                && !(Boolean.TRUE.equals(contest.getIsGroup()) && groupValidator.isGroupRoot(userRolesVo.getUid(), contest.getGid()))) {
+        if (!isContestAdmin) {
             if (contestProctorManager != null) {
                 contestProctorManager.requireL2HeartbeatIfNeeded(contest, userRolesVo.getUid(), "查看题目");
             }
@@ -448,14 +451,14 @@ public class ContestManager {
 
         List<Tag> tags = new LinkedList<>();
 
-        // 比赛结束后才开放标签和source、出题人、难度
         if (contest.getStatus().intValue() != Constants.Contest.STATUS_ENDED.getCode()) {
             problem.setSource(null);
             problem.setAuthor(null);
             problem.setDifficulty(null);
+        }
+        if (isContestAdmin) {
             QueryWrapper<ProblemTag> problemTagQueryWrapper = new QueryWrapper<>();
             problemTagQueryWrapper.eq("pid", contestProblem.getPid());
-            // 获取该题号对应的标签id
             List<Long> tidList = new LinkedList<>();
             problemTagEntityService.list(problemTagQueryWrapper).forEach(problemTag -> {
                 tidList.add(problemTag.getTid());

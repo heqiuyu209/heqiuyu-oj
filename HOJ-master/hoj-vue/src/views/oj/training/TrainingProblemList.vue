@@ -54,39 +54,6 @@
 
       <vxe-table-column title="Rating" min-width="100"><template v-slot="{ row }">{{ row.rating == null ? '未评级' : row.rating }}</template></vxe-table-column>
 
-      <vxe-table-column field="tag" min-width="100">
-        <template v-slot:header
-          ><el-link
-            type="primary"
-            v-if="!showTags"
-            :underline="false"
-            @click="showTags = !showTags"
-            >{{ $t('m.Show_Tags') }}</el-link
-          >
-          <el-link
-            type="danger"
-            v-else
-            @click="showTags = !showTags"
-            :underline="false"
-            >{{ $t('m.Hide_Tags') }}</el-link
-          >
-        </template>
-        <template v-slot="{ row }">
-          <div v-if="showTags">
-            <span
-              class="el-tag el-tag--small"
-              :style="
-                'margin-right:7px;color:#FFF;background-color:' +
-                  (tag.color ? tag.color : '#409eff')
-              "
-              v-for="tag in row.tags"
-              :key="tag.id"
-              >{{ algorithmTagLabel(tag.name, $i18n.locale) }}</span
-            >
-          </div>
-        </template>
-      </vxe-table-column>
-
       <vxe-table-column field="ac" :title="$t('m.AC_Rate')" min-width="120">
         <template v-slot="{ row }">
           <span>
@@ -113,7 +80,6 @@ import { mapState, mapGetters } from 'vuex';
 import utils from '@/common/utils';
 import { JUDGE_STATUS } from '@/common/constants';
 import api from '@/common/api';
-import { algorithmTagLabel } from '@/i18n/algorithmTags';
 export default {
   name: 'TrainingProblemList',
   data() {
@@ -121,7 +87,6 @@ export default {
       JUDGE_STATUS: {},
       isGetStatusOk: false,
       testcolor: 'rgba(0, 206, 209, 1)',
-      showTags: false,
       groupID:null,
     };
   },
@@ -136,7 +101,6 @@ export default {
     this.getTrainingProblemList();
   },
   methods: {
-    algorithmTagLabel,
     getTrainingProblemList() {
       this.$store.dispatch('getTrainingProblemList').then((res) => {
         if (this.isAuthenticated) {

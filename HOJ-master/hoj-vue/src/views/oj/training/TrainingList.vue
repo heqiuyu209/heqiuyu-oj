@@ -20,12 +20,6 @@
       <div class="collection-search">
         <vxe-input v-model="query.keyword" :placeholder="$t('m.Search_Training')" type="search" size="medium"
           @keyup.enter.native="filterByKeyword" @search-click="filterByKeyword" />
-        <el-select v-if="tagOptions.length && query.auth !== 'Private'" class="training-tag-filter"
-          :value="selectedTagId" size="small" filterable clearable :placeholder="$t('m.Algorithm_Tags')"
-          :aria-label="$t('m.Algorithm_Tags')" :filter-method="searchTags" @visible-change="tagSearch = ''"
-          @change="setFilter('tagId', $event)">
-          <el-option v-for="tag in visibleTagOptions" :key="tag.id" :label="tag.label" :value="String(tag.id)" />
-        </el-select>
         <div class="filter-chips" :aria-label="$t('m.Training_Auth')">
           <button class="filter-chip" :aria-pressed="String(!query.auth)" @click="setFilter('auth', null)">{{ $t('m.All') }}</button>
           <button v-for="item in TRAINING_TYPE" :key="item.name" class="filter-chip" :aria-pressed="String(query.auth === item.name)"
@@ -64,12 +58,6 @@
             <span v-if="dedupCourseLabel(training)">{{ dedupCourseLabel(training) }}</span>
             <span>{{ training.problemCount }} 道题</span>
           </div>
-          <div v-if="training.algorithmTags && training.algorithmTags.length" class="training-algorithm-tags" :aria-label="$t('m.Algorithm_Tags')">
-            <button v-for="tag in training.algorithmTags.slice(0, 3)" :key="tag.id" type="button" class="collection-tag"
-              :aria-pressed="String(selectedTagId === String(tag.id))"
-              @click="setFilter('tagId', selectedTagId === String(tag.id) ? null : String(tag.id))">{{ algorithmTagLabel(tag.name, $i18n.locale) }}</button>
-            <span v-if="training.algorithmTags.length > 3" class="collection-hint">+{{ training.algorithmTags.length - 3 }}</span>
-          </div>
           <div class="training-card-bottom">
             <div v-if="isAuthenticated" class="training-progress">
               <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>
@@ -93,7 +81,6 @@ import ListFeedback from '@/components/oj/common/ListFeedback';
 import utils from '@/common/utils';
 import { TRAINING_TYPE } from '@/common/constants';
 import myMessage from '@/common/message';
-import { algorithmTagLabel, matchesAlgorithmTag } from '@/i18n/algorithmTags';
 import { mapGetters } from 'vuex';
 import '@/styles/collection-glass.css';
 const Pagination = () => import('@/components/oj/common/Pagination');
@@ -111,15 +98,12 @@ export default {
         auth: null,
         sourcePlatform: null,
         course: null,
-        tagId: null,
       },
       total: 0,
       currentPage: 1,
       limit: 15,
       sources: [],
       courses: [],
-      tags: [],
-      tagSearch: '',
       trainingList: [],
       TRAINING_TYPE: {},
       loading: false,
@@ -136,11 +120,6 @@ export default {
     this.init();
   },
   methods: {
-    algorithmTagLabel,
-    searchTags(query) {
-      this.tagSearch = query;
-    },
-
     init() {
       const route = this.$route.query;
       this.query = {
@@ -149,7 +128,6 @@ export default {
         auth: route.auth || null,
         sourcePlatform: route.sourcePlatform || null,
         course: route.course || null,
-        tagId: route.auth === 'Private' ? null : route.tagId || null,
       };
       this.currentPage = parseInt(route.currentPage) || 1;
       this.getTrainingList();
@@ -165,7 +143,6 @@ export default {
       this.query.sourcePlatform = sourcePlatform;
       this.query.course = null;
       this.query.categoryId = null;
-      this.query.tagId = null;
       this.currentPage = 1;
       this.filterByChange();
     },
@@ -173,7 +150,6 @@ export default {
     setFilter(key, value) {
       this.query[key] = value || null;
       if (key === 'course') this.query.categoryId = null;
-      if (key === 'auth' && value === 'Private') this.query.tagId = null;
       this.currentPage = 1;
       this.filterByChange();
     },
@@ -190,7 +166,6 @@ export default {
         auth: null,
         sourcePlatform: null,
         course: null,
-        tagId: null,
       };
       this.currentPage = 1;
       this.filterByChange();
@@ -226,7 +201,6 @@ export default {
       api.getTrainingFilters().then(({ data }) => {
         this.sources = data.data.sources;
         this.courses = data.data.courses;
-        this.tags = data.data.tags;
       }).catch(() => {
         this.filterError = true;
       });
@@ -287,29 +261,12 @@ export default {
     courseNames() {
       return Object.fromEntries(this.courses.map(course => [course.code, course.name]));
     },
-    tagOptions() {
-      return this.tags.map(tag => ({
-        ...tag,
-        label: algorithmTagLabel(tag.name, this.$i18n.locale),
-      }));
-    },
-    selectedTagId() {
-      if (!this.query.tagId) return null;
-      const id = String(this.query.tagId);
-      const tag = this.tags.find(item => (item.legacyIds || []).some(oldId => String(oldId) === id));
-      return tag ? String(tag.id) : id;
-    },
-    visibleTagOptions() {
-      if (!this.tagSearch) return this.tagOptions;
-      return this.tagOptions.filter(tag => [tag.name, tag.label, ...(tag.aliases || [])]
-        .some(name => matchesAlgorithmTag(name, this.tagSearch)));
-    },
     legacyCategoryName() {
       return this.trainingList[0]?.categoryName || '原分类';
     },
     hasActiveFilters() {
       const q = this.query || {};
-      return !!(q.keyword || q.categoryId || q.auth || q.sourcePlatform || q.course || q.tagId);
+      return !!(q.keyword || q.categoryId || q.auth || q.sourcePlatform || q.course);
     },
   },
   watch: {
@@ -332,24 +289,9 @@ export default {
   border-bottom: 1px solid var(--line);
 }
 
-.training-tag-filter {
-  width: 210px;
-  max-width: 100%;
-}
-
 .training-legacy-category {
   color: var(--accent);
   font-size: 13px;
   padding: 6px 12px;
-}
-
-.training-algorithm-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.training-algorithm-tags [aria-pressed='true'] {
-  border-color: var(--accent) !important;
 }
 </style>

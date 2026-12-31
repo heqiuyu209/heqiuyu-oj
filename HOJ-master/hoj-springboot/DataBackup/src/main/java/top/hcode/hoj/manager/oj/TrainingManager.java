@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.shiro.SecurityUtils;
+import org.apache.shiro.subject.Subject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -86,10 +87,19 @@ public class TrainingManager {
 
     public IPage<TrainingVO> getTrainingList(TrainingListQuery query) {
         AccountProfile profile = (AccountProfile) SecurityUtils.getSubject().getPrincipal();
-        if (query.getTagId() != null) {
+        if (!isTrainingTagAdmin()) {
+            query.setTagId(null);
+        } else if (query.getTagId() != null) {
             query.setTagId(problemTagCatalog.resolveFilterIds(Collections.singletonList(query.getTagId())).get(0));
         }
         return trainingEntityService.getTrainingList(query, profile == null ? null : profile.getUid());
+    }
+
+    private boolean isTrainingTagAdmin() {
+        Subject subject = SecurityUtils.getSubject();
+        return subject != null && (subject.hasRole("root")
+                || subject.hasRole("admin")
+                || subject.hasRole("problem_admin"));
     }
 
     public Map<String, Object> getTrainingFilters() {
@@ -174,7 +184,13 @@ public class TrainingManager {
         }
         trainingValidator.validateTrainingAuth(training);
 
-        return trainingProblemEntityService.getTrainingProblemList(tid);
+        List<ProblemVO> problems = trainingProblemEntityService.getTrainingProblemList(tid);
+        if (!isTrainingTagAdmin() && problems != null) {
+            for (ProblemVO problem : problems) {
+                problem.setTags(Collections.emptyList());
+            }
+        }
+        return problems;
     }
 
     /**

@@ -47,7 +47,8 @@
                     <ContestUpsolveMarks v-if="contestID && !virtualRunId" :progress="problemData.upsolve" />
                   </div>
                   <ProblemMeta :problem="problemData.problem" :source-url="codeforcesSourceUrl"
-                    :hide-spoilers="!!virtualRunId || (!!contestID && !contestEnded)" :tags="problemData.tags" detail>
+                    :hide-spoilers="!!virtualRunId || (!!contestID && !contestEnded)"
+                    :tags="(contestID || trainingID) ? [] : problemData.tags" detail>
                     <span v-if="problemData.problem.isFileIO"
                       style="padding-right: 10px">
                       <el-popover
