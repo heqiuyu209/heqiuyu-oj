@@ -1,11 +1,16 @@
 <template>
-  <div class="collection-page training-page">
+  <div class="collection-page training-page glass-collection-page">
+    <div class="oj-ambient-bg" aria-hidden="true">
+      <span class="oj-ambient-orb orb-1" />
+      <span class="oj-ambient-orb orb-2" />
+      <span class="oj-ambient-orb orb-3" />
+    </div>
     <header class="collection-heading">
       <h1>{{ $t('m.NavBar_Training') }}</h1>
       <span class="collection-count">{{ total }} 份训练</span>
     </header>
     <el-card class="collection-filters" shadow="never">
-      <nav class="training-sources filter-chips" aria-label="训练来源">
+      <nav class="training-sources segmented-sources filter-chips" aria-label="训练来源">
         <button type="button" class="filter-chip" :aria-pressed="String(!query.sourcePlatform)"
           @click="selectSource(null)">全部训练</button>
         <button v-for="source in sources" :key="source.code" type="button" class="filter-chip"
@@ -39,17 +44,24 @@
       </section>
     </el-card>
     <section class="collection-results" v-loading="loading" :aria-busy="String(loading)" aria-label="训练列表">
-      <ListFeedback :error="loadError" :loading="loading" :empty="!trainingList.length" @retry="getTrainingList" />
+      <ListFeedback :error="loadError" :loading="loading" :empty="!trainingList.length" :has-filters="hasActiveFilters" @retry="getTrainingList" @reset="resetFilters" />
       <div v-if="!loadError" class="collection-grid">
-        <article v-spotlight v-for="training in trainingList" :key="training.id" class="collection-card training-card">
+        <article
+          v-spotlight
+          v-for="(training, idx) in trainingList"
+          :key="training.id"
+          class="collection-card training-card"
+          :class="[platformClass(training), { 'is-staggered': idx < 6 }]"
+          :style="idx < 6 ? { '--stagger-i': idx } : null"
+        >
           <div class="collection-card-top">
             <span class="collection-hint" v-if="training.rank != null">#{{ training.rank }}</span>
             <el-tag size="small" :type="(TRAINING_TYPE[training.auth] || {}).color" effect="plain">{{ $t('m.Training_' + training.auth) }}</el-tag>
           </div>
           <h2><button class="collection-title" :title="training.title" @click="toTraining(training.id)">{{ training.title }}</button></h2>
           <div class="collection-meta">
-            <span v-if="training.sourcePlatform !== 'HOJ' && sourceNames[training.sourcePlatform]">{{ sourceNames[training.sourcePlatform] }}</span>
-            <span v-if="courseLabel(training)">{{ courseLabel(training) }}</span>
+            <span v-if="training.sourcePlatform !== 'HOJ' && sourceNames[training.sourcePlatform]" class="training-platform-badge">{{ sourceNames[training.sourcePlatform] }}</span>
+            <span v-if="dedupCourseLabel(training)">{{ dedupCourseLabel(training) }}</span>
             <span>{{ training.problemCount }} 道题</span>
           </div>
           <div v-if="training.algorithmTags && training.algorithmTags.length" class="training-algorithm-tags" :aria-label="$t('m.Algorithm_Tags')">
@@ -58,15 +70,17 @@
               @click="setFilter('tagId', selectedTagId === String(tag.id) ? null : String(tag.id))">{{ algorithmTagLabel(tag.name, $i18n.locale) }}</button>
             <span v-if="training.algorithmTags.length > 3" class="collection-hint">+{{ training.algorithmTags.length - 3 }}</span>
           </div>
-          <div v-if="isAuthenticated" class="training-progress">
-            <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>
-            <el-progress :percentage="getPassingRate(training.acCount, training.problemCount)" :show-text="false" :stroke-width="5" />
+          <div class="training-card-bottom">
+            <div v-if="isAuthenticated" class="training-progress">
+              <div><span>{{ $t('m.Progress') }}</span><span>{{ training.acCount || 0 }} / {{ training.problemCount }}</span></div>
+              <el-progress :percentage="getPassingRate(training.acCount, training.problemCount)" :show-text="false" :stroke-width="5" />
+            </div>
+            <p v-else class="collection-hint">登录后记录你的训练进度</p>
+            <footer class="collection-card-footer">
+              <div class="collection-author"><button class="collection-text-link" @click="goUserHome(training.author)">{{ training.author }}</button><small v-if="training.gmtModified" :title="training.gmtModified | localtime">{{ training.gmtModified | fromNow }}</small></div>
+              <el-button size="small" @click="toTraining(training.id)">进入训练</el-button>
+            </footer>
           </div>
-          <p v-else class="collection-hint">登录后记录你的训练进度</p>
-          <footer class="collection-card-footer">
-            <div class="collection-author"><button class="collection-text-link" @click="goUserHome(training.author)">{{ training.author }}</button><small v-if="training.gmtModified" :title="training.gmtModified | localtime">{{ training.gmtModified | fromNow }}</small></div>
-            <el-button size="small" @click="toTraining(training.id)">进入训练</el-button>
-          </footer>
         </article>
       </div>
     </section>
@@ -81,6 +95,7 @@ import { TRAINING_TYPE } from '@/common/constants';
 import myMessage from '@/common/message';
 import { algorithmTagLabel, matchesAlgorithmTag } from '@/i18n/algorithmTags';
 import { mapGetters } from 'vuex';
+import '@/styles/collection-glass.css';
 const Pagination = () => import('@/components/oj/common/Pagination');
 export default {
   name: 'TrainingList',
@@ -168,6 +183,19 @@ export default {
       this.filterByChange();
     },
 
+    resetFilters() {
+      this.query = {
+        keyword: '',
+        categoryId: null,
+        auth: null,
+        sourcePlatform: null,
+        course: null,
+        tagId: null,
+      };
+      this.currentPage = 1;
+      this.filterByChange();
+    },
+
     filterByChange() {
       let query = Object.assign({}, this.query);
       query.currentPage = this.currentPage;
@@ -208,6 +236,22 @@ export default {
         ? training.categoryName
         : this.courseNames[training.course] || training.categoryName;
       return label || this.$t('m.Unclassified');
+    },
+    dedupCourseLabel(training) {
+      const course = this.courseLabel(training);
+      const source = training.sourcePlatform !== 'HOJ' ? this.sourceNames[training.sourcePlatform] : '';
+      if (!course || (source && course.trim().toLowerCase() === source.trim().toLowerCase())) {
+        return '';
+      }
+      return course;
+    },
+    platformClass(training) {
+      const p = String((training && training.sourcePlatform) || 'HOJ').toLowerCase();
+      if (p.includes('atcoder') || p === 'atc') return 'platform-atcoder';
+      if (p.includes('codeforces') || p === 'cf') return 'platform-codeforces';
+      if (p.includes('nowcoder') || p === 'nc') return 'platform-nowcoder';
+      if (p.includes('qoj')) return 'platform-qoj';
+      return 'platform-hoj';
     },
 
     toTraining(trainingID) {
@@ -262,6 +306,10 @@ export default {
     },
     legacyCategoryName() {
       return this.trainingList[0]?.categoryName || '原分类';
+    },
+    hasActiveFilters() {
+      const q = this.query || {};
+      return !!(q.keyword || q.categoryId || q.auth || q.sourcePlatform || q.course || q.tagId);
     },
   },
   watch: {

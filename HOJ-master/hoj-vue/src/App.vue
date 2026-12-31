@@ -1,6 +1,11 @@
 <template>
   <div id="app">
-    <el-backtop class="site-backtop" :right="24" :bottom="24" aria-label="返回顶部" title="返回顶部"></el-backtop>
+    <el-backtop class="site-backtop" :right="24" :bottom="24" aria-label="返回顶部" title="返回顶部">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 19V5" />
+        <path d="M6.5 10.5 12 5l5.5 5.5" />
+      </svg>
+    </el-backtop>
     <div v-if="!isAdminView" class="full-height flex-column">
       <NavBar></NavBar>
       <AiAssistant @dock-change="aiDockOpen = $event" />
@@ -165,9 +170,6 @@ export default {
       this.$store.commit("changeWebLanguage", { language: language });
     },
     autoChangeLanguge() {
-      /**
-       * 语言自动转换优先级：路径参数 > 本地存储 > 浏览器自动识别
-       */
       let lang = this.$route.query.l;
       if (lang) {
         lang = lang.toLowerCase();
@@ -204,11 +206,6 @@ export default {
       if (document.hidden == false && this.token != strogeToken) {
         if (strogeToken) {
           this.$store.commit("changeUserToken", strogeToken);
-          // if(this.$route.path.startsWith('/admin')){
-          //   this.$router.replace({
-          //     path: "/home",
-          //   });
-          // }
         } else {
           if (this.token) {
             this.$store.dispatch("clearUserInfoAndToken");

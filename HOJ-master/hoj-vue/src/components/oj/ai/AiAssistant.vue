@@ -1,27 +1,57 @@
 <template>
   <div class="ai-assistant">
-    <el-button
-      v-show="!open"
+    <button
       ref="launcher"
+      type="button"
       class="ai-launcher"
-      type="primary"
-      round
-      :title="activeAlertHint ? activeAlertHint.tooltip : '打开 AI 助教'"
-      @click="show"
-      aria-label="打开 AI 助教"
+      :class="{ 'is-open': open }"
+      :title="open ? '收起 AI 助教' : (activeAlertHint ? activeAlertHint.tooltip : 'AI 助教')"
+      :aria-label="open ? '收起 AI 助教' : '打开 AI 助教'"
+      @click="open ? close() : show()"
     >
-      <i class="el-icon-chat-dot-round" aria-hidden="true" /> AI 助教
-      <span v-if="activeAlertHint" class="ai-launcher-dot" :class="'is-' + activeAlertHint.tone" aria-hidden="true" />
-    </el-button>
-    <section v-if="open" ref="panel" class="ai-popup" role="dialog" aria-label="AI 助教" tabindex="-1" @keydown.esc.stop="escapePanel">
+      <span class="ai-launcher-icon ai-launcher-sparkle" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+          <path d="M12 2.75l1.92 5.33a2 2 0 0 0 1.25 1.25L20.5 11.25l-5.33 1.92a2 2 0 0 0-1.25 1.25L12 19.75l-1.92-5.33a2 2 0 0 0-1.25-1.25L3.5 11.25l5.33-1.92a2 2 0 0 0 1.25-1.25L12 2.75z" fill="currentColor" />
+          <path d="M18.6 3.6l.65 1.8.65-1.8 1.8-.65-1.8-.65-.65-1.8-.65 1.8-1.8.65 1.8.65z" fill="currentColor" opacity="0.85" />
+        </svg>
+      </span>
+      <span class="ai-launcher-icon ai-launcher-close" aria-hidden="true">
+        <i class="el-icon-close" />
+      </span>
+      <span v-if="!open && activeAlertHint" class="ai-launcher-dot" :class="'is-' + activeAlertHint.tone" aria-hidden="true" />
+    </button>
+    <section v-if="open" ref="panel" class="ai-popup" :class="{ 'is-expanded': expanded }" role="dialog" aria-label="AI 助教" tabindex="-1" @keydown.esc.stop="escapePanel">
       <header class="ai-header">
-        <h2>AI 助教</h2>
+        <div class="ai-header-brand">
+          <h2>AI 助教</h2>
+          <span
+            v-if="authenticated && ready"
+            class="ai-header-model-badge"
+            :title="knowledgeOnly ? '站内知识检索' : (settings.model || currentModelBadge)"
+          >{{ currentModelBadge }}</span>
+        </div>
         <div class="ai-header-actions">
-          <button v-if="authenticated && ready" class="ai-text-button ai-settings-toggle" type="button"
-            :disabled="saving || testing" @click="selectTab(tab === 'settings' ? 'chat' : 'settings')">
-            {{ tab === 'settings' ? '返回对话' : '模型设置' }}
+          <button
+            type="button"
+            class="ai-header-icon-btn ai-expand-btn"
+            :title="expanded ? '切换标准宽度' : '宽屏展开'"
+            :aria-label="expanded ? '切换标准宽度' : '宽屏展开'"
+            @click="expanded = !expanded"
+          >
+            <i :class="expanded ? 'el-icon-copy-document' : 'el-icon-full-screen'" aria-hidden="true" />
           </button>
-          <button class="ai-close" type="button" aria-label="关闭 AI 助教" @click="close">
+          <button
+            v-if="authenticated && ready"
+            type="button"
+            class="ai-header-icon-btn"
+            :title="tab === 'settings' ? '返回对话' : '模型设置'"
+            :aria-label="tab === 'settings' ? '返回对话' : '模型设置'"
+            :disabled="saving || testing"
+            @click="selectTab(tab === 'settings' ? 'chat' : 'settings')"
+          >
+            <i :class="tab === 'settings' ? 'el-icon-chat-dot-round' : 'el-icon-setting'" aria-hidden="true" />
+          </button>
+          <button class="ai-header-icon-btn ai-close" type="button" aria-label="关闭 AI 助教" title="关闭" @click="close">
             <i class="el-icon-close" aria-hidden="true" />
           </button>
         </div>
@@ -112,14 +142,23 @@
             </div>
             <template v-else>
             <div ref="history" class="ai-history" role="log" aria-live="polite" aria-label="学习对话" tabindex="0">
-              <div v-if="!messages.length && !blocked" class="ai-empty">
+              <div v-if="!messages.length && !blocked" class="ai-empty ai-welcome">
+                <div class="ai-welcome-emblem" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                    <path d="M12 2.75l1.92 5.33a2 2 0 0 0 1.25 1.25L20.5 11.25l-5.33 1.92a2 2 0 0 0-1.25 1.25L12 19.75l-1.92-5.33a2 2 0 0 0-1.25-1.25L3.5 11.25l5.33-1.92a2 2 0 0 0 1.25-1.25L12 2.75z" fill="currentColor" />
+                  </svg>
+                </div>
                 <h3>{{ knowledgeOnly ? '想查什么？' : '你卡在哪一步？' }}</h3>
-                <div v-if="!knowledgeOnly" class="ai-prompts">
-                  <div v-for="prompt in mergedEmptyPrompts" :key="prompt.id || prompt.label" class="ai-prompt-pill" :class="prompt.badge ? 'is-' + prompt.badge : ''">
-                    <button type="button" class="ai-prompt-btn" :disabled="pending"
+                <p class="ai-welcome-sub">{{ knowledgeOnly ? '搜索站内讲义与模板，精确定位相关内容' : '粘贴代码、描述思路或直接询问题意' }}</p>
+                <div v-if="!knowledgeOnly" class="ai-prompts ai-welcome-prompts">
+                  <div v-for="(prompt, pIdx) in mergedEmptyPrompts.slice(0, 3)" :key="prompt.id || prompt.label" class="ai-welcome-prompt-row" :class="prompt.badge ? 'is-' + prompt.badge : ''">
+                    <button type="button" class="ai-welcome-prompt-btn" :disabled="pending"
                       @click="applyQuickPrompt(prompt.question)">
-                      <span v-if="prompt.badge" class="ai-hint-dot" :class="'is-' + prompt.badge" />
-                      {{ prompt.label }}
+                      <span class="ai-welcome-prompt-icon" aria-hidden="true">
+                        <i :class="promptIcon(prompt, pIdx)" />
+                      </span>
+                      <span class="ai-welcome-prompt-label">{{ prompt.label }}</span>
+                      <i class="el-icon-arrow-right ai-welcome-prompt-arrow" aria-hidden="true" />
                     </button>
                     <button v-if="prompt.id" type="button" class="ai-hint-dismiss" aria-label="忽略提示" @click.stop="dismissHint(prompt.id)">×</button>
                   </div>
@@ -306,7 +345,6 @@
               <div v-if="messages.length && contextualQuickPrompts.length && !blocked && !knowledgeOnly" class="ai-proactive-strip">
                 <div v-for="prompt in contextualQuickPrompts" :key="'strip-' + prompt.id" class="ai-prompt-pill is-compact" :class="prompt.badge ? 'is-' + prompt.badge : ''">
                   <button type="button" class="ai-prompt-btn" :disabled="pending" @click="applyQuickPrompt(prompt.question)">
-                    <span v-if="prompt.badge" class="ai-hint-dot" :class="'is-' + prompt.badge" />
                     {{ prompt.label }}
                   </button>
                   <button type="button" class="ai-hint-dismiss" aria-label="忽略提示" @click.stop="dismissHint(prompt.id)">×</button>
@@ -319,72 +357,93 @@
                 <span>续画 {{ diagramTarget.source.title }}<template v-if="diagramTargetLabel"> · {{ diagramTargetLabel }}</template></span>
                 <button type="button" class="ai-text-button" :disabled="pending" @click="diagramTarget = null">取消</button>
               </div>
-              <div class="ai-compose-input">
+              <div class="ai-sender-box" :class="{ 'is-disabled': blocked }">
                 <div class="ai-compose-input-wrap">
                   <div v-if="!question && ghostPrompt && !blocked && !pending && !knowledgeOnly" class="ai-compose-ghost" aria-hidden="true">
                     <span class="ai-compose-ghost-text">{{ ghostPrompt.question }}</span>
                     <kbd class="ai-tab-kbd">Tab 补全</kbd>
                   </div>
-                  <el-input ref="input" v-model="question" type="textarea" :rows="2" resize="none"
+                  <el-input ref="input" v-model="question" type="textarea" :rows="2" :autosize="{ minRows: 2, maxRows: 5 }" resize="none"
                     :disabled="blocked || pending" :maxlength="knowledgeOnly ? 2000 : 8000"
                     :placeholder="knowledgeOnly ? '比如，二分是什么？' : diagramTarget ? '描述想补充的知识点…' : (ghostPrompt && !blocked ? '' : '提问，或请助教画一张知识图…')"
                     aria-label="向 AI 助教提问" @focus="closeScope" @keydown.tab.native="completeGhostPrompt" @keydown.ctrl.enter.native.prevent="send" />
                 </div>
-                <el-button native-type="submit" size="small" type="primary" :loading="pending"
-                  :disabled="blocked || pending || !question.trim() || !knowledgeOnly && includeProblem && (contextLoading || !contextPreview)">{{ knowledgeOnly ? '查知识' : '发送' }}</el-button>
-              </div>
-              <div class="ai-compose-tools">
-                <details v-if="!knowledgeOnly" ref="scope" class="ai-scope">
-                  <summary>发送范围</summary>
-                  <div class="ai-scope-content">
-                    <div v-if="availableProblem && !knowledgeOnly" class="ai-problem-context">
-                      <p v-if="programmingProblem">
-                        {{ tutoringProblem ? '自动使用当前题面。需要分析代码时，使用点击发送时的编辑器内容。' : '自动核验并附带当前题面。' }}
-                      </p>
-                      <template v-else>
-                        <el-checkbox :value="includeProblem" :disabled="blocked || pending" @change="setIncludeProblem">附带当前题面</el-checkbox>
-                        <el-button v-if="includeProblem" class="ai-context-refresh" type="text" size="mini"
-                          :disabled="blocked || pending || contextLoading" @click="setIncludeProblem(true)">刷新题面</el-button>
-                        <p v-if="contextLoading" role="status"><i class="el-icon-loading" aria-hidden="true" /> 正在核验题面</p>
-                        <details v-if="contextPreview" class="ai-context-preview">
-                          <summary>查看将发送的题面</summary>
-                          <strong>{{ contextPreview.material.title }}</strong>
-                          <p>{{ contextPreview.material.source }}</p>
-                          <div v-for="field in ['stem', 'input', 'output', 'examples']" v-show="contextPreview.material[field]" :key="field">
-                            <small>{{ { stem: '题干', input: '输入', output: '输出', examples: '样例' }[field] }}</small>
-                            <pre>{{ contextPreview.material[field] }}</pre>
-                          </div>
-                          <p v-for="option in contextPreview.material.options || []" :key="'option-'+option.id">{{ option.id }}. {{ option.text }}</p>
-                          <p v-for="blank in contextPreview.material.blanks || []" :key="'blank-'+blank.id">填空 {{ blank.id }}　{{ blank.label }}</p>
-                        </details>
-                      </template>
-                    </div>
-                    <div v-if="tutoringProblem" class="ai-scope-option">
-                      <el-checkbox :value="useKnowledge" :disabled="blocked || pending || !settings.configured" @change="setKnowledge">
-                        允许把命中的讲义片段发给回答模型
-                      </el-checkbox>
-                      <small>助教会自动检索可见的讲义。</small>
-                    </div>
-                    <div v-if="tutoringProblem" class="ai-scope-option">
-                      <el-checkbox v-model="allowSampleRun" :disabled="blocked || pending || !settings.configured">
-                        允许助教在沙箱中试跑当前代码样例
-                      </el-checkbox>
-                      <small>仅针对编程题使用公开样例或小数据验证输出，不消耗正式提交。</small>
-                    </div>
-                    <el-checkbox v-if="!knowledgeOnly" v-model="includeProfile" :disabled="blocked || pending">附带我的站内能力画像</el-checkbox>
-                    <el-checkbox v-if="includeProfile && !tutoringProblem" v-model="includeExternalProfile" :disabled="blocked || pending">同时附带已验证的外部画像</el-checkbox>
-                    <small v-if="includeProfile && settings.configured">创建训练清单时，会向模型发送按所选画像范围筛出的题目标题、分类和难度。</small>
+                <div class="ai-compose-tools">
+                  <div class="ai-compose-tools-left">
+                    <details v-if="!knowledgeOnly" ref="scope" class="ai-scope">
+                      <summary><i class="el-icon-connection" aria-hidden="true" /><span>范围</span></summary>
+                      <div class="ai-scope-content">
+                        <div v-if="availableProblem && !knowledgeOnly" class="ai-problem-context">
+                          <p v-if="programmingProblem">
+                            {{ tutoringProblem ? '自动使用当前题面。需要分析代码时，使用点击发送时的编辑器内容。' : '自动核验并附带当前题面。' }}
+                          </p>
+                          <template v-else>
+                            <el-checkbox :value="includeProblem" :disabled="blocked || pending" @change="setIncludeProblem">附带当前题面</el-checkbox>
+                            <el-button v-if="includeProblem" class="ai-context-refresh" type="text" size="mini"
+                              :disabled="blocked || pending || contextLoading" @click="setIncludeProblem(true)">刷新题面</el-button>
+                            <p v-if="contextLoading" role="status"><i class="el-icon-loading" aria-hidden="true" /> 正在核验题面</p>
+                            <details v-if="contextPreview" class="ai-context-preview">
+                              <summary>查看将发送的题面</summary>
+                              <strong>{{ contextPreview.material.title }}</strong>
+                              <p>{{ contextPreview.material.source }}</p>
+                              <div v-for="field in ['stem', 'input', 'output', 'examples']" v-show="contextPreview.material[field]" :key="field">
+                                <small>{{ { stem: '题干', input: '输入', output: '输出', examples: '样例' }[field] }}</small>
+                                <pre>{{ contextPreview.material[field] }}</pre>
+                              </div>
+                              <p v-for="option in contextPreview.material.options || []" :key="'option-'+option.id">{{ option.id }}. {{ option.text }}</p>
+                              <p v-for="blank in contextPreview.material.blanks || []" :key="'blank-'+blank.id">填空 {{ blank.id }}　{{ blank.label }}</p>
+                            </details>
+                          </template>
+                        </div>
+                        <div v-if="tutoringProblem" class="ai-scope-option">
+                          <el-checkbox :value="useKnowledge" :disabled="blocked || pending || !settings.configured" @change="setKnowledge">
+                            允许把命中的讲义片段发给回答模型
+                          </el-checkbox>
+                          <small>助教会自动检索可见的讲义。</small>
+                        </div>
+                        <div v-if="tutoringProblem" class="ai-scope-option">
+                          <el-checkbox v-model="allowSampleRun" :disabled="blocked || pending || !settings.configured">
+                            允许助教在沙箱中试跑当前代码样例
+                          </el-checkbox>
+                          <small>仅针对编程题使用公开样例或小数据验证输出，不消耗正式提交。</small>
+                        </div>
+                        <el-checkbox v-if="!knowledgeOnly" v-model="includeProfile" :disabled="blocked || pending">附带我的站内能力画像</el-checkbox>
+                        <el-checkbox v-if="includeProfile && !tutoringProblem" v-model="includeExternalProfile" :disabled="blocked || pending">同时附带已验证的外部画像</el-checkbox>
+                        <small v-if="includeProfile && settings.configured">创建训练清单时，会向模型发送按所选画像范围筛出的题目标题、分类和难度。</small>
+                      </div>
+                    </details>
+                    <KnowledgeDocumentPicker v-if="knowledgeOnly && !onKnowledgeRoute" :key="identity" v-model="knowledgeDocumentIds"
+                      :disabled="blocked || pending" />
+                    <button v-if="!onKnowledgeRoute && (settings.configured || tutoringProblem)" class="ai-tool-pill" type="button"
+                      :disabled="blocked || pending" @click="toggleKnowledgeLookup">
+                      <i :class="knowledgeOnly ? 'el-icon-chat-dot-round' : 'el-icon-reading'" aria-hidden="true" />
+                      <span>{{ knowledgeOnly ? '返回对话' : '查知识' }}</span>
+                    </button>
+                    <el-dropdown v-if="!knowledgeOnly && !blocked" trigger="click" placement="top-start" @command="handleQuickToolCommand">
+                      <button type="button" class="ai-tool-pill ai-tool-more" :disabled="pending" aria-label="更多工具" title="更多工具">
+                        <i class="el-icon-plus" aria-hidden="true" />
+                      </button>
+                      <el-dropdown-menu slot="dropdown">
+                        <el-dropdown-item command="diagram" icon="el-icon-share">画知识图</el-dropdown-item>
+                        <el-dropdown-item command="todo" icon="el-icon-date">安排待办</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </el-dropdown>
                   </div>
-                </details>
-                <KnowledgeDocumentPicker v-if="knowledgeOnly && !onKnowledgeRoute" :key="identity" v-model="knowledgeDocumentIds"
-                  :disabled="blocked || pending" />
-                <button v-if="!onKnowledgeRoute && (settings.configured || tutoringProblem)" class="ai-text-button ai-knowledge-toggle" type="button"
-                  :disabled="blocked || pending" @click="toggleKnowledgeLookup">{{ knowledgeOnly ? '返回对话' : '查站内知识' }}</button>
-                <button v-if="!knowledgeOnly && !blocked" class="ai-text-button ai-quick-tool-btn" type="button" :disabled="pending"
-                  @click="applyQuickPrompt(availableProblem ? '请围绕当前题目和核心思路画一张知识结构图' : '请画一张算法知识点脉络图')">画知识图</button>
-                <button v-if="!knowledgeOnly && !blocked" class="ai-text-button ai-quick-tool-btn" type="button" :disabled="pending"
-                  @click="applyQuickPrompt(availableProblem ? '帮我把这题相关的前置练习和复习安排加入待办' : '帮我规划本周的算法刷题与复习待办')">安排待办</button>
-                <small class="ai-current-model" :title="knowledgeOnly ? '' : settings.model">{{ currentModelBadge }}</small>
+                  <button
+                    type="submit"
+                    class="ai-send-circle"
+                    :class="{ 'is-ready': canSend }"
+                    :disabled="!canSend"
+                    :aria-label="knowledgeOnly ? '查知识' : '发送'"
+                    :title="knowledgeOnly ? '查知识' : '发送 (Ctrl+Enter)'"
+                  >
+                    <i v-if="pending" class="el-icon-loading" aria-hidden="true" />
+                    <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 19V5" />
+                      <path d="M5 12l7-7 7 7" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             </form>
           </template>
@@ -415,7 +474,7 @@ export default {
   name: 'AiAssistant',
   components: { KnowledgeAnswer, KnowledgeText, KnowledgeDocumentPicker, LearningPomodoro, KnowledgeDiagram },
   data: () => ({
-    open: false, tab: 'chat', ready: false, settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' },
+    open: false, expanded: false, tab: 'chat', ready: false, settings: emptySettings(), form: { baseUrl: '', model: '', apiKey: '' },
     question: '', messages: [], hintLevel: 0, error: '', modelSettingsError: false, pending: false, pendingText: '',
     historyToken: null, lastTodoRunId: null, todoAttempt: null, activeStudyPlan: null,
     diagramTarget: null, activeDiagramRunId: null,
@@ -514,11 +573,12 @@ export default {
       }
       return merged.slice(0, 5);
     },
+    canSend() {
+      return !(this.blocked || this.pending || !this.question.trim() || (!this.knowledgeOnly && this.includeProblem && (this.contextLoading || !this.contextPreview)));
+    },
     ghostPrompt() {
       if (this.blocked || this.pending || this.knowledgeOnly) return null;
-      if (this.contextualQuickPrompts.length) return this.contextualQuickPrompts[0];
-      if (!this.messages.length && this.prompts.length) return this.prompts[0];
-      return null;
+      return this.contextualQuickPrompts.length ? this.contextualQuickPrompts[0] : null;
     },
   },
   watch: {
@@ -705,6 +765,19 @@ export default {
           el.setSelectionRange(len, len);
         }
       });
+    },
+    promptIcon(prompt, idx) {
+      if (prompt && prompt.badge === 'error') return 'el-icon-warning-outline';
+      if (prompt && prompt.badge === 'warn') return 'el-icon-info';
+      const icons = ['el-icon-reading', 'el-icon-sunny', 'el-icon-data-analysis'];
+      return icons[idx % icons.length];
+    },
+    handleQuickToolCommand(command) {
+      if (command === 'diagram') {
+        this.applyQuickPrompt(this.availableProblem ? '请围绕当前题目和核心思路画一张知识结构图' : '请画一张算法知识点脉络图');
+      } else if (command === 'todo') {
+        this.applyQuickPrompt(this.availableProblem ? '帮我把这题相关的前置练习和复习安排加入待办' : '帮我规划本周的算法刷题与复习待办');
+      }
     },
     completeGhostPrompt(event) {
       if (!this.question && this.ghostPrompt && !this.blocked && !this.pending && !this.knowledgeOnly) {
@@ -1254,48 +1327,165 @@ export default {
 <style scoped>
 .ai-launcher {
   position: fixed;
-  right: 24px;
-  bottom: 80px;
+  right: 20px;
+  bottom: 24px;
   z-index: 2001;
-  box-shadow: 0 6px 24px #17465a24;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background-clip: padding-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #ffffff;
+  background: linear-gradient(140deg, #0e6f8d 0%, #2b8fb0 58%, #4f6fd6 100%);
+  box-shadow: 0 10px 26px rgba(14, 78, 108, 0.34), 0 2px 6px rgba(14, 58, 78, 0.2), inset 0 1px 2px rgba(255, 255, 255, 0.22);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+:root[data-theme='dark'] .ai-launcher {
+  border-color: rgba(190, 226, 244, 0.26);
+  box-shadow: 0 12px 28px rgba(2, 10, 18, 0.48), 0 2px 8px rgba(14, 78, 108, 0.26), inset 0 1px 2px rgba(220, 240, 252, 0.2);
+}
+.ai-launcher:hover {
+  transform: translateY(-2px) scale(1.04);
+}
+.ai-launcher:active {
+  transform: scale(0.96);
+}
+.ai-launcher-icon {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+.ai-launcher-close {
+  font-size: 20px;
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.75);
+}
+.ai-launcher.is-open .ai-launcher-sparkle {
+  opacity: 0;
+  transform: rotate(45deg) scale(0.75);
+}
+.ai-launcher.is-open .ai-launcher-close {
+  opacity: 1;
+  transform: rotate(0) scale(1);
 }
 .ai-popup {
   position: fixed;
   box-sizing: border-box;
-  inset: 104px 24px 24px auto;
+  inset: auto 20px 84px auto;
   z-index: 2002;
   display: flex;
   flex-direction: column;
-  width: min(var(--ai-drawer-width, 400px), calc(100vw - 48px));
+  width: min(var(--ai-drawer-width, 400px), calc(100vw - 40px));
+  height: min(640px, calc(100vh - 108px));
+  max-height: calc(100vh - 96px);
   min-height: 0;
   overflow: hidden;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 12px 40px #102a4424;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 20px;
+  box-shadow: 0 22px 56px rgba(10, 38, 56, 0.18), 0 4px 12px rgba(10, 38, 56, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.ai-header, .ai-header-actions, .ai-context, .ai-topic {
+.ai-popup.is-expanded {
+  width: min(680px, calc(100vw - 48px));
+  height: min(760px, calc(100vh - 104px));
+}
+:root[data-theme='dark'] .ai-popup {
+  background: rgba(18, 34, 46, 0.84);
+  border-color: rgba(190, 226, 244, 0.18);
+  box-shadow: 0 24px 60px rgba(2, 10, 18, 0.54), inset 0 1px 0 rgba(220, 240, 252, 0.14);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .ai-popup { background: var(--surface); }
+}
+html[data-experience='minimal'] .ai-popup {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-motion='reduced'] .ai-launcher,
+html[data-motion='reduced'] .ai-launcher-icon,
+html[data-motion='reduced'] .ai-popup {
+  transition: none;
+}
+.ai-header, .ai-header-actions, .ai-header-brand, .ai-context, .ai-topic {
   display: flex;
   align-items: center;
 }
 .ai-header {
   flex-shrink: 0;
   justify-content: space-between;
-  padding: 10px 14px 10px 18px;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid rgba(14, 58, 78, 0.08);
 }
-.ai-header h2 { margin: 0; font-size: 17px; font-weight: 650; }
-.ai-header-actions { gap: 5px; }
+:root[data-theme='dark'] .ai-header {
+  border-bottom-color: rgba(220, 240, 252, 0.1);
+}
+.ai-header-brand {
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ai-header h2 { margin: 0; font-size: 16px; font-weight: 650; white-space: nowrap; }
+.ai-header-model-badge {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  background: rgba(14, 111, 141, 0.09);
+  border: 1px solid rgba(14, 111, 141, 0.18);
+}
+:root[data-theme='dark'] .ai-header-model-badge {
+  background: rgba(122, 203, 229, 0.12);
+  border-color: rgba(122, 203, 229, 0.24);
+}
+.ai-header-actions { gap: 4px; flex-shrink: 0; }
+.ai-header-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.ai-header-icon-btn:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--text);
+}
+.ai-header-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .ai-text-button, .ai-close, .ai-prompts button {
   color: var(--accent);
   font: inherit;
   cursor: pointer;
 }
-.ai-text-button, .ai-close { background: transparent; border: 0; border-radius: 6px; }
-.ai-text-button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
-.ai-close { width: 34px; height: 34px; font-size: 17px; color: var(--muted); }
-.ai-text-button:not(:disabled):hover, .ai-close:hover { background: var(--soft); }
+.ai-text-button { background: transparent; border: 0; border-radius: 6px; padding: 6px 8px; font-size: 13px; white-space: nowrap; }
+.ai-text-button:not(:disabled):hover { background: var(--soft); }
 .ai-text-button:disabled, .ai-prompts button:disabled { color: var(--muted); cursor: default; opacity: .65; }
 .ai-panel-state { padding: 18px; color: var(--muted); line-height: 1.7; }
 .ai-panel-state h3, .ai-empty h3 { margin: 0 0 12px; color: var(--text); font-size: 16px; font-weight: 600; }
@@ -1329,18 +1519,95 @@ export default {
   line-height: 1.75;
 }
 .ai-history:focus-visible { outline-offset: -3px; }
-.ai-empty { padding: 4px 0 18px; }
-.ai-prompts { display: flex; flex-wrap: wrap; gap: 8px; }
-.ai-prompts button {
-  padding: 7px 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: left;
+.ai-empty.ai-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 240px;
+  padding: 20px 8px 12px;
 }
-.ai-prompts button:not(:disabled):hover { border-color: var(--accent); background: var(--soft); }
+.ai-welcome-emblem {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: linear-gradient(140deg, #0e6f8d, #3b82f6);
+  box-shadow: 0 10px 24px rgba(14, 111, 141, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  margin-bottom: 14px;
+}
+.ai-welcome h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--text);
+}
+.ai-welcome-sub {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ai-welcome-prompts {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+}
+.ai-welcome-prompt-row {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.65);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease;
+}
+:root[data-theme='dark'] .ai-welcome-prompt-row {
+  background: rgba(255, 255, 255, 0.04);
+}
+.ai-welcome-prompt-row:hover {
+  transform: translateY(-1px);
+  border-color: rgba(14, 111, 141, 0.35);
+  background: var(--surface);
+}
+.ai-welcome-prompt-btn {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-welcome-prompt-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: rgba(14, 111, 141, 0.1);
+}
+.ai-welcome-prompt-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-welcome-prompt-arrow {
+  color: var(--muted);
+  font-size: 12px;
+}
 .ai-message { width: 100%; min-width: 0; margin: 0 0 18px; overflow-wrap: anywhere; }
 .ai-message-user { box-sizing: border-box; width: fit-content; max-width: 100%; margin-left: auto; padding: 8px 12px; border-radius: 10px; background: var(--soft); }
 .ai-message-speaker { display: block; margin-bottom: 3px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -1394,41 +1661,144 @@ export default {
 .ai-stop-stream { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .ai-compose {
   flex: 0 0 auto;
-  padding: 12px 14px 9px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  padding: 10px 14px 12px;
+  border-top: 1px solid rgba(14, 58, 78, 0.07);
+  background: transparent;
+}
+:root[data-theme='dark'] .ai-compose {
+  border-top-color: rgba(220, 240, 252, 0.08);
 }
 .ai-compose-error { margin-bottom: 10px; }
 .ai-compose-error /deep/ .el-alert__description { margin: 3px 0 0; }
 .ai-compose-error .el-button { padding: 4px 0; }
-.ai-compose-input { display: flex; align-items: flex-end; gap: 8px; }
-.ai-compose-input .el-textarea { flex: 1 1 auto; min-width: 0; }
-.ai-compose-input /deep/ .el-textarea__inner { min-height: 60px; padding: 8px 10px; font-size: 14px; }
-.ai-compose-input .el-button { min-width: 60px; min-height: 34px; flex-shrink: 0; }
-.ai-compose-tools { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 28px; gap: 8px; margin-top: 5px; }
-.ai-current-model { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
+.ai-sender-box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  padding: 8px 10px 8px;
+  box-shadow: 0 2px 10px rgba(14, 58, 78, 0.04);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+:root[data-theme='dark'] .ai-sender-box {
+  background: rgba(16, 31, 41, 0.72);
+  border-color: rgba(190, 226, 244, 0.16);
+}
+.ai-sender-box:focus-within {
+  border-color: rgba(14, 111, 141, 0.36);
+  box-shadow: 0 0 0 3px rgba(14, 111, 141, 0.12);
+}
+:root[data-theme='dark'] .ai-sender-box:focus-within {
+  border-color: rgba(122, 203, 229, 0.36);
+  box-shadow: 0 0 0 3px rgba(122, 203, 229, 0.14);
+}
+.ai-sender-box .el-textarea /deep/ .el-textarea__inner {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  min-height: 48px;
+  padding: 2px 4px 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.ai-compose-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  gap: 8px;
+  margin-top: 2px;
+}
+.ai-compose-tools-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.ai-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+.ai-tool-pill:not(:disabled):hover {
+  color: var(--accent);
+  border-color: rgba(14, 111, 141, 0.32);
+  background: var(--soft);
+}
+.ai-tool-pill:disabled { opacity: 0.55; cursor: default; }
+.ai-tool-more {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.ai-send-circle {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--soft);
+  color: var(--muted);
+  cursor: default;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease, color 180ms ease;
+}
+:root[data-theme='dark'] .ai-send-circle:not(.is-ready) {
+  background: rgba(190, 226, 244, 0.14);
+  color: rgba(226, 242, 252, 0.72);
+}
+.ai-send-circle.is-ready {
+  background: linear-gradient(135deg, #0e6f8d, #2563eb);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(14, 111, 141, 0.28);
+}
+.ai-send-circle.is-ready:hover {
+  transform: translateY(-1px);
+}
+.ai-current-model { display: none; }
 .ai-knowledge-toggle { flex-shrink: 0; color: var(--accent); font-size: 12px; }
 .ai-source-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .ai-source-actions small { color: var(--muted); }
 .ai-source-actions .el-button { padding: 8px 0; }
 .ai-scope { flex-shrink: 0; }
 .ai-scope > summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
-  width: fit-content;
-  min-height: 26px;
-  padding: 2px 6px;
-  border-radius: 5px;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   list-style: none;
-  color: var(--accent);
+  color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 .ai-scope > summary::-webkit-details-marker { display: none; }
-.ai-scope > summary::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
-.ai-scope[open] > summary::after { transform: rotate(225deg); }
-.ai-scope > summary:hover, .ai-scope[open] > summary { background: var(--soft); }
+.ai-scope > summary:hover, .ai-scope[open] > summary {
+  color: var(--accent);
+  border-color: rgba(14, 111, 141, 0.32);
+  background: var(--soft);
+}
 .ai-scope-content {
   position: absolute;
   z-index: 1;
@@ -1463,13 +1833,15 @@ export default {
   .ai-popup { top: 80px; bottom: 12px; }
 }
 @media (max-width: 600px) {
-  .ai-launcher { right: 16px; }
+  .ai-launcher { right: 16px; bottom: 18px; width: 46px; height: 46px; }
   .ai-popup {
     inset: auto 0 var(--ai-viewport-bottom, 0px);
     width: 100%;
+    max-height: none;
     height: min(86dvh, calc(var(--ai-visible-height, 100dvh) - 6px));
-    border-radius: 14px 14px 0 0;
+    border-radius: 20px 20px 0 0;
   }
+  .ai-expand-btn { display: none; }
   .ai-history { padding: 16px 16px 10px; }
   .ai-compose { padding-bottom: max(9px, env(safe-area-inset-bottom)); }
 }
@@ -1483,7 +1855,7 @@ export default {
 .ai-claim-btn { padding: 2px 6px; font-size: 12px; }
 .ai-claim-saved { color: #67c23a; font-size: 12px; }
 .ai-claim-form { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
-.ai-launcher-dot { position: absolute; top: 3px; right: 5px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #ffffff; background: #e6a23c; }
+.ai-launcher-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ffffff; background: #e6a23c; }
 .ai-launcher-dot.is-error { background: #f56c6c; }
 .ai-proactive-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .ai-prompt-pill { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); overflow: hidden; max-width: 100%; }
@@ -1492,13 +1864,10 @@ export default {
 .ai-prompt-pill .ai-prompt-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 6px 9px; font-size: 12.5px; line-height: 1.4; color: var(--text); cursor: pointer; text-align: left; }
 .ai-prompt-pill.is-compact .ai-prompt-btn { padding: 4px 8px; font-size: 12px; }
 .ai-prompt-pill:hover .ai-prompt-btn:not(:disabled) { color: var(--accent); }
-.ai-hint-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--accent); }
-.ai-hint-dot.is-error { background: #cf524e; }
-.ai-hint-dot.is-warn { background: #d97706; }
 .ai-hint-dismiss { border: 0; background: transparent; color: var(--muted); padding: 4px 7px 4px 2px; font-size: 14px; line-height: 1; cursor: pointer; }
 .ai-hint-dismiss:hover { color: var(--text); }
 .ai-compose-input-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
-.ai-compose-ghost { position: absolute; inset: 8px 10px; z-index: 2; pointer-events: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); opacity: 0.72; overflow: hidden; }
+.ai-compose-ghost { position: absolute; inset: 3px 4px 6px; z-index: 2; pointer-events: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); opacity: 0.72; overflow: hidden; }
 .ai-compose-ghost-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ai-tab-kbd { flex-shrink: 0; font-family: inherit; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--accent); }
 .ai-quick-tool-btn { flex-shrink: 0; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 5px; }

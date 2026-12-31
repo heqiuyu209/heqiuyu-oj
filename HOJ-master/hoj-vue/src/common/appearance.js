@@ -24,7 +24,6 @@ export const appearance = Vue.observable({
   autoContest: saved.autoContest !== false,
   compact: saved.compact === true,
 });
-// Effective values are transient: entering a contest must not overwrite preferences.
 export const appearanceRuntime = Vue.observable({
   contest: false, minimal: false, reduced: false, dark: false,
   spotlight: false, homeGlass: false, morph: false, navigation: appearance.navigation,
@@ -59,13 +58,23 @@ export function applyAppearance() {
 let themeTransition;
 let themeRequest = 0;
 
-// Native theme snapshots using GPU-friendly circular View Transition reveal.
-function circularReveal(x, y, width, height) {
-  const endRadius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-  return [
-    { clipPath: `circle(0px at ${x}px ${y}px)` },
-    { clipPath: `circle(${endRadius.toFixed(1)}px at ${x}px ${y}px)` },
-  ];
+function commitThemeInstantly(commit) {
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  commit();
+  void root.offsetHeight;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      root.classList.remove('theme-switching');
+    });
+  });
+}
+
+function clearThemeTransitionClasses(root) {
+  root.classList.remove('theme-revealing', 'theme-revealing-soft', 'theme-revealing-fade', 'theme-switching');
+  root.style.removeProperty('--vt-x');
+  root.style.removeProperty('--vt-y');
+  root.style.removeProperty('--vt-max-r');
 }
 
 export async function updateAppearance(key, value, origin) {
@@ -80,43 +89,42 @@ export async function updateAppearance(key, value, origin) {
   if (themeTransition) themeTransition.skipTransition();
   themeTransition = null;
   const root = document.documentElement;
-  root.classList.remove('theme-revealing');
+  clearThemeTransitionClasses(root);
   const reducedMotion = isMotionReduced();
-  if (isDark(value) === (root.dataset.theme === 'dark') || reducedMotion ||
-      !document.startViewTransition || !root.animate) {
+  if (isDark(value) === (root.dataset.theme === 'dark')) {
     commit();
     return;
   }
+  if (reducedMotion || !document.startViewTransition) {
+    commitThemeInstantly(commit);
+    return;
+  }
 
-  const x = Math.min(window.innerWidth, Math.max(0, origin ? origin.x : window.innerWidth / 2));
-  const y = Math.min(window.innerHeight, Math.max(0, origin ? origin.y : 0));
-  const frames = circularReveal(x, y, window.innerWidth, window.innerHeight);
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const x = Math.min(width, Math.max(0, origin ? origin.x : width / 2));
+  const y = Math.min(height, Math.max(0, origin ? origin.y : 0));
+  const supportsAtProperty = typeof CSS !== 'undefined' && typeof CSS.registerProperty === 'function';
   let transition;
   try {
-    root.classList.add('theme-revealing');
+    root.style.setProperty('--vt-x', `${x.toFixed(1)}px`);
+    root.style.setProperty('--vt-y', `${y.toFixed(1)}px`);
+    root.classList.add('theme-revealing', supportsAtProperty ? 'theme-revealing-soft' : 'theme-revealing-fade');
     transition = document.startViewTransition(async () => {
-      // A second click can arrive before the previous snapshot was captured.
       if (request !== themeRequest) return;
+      root.classList.add('theme-switching');
       commit();
+      void root.offsetHeight;
       await Vue.nextTick();
     });
     themeTransition = transition;
-    await transition.ready;
-    if (request === themeRequest) {
-      root.animate(frames, {
-        duration: 1000,
-        easing: 'cubic-bezier(.4, 0, .2, 1)',
-        pseudoElement: '::view-transition-new(root)',
-      });
-    }
     await transition.finished;
   } catch (_) {
-    // Unsupported snapshots (or an interrupted transition) must not block settings.
     if (transition) transition.skipTransition();
-    if (request === themeRequest) commit();
+    if (request === themeRequest) commitThemeInstantly(commit);
   } finally {
     if (request === themeRequest) {
-      root.classList.remove('theme-revealing');
+      clearThemeTransitionClasses(root);
       themeTransition = null;
     }
   }

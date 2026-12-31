@@ -308,6 +308,12 @@
       <div class="mobile-nav-spacer" aria-hidden="true"></div>
 
       <mu-drawer class="cdutetc-nav-drawer" :open.sync="opendrawer" :docked="false" :right="false">
+        <div class="cdutetc-drawer-head">
+          <BrandLogo compact />
+          <button type="button" class="cdutetc-drawer-close" aria-label="关闭导航菜单" @click="opendrawer = false">
+            <i class="el-icon-close" aria-hidden="true"></i>
+          </button>
+        </div>
         <mu-list toggle-nested>
           <mu-list-item
             button
@@ -316,7 +322,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-s-home" size="24"></mu-icon>
+              <mu-icon value=":el-icon-house" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.NavBar_Home') }}</mu-list-item-title>
           </mu-list-item>
@@ -328,7 +334,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-s-grid" size="24"></mu-icon>
+              <mu-icon value=":el-icon-files" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Problem')
@@ -342,7 +348,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-s-claim" size="24"></mu-icon>
+              <mu-icon value=":el-icon-tickets" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Training')
@@ -356,14 +362,14 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-notebook-2" size="24"></mu-icon>
+              <mu-icon value=":el-icon-notebook-2" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Learning')
             }}</mu-list-item-title>
           </mu-list-item>
 
-          <mu-list-item button to="/knowledge" @click="opendrawer = !opendrawer" active-class="mobile-menu-active"><mu-list-item-action><mu-icon value=":el-icon-reading" size="24"></mu-icon></mu-list-item-action><mu-list-item-title>{{ $t('m.Knowledge') }}</mu-list-item-title></mu-list-item>
+          <mu-list-item button to="/knowledge" @click="opendrawer = !opendrawer" active-class="mobile-menu-active"><mu-list-item-action><mu-icon value=":el-icon-reading" size="19"></mu-icon></mu-list-item-action><mu-list-item-title>{{ $t('m.Knowledge') }}</mu-list-item-title></mu-list-item>
 
           <mu-list-item
             button
@@ -372,7 +378,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-trophy" size="24"></mu-icon>
+              <mu-icon value=":el-icon-trophy" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Contest')
@@ -386,7 +392,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-s-marketing" size="24"></mu-icon>
+              <mu-icon value=":el-icon-data-line" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.NavBar_Status') }}</mu-list-item-title>
           </mu-list-item>
@@ -399,7 +405,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-s-data" size="24"></mu-icon>
+              <mu-icon value=":el-icon-medal" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.NavBar_Rank') }}</mu-list-item-title>
           </mu-list-item>
@@ -412,7 +418,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":fa fa-comments" size="24"></mu-icon>
+              <mu-icon value=":el-icon-chat-dot-round" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{
               $t('m.NavBar_Discussion')
@@ -426,7 +432,7 @@
             active-class="mobile-menu-active"
           >
             <mu-list-item-action>
-              <mu-icon value=":fa fa-users" size="24"></mu-icon>
+              <mu-icon value=":el-icon-user" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.NavBar_Group') }}</mu-list-item-title>
           </mu-list-item>
@@ -439,13 +445,13 @@
             @toggle-nested="openSideMenu = arguments[0] ? 'about' : ''"
           >
             <mu-list-item-action>
-              <mu-icon value=":el-icon-info" size="24"></mu-icon>
+              <mu-icon value=":el-icon-warning-outline" size="19"></mu-icon>
             </mu-list-item-action>
             <mu-list-item-title>{{ $t('m.NavBar_About') }}</mu-list-item-title>
             <mu-list-item-action>
               <mu-icon
                 class="toggle-icon"
-                size="24"
+                size="16"
                 value=":el-icon-arrow-down"
               ></mu-icon>
             </mu-list-item-action>
@@ -601,7 +607,6 @@ export default {
       });
     },
     handleRoute(route) {
-      //电脑端导航栏路由跳转事件
       if (route && route.split('/')[1] != 'admin') {
         this.$router.push(route);
       } else {
@@ -609,7 +614,6 @@ export default {
       }
     },
     handleCommand(route) {
-      // 移动端导航栏路由跳转事件
       this.openusermenu = false;
       this.openmsgmenu = false;
       if (route && route.split('/')[1] != 'admin') {

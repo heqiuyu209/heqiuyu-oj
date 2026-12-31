@@ -1,7 +1,5 @@
 import { appearanceRuntime } from './appearance';
 
-// One pending frame for the hovered surface, with no work while the pointer rests.
-// A Vue 2 directive also makes cleanup follow each card's actual lifetime.
 export default {
   bind(el, binding, vnode) {
     let frame = 0, point, listening = false;
@@ -16,8 +14,12 @@ export default {
       frame = requestAnimationFrame(() => {
         frame = 0;
         const rect = el.getBoundingClientRect();
-        el.style.setProperty('--spot-x', point.x - rect.left + 'px');
-        el.style.setProperty('--spot-y', point.y - rect.top + 'px');
+        const mx = point.x - rect.left + 'px';
+        const my = point.y - rect.top + 'px';
+        el.style.setProperty('--spot-x', mx);
+        el.style.setProperty('--spot-y', my);
+        el.style.setProperty('--mx', mx);
+        el.style.setProperty('--my', my);
         el.classList.add('spotlight-active');
       });
     };
